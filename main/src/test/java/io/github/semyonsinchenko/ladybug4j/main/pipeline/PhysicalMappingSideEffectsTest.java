@@ -8,24 +8,42 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
-import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
-import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
-import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
-import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
-import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
-import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskPosition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
+import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
+import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterAll;
@@ -286,6 +304,148 @@ class PhysicalMappingSideEffectsTest {
     assertTrue(failure.getMessage().contains("_PK"), failure.getMessage());
     assertTrue(failure.getMessage().contains(other.name()), failure.getMessage());
     assertEquals(snapshots, fixture.file.snapshotChecks());
+  }
+
+  /**
+   * A primary-key scan planned on an index whose rebuild was denied after planning still maps,
+   * because its lookups degrade to scanning the key column; any other mode still fails.
+   */
+  @Test
+  void aPlanOnAnIndexWhoseRebuildWasDeniedAfterPlanningStillMaps() {
+    LogicalOperator.ScanNodeTable primaryKey =
+        (LogicalOperator.ScanNodeTable)
+            find(
+                fixture.optimize("MATCH (p:Person) WHERE p.ID = 1000042 RETURN p.firstName").root(),
+                operator ->
+                    operator instanceof LogicalOperator.ScanNodeTable scan
+                        && scan.scanType() == ScanNodeTableType.PRIMARY_KEY_SCAN);
+    assertNotNull(primaryKey);
+    long tableId = primaryKey.tableIds().getFirst();
+    NodeTableSource person = fixture.storage.nodeTables().get(tableId);
+    IndexDescriptor planned = person.indexDescriptor("_PK");
+    IndexDescriptor denied = planned.withDeniedRebuild("rebuild denied; retry after 1000 ms");
+    assertEquals(
+        planned.plannedMode().name(), primaryKey.primaryKeyScan().orElseThrow().mode().name());
+    Map<Long, NodeTableSource> nodes = new HashMap<>(fixture.storage.nodeTables());
+    nodes.put(tableId, new DeniedIndexSource(person, denied));
+    StorageView view =
+        new StorageView(
+            fixture.storage.catalog(),
+            nodes,
+            fixture.storage.relTables(),
+            fixture.storage.temporalAdjacency());
+    List<BoundExpression> outputs = primaryKey.schema().expressionsInScope();
+    List<String> names = new ArrayList<>();
+    for (BoundExpression output : outputs) {
+      names.add(output.uniqueName());
+    }
+    assertDoesNotThrow(() -> PhysicalMapper.map(primaryKey, names, outputs, view));
+
+    PrimaryKeyScan scan = primaryKey.primaryKeyScan().orElseThrow();
+    IndexAccessMode other =
+        scan.mode() == IndexAccessMode.NATIVE ? IndexAccessMode.REBUILT : IndexAccessMode.NATIVE;
+    LogicalOperator changed =
+        new LogicalOperator.ScanNodeTable(
+            primaryKey.node(),
+            primaryKey.tableIds(),
+            primaryKey.properties(),
+            ScanNodeTableType.PRIMARY_KEY_SCAN,
+            Optional.of(new PrimaryKeyScan(scan.key(), scan.value(), other)),
+            primaryKey.pushedPredicates(),
+            primaryKey.alternatives(),
+            null);
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> PhysicalMapper.map(changed, names, outputs, view));
+    assertEquals("LBJ-processor-primary-key-scan-node-table", failure.diagnosticId());
+  }
+
+  /** A node table whose named descriptor is a denied rebuild; every other call delegates. */
+  private record DeniedIndexSource(NodeTableSource table, IndexDescriptor denied)
+      implements NodeTableSource {
+
+    @Override
+    public String tableName() {
+      return table.tableName();
+    }
+
+    @Override
+    public long tableId() {
+      return table.tableId();
+    }
+
+    @Override
+    public int columnCount() {
+      return table.columnCount();
+    }
+
+    @Override
+    public String columnName(int columnId) {
+      return table.columnName(columnId);
+    }
+
+    @Override
+    public LogicalTypeFrame columnType(int columnId) {
+      return table.columnType(columnId);
+    }
+
+    @Override
+    public List<VectorLayout> scanVectorLayouts(int[] columnIds) {
+      return table.scanVectorLayouts(columnIds);
+    }
+
+    @Override
+    public long cardinality() {
+      return table.cardinality();
+    }
+
+    @Override
+    public int numNodeGroups() {
+      return table.numNodeGroups();
+    }
+
+    @Override
+    public long numRowsInNodeGroup(int groupIndex) {
+      return table.numRowsInNodeGroup(groupIndex);
+    }
+
+    @Override
+    public boolean isVisible(long offset) {
+      return table.isVisible(offset);
+    }
+
+    @Override
+    public int primaryKeyColumnId() {
+      return table.primaryKeyColumnId();
+    }
+
+    @Override
+    public IndexDescriptor indexDescriptor(String name) {
+      return name.equals(denied.info().name()) ? denied : table.indexDescriptor(name);
+    }
+
+    @Override
+    public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
+      return table.newIndexReadContext(governor);
+    }
+
+    @Override
+    public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+      return table.lookupPrimaryKey(keys, position, context);
+    }
+
+    @Override
+    public NodeTableScan scan(
+        ReadSnapshot snapshot,
+        List<Integer> columnIds,
+        Map<Integer, ColumnPredicateSet> predicates,
+        SemiMask semiMask,
+        ScanRowFilter rowFilter,
+        MemoryGovernor governor,
+        MemoryScope scope) {
+      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
+    }
   }
 
   /** {@code rebuilt} with {@code join}'s build-key uniqueness by multiplicity. */

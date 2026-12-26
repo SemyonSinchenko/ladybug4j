@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import java.util.Objects;
 
 /**

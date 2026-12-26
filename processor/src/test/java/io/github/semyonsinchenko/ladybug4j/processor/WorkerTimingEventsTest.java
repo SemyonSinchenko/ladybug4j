@@ -146,8 +146,8 @@ class WorkerTimingEventsTest {
   @Test
   void theTimingGatesAreOffWithoutARecording() {
     assertFalse(new TaskWorkerEvent().isEnabled(), "no recording enables the event here");
-    assertEquals(TaskWorkerEvent.UNTIMED, TaskWorkerEvent.submissionTime(false));
-    assertEquals(0, TaskWorkerEvent.queuedSince(TaskWorkerEvent.UNTIMED, 123));
+    assertEquals(QueueTiming.UNTIMED, QueueTiming.submissionTime(false));
+    assertEquals(0, QueueTiming.queuedSince(QueueTiming.UNTIMED, 123));
     MorselTracker untimed =
         new MorselTracker(false, false, 7, 0, 0, List.of(), new OperatorProfile(1));
     untimed.morselClaimed(0, 0, 1, null);

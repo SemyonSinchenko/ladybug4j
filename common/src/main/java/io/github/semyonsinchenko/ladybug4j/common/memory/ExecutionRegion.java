@@ -1,17 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
 
 /**
  * The memory of one execution in {@link SegmentLifetimeMode#EXECUTION_REGION} mode: one shared
- * arena per execution, and buffers that are bounded slices of region chunks. A chunk is one Arrow
+ * arena per execution, and buffers that are bounded slices of region chunks. A chunk is one native
  * buffer reserved through the governor (or the allocating worker's credit); each slice is zeroed
  * when it is handed out, and no slice is handed out twice, so every slice reads as a zeroed buffer.
  * Each allocating thread bumps its own cursor, so a slice costs no lock and no atomic.
@@ -19,7 +16,7 @@ import org.apache.arrow.memory.BufferAllocator;
  * <p>Region members keep a {@link MemoryOwner} as their logical authority. Closing a member's last
  * authority only adds its bytes to the closed-but-unreleased gauge: the bytes stay reserved and
  * allocated until {@link #close()}, which closes the arena (one handshake), then drops every
- * chunk's Arrow reference, then returns the bytes to the governor. Because the arena closes before
+ * chunk's native reference, then returns the bytes to the governor. Because the arena closes before
  * any chunk is freed, a saved slice segment fails after the execution ends and never reads released
  * memory.
  *
@@ -127,7 +124,7 @@ public final class ExecutionRegion {
   private final AtomicLong unitGrownBytes = new AtomicLong();
 
   // Guarded by this: the chunks drawn, the lazily created arena, and the open spill units.
-  private final List<ArrowBuf> chunks = new ArrayList<>();
+  private final List<NativeBuffer> chunks = new ArrayList<>();
   private final List<SpillUnit> units = new ArrayList<>();
   private Arena arena;
   private long chunkBytesReserved;
@@ -246,7 +243,7 @@ public final class ExecutionRegion {
    * @throws RegionChunkDenied if the query's limit or the budget denies a new chunk; nothing
    *     changed
    */
-  MemorySegment allocate(BufferAllocator allocator, long target, WorkerMemoryCredit credit) {
+  MemorySegment allocate(NativeAllocator allocator, long target, WorkerMemoryCredit credit) {
     if (closed) {
       throw new IllegalStateException("execution region is closed");
     }
@@ -286,7 +283,7 @@ public final class ExecutionRegion {
   }
 
   /**
-   * Ends the region: closes the execution arena, then drops every chunk's Arrow reference, then
+   * Ends the region: closes the execution arena, then drops every chunk's native reference, then
    * returns the chunks' bytes to the governor. Idempotent. When members are still open, nothing is
    * released, the region stays accounted as a leak, and the failure is thrown.
    *
@@ -333,8 +330,8 @@ public final class ExecutionRegion {
 
   /** Reserves, allocates, and records one chunk of {@code bytes}; returns its segment. */
   private MemorySegment drawChunk(
-      BufferAllocator allocator, long bytes, WorkerMemoryCredit credit) {
-    ArrowBuf chunk = RegionChunks.draw(governor, allocator, bytes, credit);
+      NativeAllocator allocator, long bytes, WorkerMemoryCredit credit) {
+    NativeBuffer chunk = RegionChunks.draw(governor, allocator, bytes, credit);
     long target = chunk.capacity();
     MemorySegment segment;
     synchronized (this) {
@@ -348,7 +345,7 @@ public final class ExecutionRegion {
         metrics.recordArenaCreated();
         governor.arenaCensus().opened(ArenaReason.EXECUTION_REGION, null);
       }
-      segment = ArrowSegments.boundedSegment(chunk, arena);
+      segment = chunk.segment(arena);
       chunks.add(chunk);
       chunkBytesReserved += target;
     }

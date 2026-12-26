@@ -13,14 +13,12 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.IntVector;
@@ -35,7 +33,7 @@ class ArrowVectorViewTest {
 
   @Test
   void nullableFixedWidthPublishesTheVectorBuffersWithoutCopying() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("view-nullable", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -74,7 +72,7 @@ class ArrowVectorViewTest {
       }
       vector.close();
       assertEquals(1, metrics.snapshot().arrowWrappers());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -146,11 +144,9 @@ class ArrowVectorViewTest {
       ValueVector narrow =
           ValueVector.allocate(VectorLayout.fixedWidth(3, false), 4, state, governor, scope);
       try {
-        assertThrows(
-            UnsupportedFeatureException.class, () -> ArrowVectorView.retain(utf8, metrics));
-        assertThrows(UnsupportedFeatureException.class, () -> ArrowVectorView.retain(ids, metrics));
-        assertThrows(
-            UnsupportedFeatureException.class, () -> ArrowVectorView.retain(narrow, metrics));
+        assertThrows(IllegalArgumentException.class, () -> ArrowVectorView.retain(utf8, metrics));
+        assertThrows(IllegalArgumentException.class, () -> ArrowVectorView.retain(ids, metrics));
+        assertThrows(IllegalArgumentException.class, () -> ArrowVectorView.retain(narrow, metrics));
         // No side effects: no wrapper was recorded and every vector is still fully usable.
         assertEquals(0, metrics.snapshot().arrowWrappers());
         assertEquals(3, utf8.utf8Length(0));
@@ -182,7 +178,7 @@ class ArrowVectorViewTest {
       ValueVector aligned = vector.slice(8, 8);
       try {
         assertThrows(
-            UnsupportedFeatureException.class, () -> ArrowVectorView.retain(misaligned, metrics));
+            IllegalArgumentException.class, () -> ArrowVectorView.retain(misaligned, metrics));
         assertEquals(0, metrics.snapshot().arrowWrappers());
         try (ArrowVectorView view = ArrowVectorView.retain(aligned, metrics)) {
           // The slice window is rows 8..15; row 9 is its only null.
@@ -251,7 +247,7 @@ class ArrowVectorViewTest {
 
   @Test
   void wrapperCloseLeavesVectorLeasesResultRetainsAndOwnersIntact() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope queryScope = MemoryScope.create("view-close", ScopeRole.QUERY);
         MemoryScope resultScope = MemoryScope.create("view-result", ScopeRole.RESULT)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -279,13 +275,13 @@ class ArrowVectorViewTest {
           owner.close();
         }
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void vectorCloseBeforeViewCloseKeepsTheWrapperReadable() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("view-order", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -303,7 +299,7 @@ class ArrowVectorViewTest {
       for (MemoryOwner owner : owners) {
         owner.close();
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -330,7 +326,7 @@ class ArrowVectorViewTest {
 
   @Test
   void contaminatedSliceTailsAreRejectedBeforeAnyRetain() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("view-tail", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -351,12 +347,12 @@ class ArrowVectorViewTest {
             rejected.getMessage().contains("clear the publication tail"),
             "diagnostic must name the producer-side fix: " + rejected.getMessage());
         assertEquals(0, metrics.snapshot().interopCopyBytes(), "no interop copy may occur");
-        assertEquals(0, allocator.getAllocatedMemory(), "the reject must retain nothing");
+        assertEquals(0, allocator.allocatedBytes(), "the reject must retain nothing");
       } finally {
         slice.close();
         vector.close();
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -587,7 +583,7 @@ class ArrowVectorViewTest {
   }
 
   private static ValueVector adoptedNullableFloats(
-      BufferAllocator allocator, int capacity, MemoryGovernor governor, MemoryScope scope) {
+      NativeAllocator allocator, int capacity, MemoryGovernor governor, MemoryScope scope) {
     DataChunkState state = DataChunkState.create(capacity, governor, scope);
     MemoryOwner data =
         MemoryOwner.allocate(allocator, capacity * 4L, MemoryPurpose.DATA, governor, scope);

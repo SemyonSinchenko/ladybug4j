@@ -33,7 +33,7 @@ class SanctionedBoundaryTest {
           "storage",
           "tools");
 
-  private static final String ADAPTER = "common/memory/internal/ArrowSegments.java";
+  private static final String ADAPTER = "common/memory/internal/NativeMemory.java";
 
   private static final List<String> FORBIDDEN =
       List.of(

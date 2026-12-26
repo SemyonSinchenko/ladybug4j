@@ -4,9 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
 import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
-import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
+import io.github.semyonsinchenko.ladybug4j.function.model.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -31,8 +32,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
-import org.apache.arrow.c.ArrowArrayStream;
-import org.apache.arrow.c.Data;
 
 /**
  * The single facade for foreign in-process callers such as the Python package and its TUI. Its
@@ -741,9 +740,8 @@ public final class ClientSession implements AutoCloseable {
    * CLIENT_RESULTS} when the stream and its last array are released, on whichever thread.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero; {@link
-   *     ClientErrorCodes#INVALID_STATE} for a handle that is not streaming or was exported; {@code
-   *     LBJ-main-arrow-jni-load} if the Arrow C Data JNI library cannot be loaded. On every failure
-   *     the address is untouched and the handle is unchanged
+   *     ClientErrorCodes#INVALID_STATE} for a handle that is not streaming or was exported. On
+   *     every failure the address is untouched and the handle is unchanged
    */
   public void exportStream(long resultHandle, long arrowArrayStreamAddress) {
     requireOpen();
@@ -781,16 +779,15 @@ public final class ClientSession implements AutoCloseable {
   /** Exports {@code table} as an owned stream, as {@link #exportStream} exports a result. */
   private void exportTable(ClientTable table, String name, long arrowArrayStreamAddress) {
     MemoryManager memory = database.memory();
-    ResultStreamReader reader = TableExport.stream(table, name, memory);
+    ResultStream producer = TableExport.stream(table, name, memory);
     try {
-      Data.exportArrayStream(
-          ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+      ArrowCData.exportStream(producer, ArrowCData.streamStruct(arrowArrayStreamAddress));
     } catch (Throwable failure) {
-      ArrowExport.abandon(reader);
+      ArrowExport.abandon(producer);
       throw failure;
     }
-    reader.export().holder().governor().holder().markLiveExport();
-    reader.export().commit();
+    producer.export().holder().governor().holder().markLiveExport();
+    producer.export().commit();
   }
 
   /**

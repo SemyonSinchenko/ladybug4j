@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten;
 
 /**
  * Removal and re-insertion of explicit flattens, at the positions of native {@code

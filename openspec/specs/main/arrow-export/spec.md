@@ -90,7 +90,7 @@ Query-admitted NODE and REL values SHALL export as struct (`+s`) of their fields
 - **THEN** those fields are `tin`, their values equal the stored ones, the copied bytes are counted, and every other field is borrowed
 
 ### Requirement: Export mapping is checked at prepare
-Every logical type the binder can project into a result column SHALL have an export mapping, so no export fails for a column type. A query with a result column of any other type, `UINT128` included, SHALL fail at prepare with the stable Arrow-export type diagnostic `LBJ-main-arrow-export-type` naming the type, before anything is executed or a handle is created.
+Every logical type the binder can project into a result column SHALL have an export mapping, so no export fails for a column type. A query with a result column of any other type, `UINT128` included, SHALL fail with the stable Arrow-export type diagnostic `LBJ-main-arrow-export-type` naming the type when it is prepared, or executed, under the `arrow` result format, before anything is executed or a handle is created; the check is the column check of the `arrow` format the database registers.
 
 #### Scenario: Every executable result type is exportable
 - **WHEN** every logical type that the binder can project into a result column is enumerated
@@ -250,6 +250,10 @@ An exported stream SHALL pull from the running query: each `get_next` takes the 
 - **WHEN** the exported query fails with an evaluation error after the consumer imported its first batch
 - **THEN** the next `get_next` fails, `get_last_error` starts with the evaluation error's stable diagnostic, and the first batch stays readable until released
 
+#### Scenario: A denied result reservation fails get_next
+- **WHEN** the consumer keeps every array it took while the memory budget leaves the result's pool no room for the next batch
+- **THEN** `get_next` returns within the memory manager's wait timeout plus the join timeout with a non-zero code, `get_last_error` names the managed memory error of the denied reservation, and after the consumer releases everything no result bytes remain accounted
+
 ### Requirement: Exported stream cancellation and close
 Cancelling an exported stream whose end the consumer has not taken SHALL cancel its query without waiting for the consumer, also when production already ended; a waiting `get_next` SHALL return within the join timeout, and it and every later `get_next` SHALL fail with `LBJ-processor-execution-cancelled`. Releasing the stream before its end SHALL cancel production without waiting and release every untaken batch. Cancelling a stream read to its end SHALL do nothing. Arrays already handed out SHALL stay readable until released.
 
@@ -327,3 +331,18 @@ The INTERVAL conversion SHALL compute nanoseconds as `micros * 1000`, checked on
 #### Scenario: Earlier batches survive
 - **WHEN** a later batch of a stream fails with the interval range error
 - **THEN** the batches already handed out stay valid until released, and the failure is reported through `get_last_error`
+
+### Requirement: The producer is written through FFM
+The engine SHALL write `ArrowSchema`, `ArrowArray` and `ArrowArrayStream` structs straight into native memory through FFM with the layouts of the C Data Interface, without Arrow Java or a JNI library. Each consumer struct SHALL be zero-filled before it is written. The callbacks SHALL be six process-wide upcall stubs (the schema, array and stream `release`, `get_schema`, `get_next` and `get_last_error`), created once in the global arena and never freed, so no exported struct outlives its callback. `private_data` SHALL hold a handle id that a process-wide table maps to the Java export state; no Java object is reached from a raw address and no consumer address is stored in Java. Each exported tree (struct, children, pointer arrays, strings, metadata) SHALL be one engine allocation freed when its last live struct is released, a child moved out of its parent by the consumer being released from its new location. Every callback body SHALL catch every throwable: `get_schema` and `get_next` return an errno (`EIO`, `ENOMEM` for an out-of-memory error, `EINVAL` for a bad argument) and keep the message for `get_last_error`; `release` records the failure and returns.
+
+#### Scenario: Release after the database closed
+- **WHEN** an imported array of a closed database is released, also from a native thread the JVM never attached
+- **THEN** the release frees the array's structures and its result bytes, and the thread is left detached
+
+#### Scenario: A moved child is released from its new location
+- **WHEN** a consumer moves a child array out of its parent, releases the parent, and later releases the child from another thread
+- **THEN** the parent's release skips the moved child, the child's release frees the tree, and no structure is freed twice
+
+#### Scenario: A failing callback does not crash the JVM
+- **WHEN** a batch's buffers cannot be exported because their retain closed
+- **THEN** `get_next` returns a non-zero code with the message in `get_last_error`, the batch's release action runs exactly once, and the JVM keeps running

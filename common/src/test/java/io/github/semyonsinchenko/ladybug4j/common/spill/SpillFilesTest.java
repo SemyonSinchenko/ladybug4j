@@ -21,7 +21,6 @@ import java.util.List;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowStreamReader;
-import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -88,41 +87,29 @@ class SpillFilesTest {
       }
       counts[i] = i % 3;
     }
-    columns.fixed(SpillColumns.field("i8", new ArrowType.Int(8, true), "INT8"), 1, longs, nulls);
+    columns.fixed(SpillColumns.field("i8", new IpcType.Int(8, true), "INT8"), 1, longs, nulls);
+    columns.fixed(SpillColumns.field("u16", new IpcType.Int(16, false), "UINT16"), 2, longs, nulls);
+    columns.fixed(SpillColumns.field("date", new IpcType.Int(32, true), "DATE"), 4, longs, nulls);
+    columns.fixed(SpillColumns.field("i64", new IpcType.Int(64, true), "INT64"), 8, longs, nulls);
     columns.fixed(
-        SpillColumns.field("u16", new ArrowType.Int(16, false), "UINT16"), 2, longs, nulls);
+        SpillColumns.field("bool bytes", new IpcType.Int(8, false), "BOOL"), 1, longs, nulls);
     columns.fixed(
-        SpillColumns.field(
-            "date", new ArrowType.Date(org.apache.arrow.vector.types.DateUnit.DAY), "DATE"),
-        4,
-        longs,
-        nulls);
-    columns.fixed(SpillColumns.field("i64", new ArrowType.Int(64, true), "INT64"), 8, longs, nulls);
-    columns.fixed(
-        SpillColumns.field("bool bytes", new ArrowType.Int(8, false), "BOOL"), 1, longs, nulls);
-    columns.fixed(
-        SpillColumns.field("decimal", new ArrowType.FixedSizeBinary(16), "DECIMAL(30,2)"),
+        SpillColumns.field("decimal", new IpcType.FixedSizeBinary(16), "DECIMAL(30,2)"),
         16,
         longs,
         nulls);
     columns.fixed(
-        SpillColumns.field("interval", new ArrowType.FixedSizeBinary(16), "INTERVAL"),
+        SpillColumns.field("interval", new IpcType.FixedSizeBinary(16), "INTERVAL"),
         16,
         longs,
         nulls);
     columns.fixed(
-        SpillColumns.field("uint128", new ArrowType.FixedSizeBinary(16), "UINT128"),
+        SpillColumns.field("uint128", new IpcType.FixedSizeBinary(16), "UINT128"),
         16,
         longs,
         nulls);
     columns.fixed(
-        SpillColumns.field(
-            "ts",
-            new ArrowType.Timestamp(org.apache.arrow.vector.types.TimeUnit.MICROSECOND, null),
-            "TIMESTAMP"),
-        8,
-        longs,
-        nulls);
+        SpillColumns.field("ts", new IpcType.Int(64, true), "TIMESTAMP"), 8, longs, nulls);
     columns.bits("bool bits", bools, nulls);
     columns.largeUtf8("string", strings);
     columns.internalId("id", longs, tables, nulls);
@@ -194,11 +181,11 @@ class SpillFilesTest {
   void filesAreReadableByArrow() throws IOException {
     SpillColumns columns = everyForm(ROWS, 1);
     SpillFile file = write(columns, ROWS, 3);
-    try (RootAllocator allocator = new RootAllocator();
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         InputStream in = Files.newInputStream(file.path());
         ArrowStreamReader reader = new ArrowStreamReader(in, allocator)) {
       Schema schema = reader.getVectorSchemaRoot().getSchema();
-      assertEquals(columns.schema(), schema);
+      assertEquals(ArrowSchemas.of(columns.schema()), schema);
       int batches = 0;
       while (reader.loadNextBatch()) {
         VectorSchemaRoot root = reader.getVectorSchemaRoot();
@@ -246,7 +233,7 @@ class SpillFilesTest {
     // Well-formed IPC with a valid checksum, but the node claims more rows than the buffer holds.
     SpillColumns columns = new SpillColumns(governor, scope, 0);
     columns.fixed(
-        SpillColumns.field("i64", new ArrowType.Int(64, true), "INT64"),
+        SpillColumns.field("i64", new IpcType.Int(64, true), "INT64"),
         8,
         new long[] {1, 2, 3},
         new boolean[3]);
@@ -278,7 +265,7 @@ class SpillFilesTest {
     SpillColumns columns = new SpillColumns(governor, scope, 0);
     boolean[] nulls = {false, true, false};
     columns.fixed(
-        SpillColumns.field("i64", new ArrowType.Int(64, true), "INT64"), 8, new long[3], nulls);
+        SpillColumns.field("i64", new IpcType.Int(64, true), "INT64"), 8, new long[3], nulls);
     MemorySegment validity = columns.buffers.get(0);
     validity.set(java.lang.foreign.ValueLayout.JAVA_BYTE, 0, (byte) 0b1000_0101);
     SpillFile file = write(columns, 3, 1);

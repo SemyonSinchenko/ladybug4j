@@ -48,7 +48,11 @@ class ClientErrorsTest {
                 "LBJ-client-timeout",
                 "LBJ-client-startup",
                 "LBJ-client-arrow-conversion",
-                "LBJ-client-internal")),
+                "LBJ-client-internal",
+                "LBJ-client-value-conversion",
+                "LBJ-client-value-overflow",
+                "LBJ-client-value-runtime",
+                "LBJ-client-unsupported")),
         codes);
   }
 

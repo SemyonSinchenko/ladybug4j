@@ -1,14 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.BooleanDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NullDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 

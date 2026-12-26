@@ -7,9 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

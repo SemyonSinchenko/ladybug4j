@@ -50,6 +50,30 @@ public final class ClientErrorCodes {
    */
   public static final String ARROW_CONVERSION = "LBJ-client-arrow-conversion";
 
+  /**
+   * The {@link ClientException#causeCode() cause} of a query that failed on a value it could not
+   * convert, such as an unparsable date string or an invalid cast.
+   */
+  public static final String VALUE_CONVERSION = "LBJ-client-value-conversion";
+
+  /**
+   * The {@link ClientException#causeCode() cause} of a query that failed on a value out of range,
+   * such as an integer overflow or an aggregate outside its type.
+   */
+  public static final String VALUE_OVERFLOW = "LBJ-client-value-overflow";
+
+  /**
+   * The {@link ClientException#causeCode() cause} of a query that failed on an invalid value at run
+   * time, such as a division by zero or a list index out of range.
+   */
+  public static final String VALUE_RUNTIME = "LBJ-client-value-runtime";
+
+  /**
+   * The {@link ClientException#causeCode() cause} of a failure on a feature the engine does not
+   * support; {@link ClientException#code()} is then the feature's own stable diagnostic.
+   */
+  public static final String UNSUPPORTED = "LBJ-client-unsupported";
+
   /** An unexpected failure; the message names the original exception type. */
   public static final String INTERNAL = "LBJ-client-internal";
 

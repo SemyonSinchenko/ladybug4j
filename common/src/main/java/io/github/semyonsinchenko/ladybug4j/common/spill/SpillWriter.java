@@ -1,11 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.common.spill;
 
-import com.google.flatbuffers.FlatBufferBuilder;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,14 +13,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.CRC32C;
-import org.apache.arrow.flatbuf.Buffer;
-import org.apache.arrow.flatbuf.FieldNode;
-import org.apache.arrow.flatbuf.MessageHeader;
-import org.apache.arrow.flatbuf.RecordBatch;
-import org.apache.arrow.vector.ipc.WriteChannel;
-import org.apache.arrow.vector.ipc.message.IpcOption;
-import org.apache.arrow.vector.ipc.message.MessageSerializer;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * Writes one spill file as an uncompressed Arrow IPC stream. The record-batch metadata is built
@@ -42,11 +34,10 @@ public final class SpillWriter implements AutoCloseable {
   private static final long END_OF_STREAM_BYTES = 8;
 
   private final Path path;
-  private final Schema schema;
+  private final List<IpcField> schema;
   private final SpillSpace space;
   private final MemoryMetrics metrics;
   private final FileChannel file;
-  private final WriteChannel channel;
   private final List<SpillFile.Message> messages = new ArrayList<>();
   private final CRC32C crc = new CRC32C();
 
@@ -60,13 +51,12 @@ public final class SpillWriter implements AutoCloseable {
   private SpillFile finishedFile;
 
   private SpillWriter(
-      Path path, Schema schema, SpillSpace space, MemoryMetrics metrics, FileChannel file) {
+      Path path, List<IpcField> schema, SpillSpace space, MemoryMetrics metrics, FileChannel file) {
     this.path = path;
     this.schema = schema;
     this.space = space;
     this.metrics = metrics;
     this.file = file;
-    this.channel = new WriteChannel(file);
   }
 
   /**
@@ -74,7 +64,8 @@ public final class SpillWriter implements AutoCloseable {
    *
    * @throws SpillException if the file cannot be created or the space is exhausted; nothing stays
    */
-  static SpillWriter create(Path path, Schema schema, SpillSpace space, MemoryMetrics metrics) {
+  static SpillWriter create(
+      Path path, List<IpcField> schema, SpillSpace space, MemoryMetrics metrics) {
     FileChannel file;
     try {
       file =
@@ -88,10 +79,9 @@ public final class SpillWriter implements AutoCloseable {
     }
     SpillWriter writer = new SpillWriter(path, schema, space, metrics, file);
     try {
-      ByteBuffer metadata = MessageSerializer.serializeMetadata(schema, IpcOption.DEFAULT);
+      ByteBuffer metadata = IpcMessages.schema(schema);
       writer.reserve(prefixedLength(metadata.remaining()) + END_OF_STREAM_BYTES);
-      MessageSerializer.writeMessageBuffer(
-          writer.channel, metadata.remaining(), metadata, IpcOption.DEFAULT);
+      writer.writeMetadata(metadata);
       return writer;
     } catch (IOException failure) {
       writer.close();
@@ -128,29 +118,23 @@ public final class SpillWriter implements AutoCloseable {
     long prefixed = prefixedLength(metadata.remaining());
     reserve(prefixed + body);
     try {
-      long start = channel.getCurrentPosition();
+      long start = file.position();
       crc.reset();
       ByteBuffer checked = metadata.duplicate();
       int metadataBytes = metadata.remaining();
-      int written =
-          MessageSerializer.writeMessageBuffer(
-              channel, metadata.remaining(), metadata, IpcOption.DEFAULT);
-      if (written != prefixed) {
-        throw new SpillException(
-            "spill file " + path + ": wrote " + written + " metadata bytes, expected " + prefixed);
-      }
+      writeMetadata(metadata);
       // The checksum covers the metadata as stored, its zero padding included.
       crc.update(checked);
       crc.update(new byte[(int) (prefixed - 8 - metadataBytes)]);
-      long bodyStart = channel.getCurrentPosition();
+      long bodyStart = file.position();
       for (int b = 0; b < offsets.length; b++) {
-        long pad = offsets[b] - (channel.getCurrentPosition() - bodyStart);
+        long pad = offsets[b] - (file.position() - bodyStart);
         if (pad > 0) {
           writeZeros(pad);
         }
         writeSegment(buffers.get(b));
       }
-      long tail = body - (channel.getCurrentPosition() - bodyStart);
+      long tail = body - (file.position() - bodyStart);
       if (tail > 0) {
         writeZeros(tail);
       }
@@ -173,8 +157,7 @@ public final class SpillWriter implements AutoCloseable {
       throw new IllegalStateException("spill writer of " + path + " is finished");
     }
     try {
-      channel.writeIntLittleEndian(MessageSerializer.IPC_CONTINUATION_TOKEN);
-      channel.writeIntLittleEndian(0);
+      writeFully(prefix(0));
       file.close();
     } catch (IOException failure) {
       throw new SpillException("cannot write spill file " + path + ": " + failure, failure);
@@ -229,37 +212,52 @@ public final class SpillWriter implements AutoCloseable {
     for (long at = 0; at < size; at += SLICE_BYTES) {
       ByteBuffer slice = segment.asSlice(at, Math.min(SLICE_BYTES, size - at)).asByteBuffer();
       crc.update(slice.duplicate());
-      channel.write(slice);
+      writeFully(slice);
     }
   }
 
   private void writeZeros(long bytes) throws IOException {
     byte[] zeros = new byte[(int) bytes];
     crc.update(zeros);
-    channel.write(zeros);
+    writeFully(ByteBuffer.wrap(zeros));
+  }
+
+  /**
+   * Writes one message's encapsulation: the continuation marker, the padded metadata length, the
+   * metadata, and the zero padding that ends it on an eight-byte boundary.
+   */
+  private void writeMetadata(ByteBuffer metadata) throws IOException {
+    int metadataBytes = metadata.remaining();
+    long padded = prefixedLength(metadataBytes) - 8;
+    writeFully(prefix((int) padded));
+    writeFully(metadata);
+    writeFully(ByteBuffer.allocate((int) (padded - metadataBytes)));
+  }
+
+  private static ByteBuffer prefix(int metadataLength) {
+    ByteBuffer prefix = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
+    prefix.putInt(0, IpcMessages.CONTINUATION).putInt(4, metadataLength);
+    return prefix;
+  }
+
+  private void writeFully(ByteBuffer bytes) throws IOException {
+    while (bytes.hasRemaining()) {
+      file.write(bytes);
+    }
   }
 
   private static ByteBuffer metadata(SpillBatch batch, long[] offsets, long bodyLength) {
-    FlatBufferBuilder builder = new FlatBufferBuilder();
-    List<SpillBatch.FieldNode> nodes = batch.nodes();
-    List<MemorySegment> buffers = batch.buffers();
-    RecordBatch.startBuffersVector(builder, buffers.size());
-    for (int b = buffers.size() - 1; b >= 0; b--) {
-      Buffer.createBuffer(builder, offsets[b], buffers.get(b).byteSize());
+    List<SpillBatch.FieldNode> batchNodes = batch.nodes();
+    List<IpcMessages.Node> nodes = new ArrayList<>(batchNodes.size());
+    for (SpillBatch.FieldNode node : batchNodes) {
+      nodes.add(new IpcMessages.Node(node.length(), node.nullCount()));
     }
-    int buffersOffset = builder.endVector();
-    RecordBatch.startNodesVector(builder, nodes.size());
-    for (int n = nodes.size() - 1; n >= 0; n--) {
-      FieldNode.createFieldNode(builder, nodes.get(n).length(), nodes.get(n).nullCount());
+    List<MemorySegment> segments = batch.buffers();
+    List<IpcMessages.Body> buffers = new ArrayList<>(segments.size());
+    for (int b = 0; b < segments.size(); b++) {
+      buffers.add(new IpcMessages.Body(offsets[b], segments.get(b).byteSize()));
     }
-    int nodesOffset = builder.endVector();
-    RecordBatch.startRecordBatch(builder);
-    RecordBatch.addLength(builder, batch.rows());
-    RecordBatch.addNodes(builder, nodesOffset);
-    RecordBatch.addBuffers(builder, buffersOffset);
-    int recordBatch = RecordBatch.endRecordBatch(builder);
-    return MessageSerializer.serializeMessage(
-        builder, MessageHeader.RecordBatch, recordBatch, bodyLength, IpcOption.DEFAULT);
+    return IpcMessages.recordBatch(batch.rows(), nodes, buffers, bodyLength);
   }
 
   /** The bytes a message's metadata takes in the file: the 8-byte prefix, padded to 8. */

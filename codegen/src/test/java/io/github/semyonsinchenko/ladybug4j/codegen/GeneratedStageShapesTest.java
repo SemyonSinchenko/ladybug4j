@@ -26,7 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;

@@ -34,40 +34,18 @@ class StartupValidatorTest {
   }
 
   @Test
-  void everyPresentAndMissingOptionCombinationIsReportedInListOrder() {
-    for (int mask = 0; mask < 4; mask++) {
-      boolean nativeAccess = (mask & 1) != 0;
-      boolean nioOpened = (mask & 2) != 0;
-      List<String> expected = new ArrayList<>();
-      if (!nativeAccess) {
-        expected.add("--enable-native-access=ALL-UNNAMED");
-      }
-      if (!nioOpened) {
-        expected.add("--add-opens=java.base/java.nio=ALL-UNNAMED");
-      }
-      assertEquals(
-          expected, StartupValidator.missingJvmOptions(nativeAccess, nioOpened), "mask " + mask);
-      if (expected.isEmpty()) {
-        assertDoesNotThrow(() -> StartupValidator.validateJvmOptions(true, true));
-      } else {
-        StartupValidator.StartupFailure failure =
-            assertThrows(
-                StartupValidator.StartupFailure.class,
-                () -> StartupValidator.validateJvmOptions(nativeAccess, nioOpened));
-        assertEquals(
-            "missing required JVM options: "
-                + String.join(", ", expected)
-                + "; start the JVM with "
-                + String.join(" ", expected),
-            failure.getMessage(),
-            "mask " + mask);
-      }
-    }
-  }
-
-  @Test
-  void allMissingListsTheRequiredOptionsInOrder() {
-    assertEquals(LaunchJvmOptions.required(), StartupValidator.missingJvmOptions(false, false));
+  void missingNativeAccessIsReported() {
+    assertEquals(List.of(), StartupValidator.missingJvmOptions(true));
+    assertDoesNotThrow(() -> StartupValidator.validateJvmOptions(true));
+    StartupValidator.StartupFailure failure =
+        assertThrows(
+            StartupValidator.StartupFailure.class,
+            () -> StartupValidator.validateJvmOptions(false));
+    assertEquals(
+        "missing required JVM options: --enable-native-access=ALL-UNNAMED; start the JVM with"
+            + " --enable-native-access=ALL-UNNAMED",
+        failure.getMessage());
+    assertEquals(LaunchJvmOptions.required(), StartupValidator.missingJvmOptions(false));
   }
 
   @Test
@@ -85,30 +63,24 @@ class StartupValidatorTest {
       }
     }
     assertEquals(
-        List.of(
-            "--add-modules=jdk.incubator.vector",
-            "--enable-native-access=ALL-UNNAMED",
-            "--add-opens=java.base/java.nio=ALL-UNNAMED"),
+        List.of("--add-modules=jdk.incubator.vector", "--enable-native-access=ALL-UNNAMED"),
         listed,
         "one command-line argument per line");
     assertEquals(listed, LaunchJvmOptions.all());
-    assertEquals(listed.subList(1, 3), StartupValidator.missingJvmOptions(false, false));
+    assertEquals(listed.subList(1, 2), StartupValidator.missingJvmOptions(false));
     assertEquals(String.join("\n", listed) + "\n", Launcher.jvmOptions());
   }
 
   @Test
   void onTheModulePathTheDiagnosticNamesTheModules() {
     StartupFailure failure =
-        assertThrows(
-            StartupFailure.class, () -> StartupValidator.validateJvmOptions(false, false, true));
+        assertThrows(StartupFailure.class, () -> StartupValidator.validateJvmOptions(false, true));
     assertEquals(
         "missing required JVM options:"
             + " --enable-native-access=io.github.semyonsinchenko.ladybug4j.common,"
-            + "io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c,"
-            + " --add-opens=java.base/java.nio=org.apache.arrow.memory.core; start the JVM with"
+            + "io.github.semyonsinchenko.ladybug4j.storage; start the JVM with"
             + " --enable-native-access=io.github.semyonsinchenko.ladybug4j.common,"
-            + "io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c"
-            + " --add-opens=java.base/java.nio=org.apache.arrow.memory.core",
+            + "io.github.semyonsinchenko.ladybug4j.storage",
         failure.getMessage());
   }
 

@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.parser.ConversionException;
 import io.github.semyonsinchenko.ladybug4j.parser.ParserException;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
@@ -37,9 +38,11 @@ public final class ClientErrors {
           positioned(ClientErrorCodes.PARSER, conversion, conversion.span());
       case BinderException binder -> positioned(ClientErrorCodes.BINDER, binder, binder.span());
       case UnsupportedFeatureException unsupported ->
-          new ClientException(unsupported.diagnosticId(), unsupported.getMessage());
+          new ClientException(
+              unsupported.diagnosticId(), ClientErrorCodes.UNSUPPORTED, unsupported.getMessage());
       case QueryExecutionException execution ->
-          new ClientException(execution.diagnosticId(), execution.getMessage());
+          new ClientException(
+              execution.diagnosticId(), causeCode(execution), execution.getMessage());
       // A changed database refused at snapshot acquisition, open, or statistics collection.
       case DatabaseChangedException changed ->
           new ClientException(changed.diagnosticId(), changed.getMessage());
@@ -59,6 +62,32 @@ public final class ClientErrors {
           new ClientException(ClientErrorCodes.OPEN, messageWithCause(format));
       default -> map(failure);
     };
+  }
+
+  /**
+   * The class of what caused {@code execution}: the first unsupported feature or native value error
+   * in its cause chain, else its own diagnostic.
+   */
+  private static String causeCode(QueryExecutionException execution) {
+    if (execution.diagnosticId().equals(QueryExecutionException.AGGREGATE_OVERFLOW)) {
+      return ClientErrorCodes.VALUE_OVERFLOW;
+    }
+    for (Throwable cause = execution.getCause(); cause != null; cause = cause.getCause()) {
+      switch (cause) {
+        case UnsupportedFeatureException unsupported -> {
+          return ClientErrorCodes.UNSUPPORTED;
+        }
+        case FunctionValueException value -> {
+          return switch (value.kind()) {
+            case CONVERSION -> ClientErrorCodes.VALUE_CONVERSION;
+            case OVERFLOW -> ClientErrorCodes.VALUE_OVERFLOW;
+            case RUNTIME -> ClientErrorCodes.VALUE_RUNTIME;
+          };
+        }
+        default -> {}
+      }
+    }
+    return execution.diagnosticId();
   }
 
   private static ClientException positioned(String code, Throwable failure, SourceSpan span) {

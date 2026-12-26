@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /** Writable-region tokens: one writer per vector unless disjoint ranges are declared. */
@@ -17,7 +17,7 @@ class WritableRegionTest {
 
   @Test
   void fullRangeTokenCoversTheWholeWindow() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -41,7 +41,7 @@ class WritableRegionTest {
 
   @Test
   void rangeTokensValidateTheirBounds() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -65,7 +65,7 @@ class WritableRegionTest {
 
   @Test
   void overlappingTokensAreRejectedWithoutAnyStateChange() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -94,7 +94,7 @@ class WritableRegionTest {
 
   @Test
   void closeIsIdempotentAndReleasesTheClaimExactlyOnce() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -112,7 +112,7 @@ class WritableRegionTest {
 
   @Test
   void tokensAreRejectedOnAClosedVector() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);

@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.spill.SpillSchema;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillVectors;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillWriter;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableRun;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.OperatorSpill;
@@ -124,8 +125,10 @@ public final class HashTableRun extends SpillableRun {
 
   @Override
   protected SpillFile writeAndRelease() {
-    SpillRunEvent event = new SpillRunEvent();
-    event.begin();
+    SpillRunEvent event = PlatformSupport.JFR ? new SpillRunEvent() : null;
+    if (event != null) {
+      event.begin();
+    }
     OperatorSpill spill = home.spill;
     SpillDirectory directory = spill.plan().directory();
     String label = home.label + "-p" + partition;

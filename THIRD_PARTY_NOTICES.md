@@ -28,18 +28,8 @@ content is combined into `META-INF/NOTICE`.
 
 | Artifact | License | License text in the jar |
 |---|---|---|
-| `com.fasterxml.jackson.core:jackson-annotations` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
-| `com.fasterxml.jackson.core:jackson-core` | Apache-2.0 AND MIT AND BSL-1.0 AND BSD-2-Clause | `META-INF/licenses/Apache-2.0.txt` (`LICENSE`, `FastDoubleParser-LICENSE`), `META-INF/licenses/LicenseRef-FastDoubleParser-thirdparty.txt` (`thirdparty-LICENSE`: fast_double_parser BSL-1.0, fast_float MIT, bigint BSD-2-Clause) |
-| `com.fasterxml.jackson.core:jackson-databind` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
 | `com.google.flatbuffers:flatbuffers-java` | Apache-2.0 | `META-INF/licenses/flatbuffers-Apache-2.0.txt` |
 | `org.antlr:antlr4-runtime` | BSD-3-Clause | `META-INF/licenses/antlr4-runtime-BSD-3-Clause.txt` |
-| `org.apache.arrow:arrow-c-data` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
-| `org.apache.arrow:arrow-format` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
-| `org.apache.arrow:arrow-memory-core` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
-| `org.apache.arrow:arrow-memory-unsafe` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
-| `org.apache.arrow:arrow-vector` | Apache-2.0 | `META-INF/licenses/Apache-2.0.txt` |
-| `org.slf4j:slf4j-api` | MIT | `META-INF/licenses/MIT.txt` |
-| `org.slf4j:slf4j-jdk14` | MIT | `META-INF/licenses/MIT.txt` |
 
 Provenance manifests with per-file checksums and every local modification:
 

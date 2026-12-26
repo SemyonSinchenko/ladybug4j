@@ -148,17 +148,6 @@ Every failure of a session method SHALL be thrown as the single client exception
 - **WHEN** the client error code constants are listed
 - **THEN** they are exactly the thirteen codes of this requirement
 
-### Requirement: Internal and JNI-load failures are diagnosable
-When a session method maps an unexpected throwable to the internal client error, it SHALL log that throwable with its stack trace and causes at error level before throwing, keeping stack traces out of the client error's message. When the Arrow C Data JNI library cannot be extracted or loaded, for example because the extraction directory is missing or not writable, the first export SHALL fail with a stable client error naming the directory, before the stream struct is touched.
-
-#### Scenario: Internal failure stack trace
-- **WHEN** a session method fails with an unexpected runtime exception after embedded initialization
-- **THEN** the caller receives the internal client error without a stack trace in its message, and the engine log contains the exception's type, message, and stack trace
-
-#### Scenario: Unwritable extraction directory
-- **WHEN** an export is attempted in a JVM whose extraction directory is not writable and the library is not yet loaded
-- **THEN** the export fails with the stable JNI-load client error naming that directory, and the stream address is untouched
-
 ### Requirement: Session tables
 The catalog, completion, explain, profile, and memory-status methods SHALL export their tables through the Arrow export path into a consumer-allocated stream, with named, typed columns (`STRING` as `large_utf8`, `INT64` as `int64`, or `BOOL` as `bool`), where `STRING` cells may be null. Each method's column names, types, and row order SHALL be fixed and deterministic for the same database state. Table bytes SHALL be held in `CLIENT_RESULTS` until the stream and its batches are released.
 
@@ -241,7 +230,7 @@ The required JVM options SHALL be listed in one Java-side source, one command-li
 
 #### Scenario: Resource lists the options
 - **WHEN** the required-options resource is read from the built jar without starting a JVM, and compared with the startup validator's checked options, the launcher's printout, and the jar manifest's entries
-- **THEN** it lists the vector module, native access, and `java.nio` opening options, each as one argument, and each source names exactly those options
+- **THEN** it lists the vector module and native access options, each as one argument, and each source names exactly those options
 
 #### Scenario: Limits resource matches the contract
 - **WHEN** the client-limits resource is read from the built jar and compared with `Limits`
@@ -382,7 +371,7 @@ The module `io.github.semyonsinchenko.ladybug4j.main` SHALL export exactly one p
 - **THEN** the call fails with `LBJ-client-invalid-state`
 
 ### Requirement: Result format per connection
-A database SHALL register the built-in `arrow` result format, then the formats given through the database options in their order, then, when plugin discovery is on, the discovered result formats; a duplicate format name MUST fail the open with `LBJ-client-invalid-argument`. A connection SHALL have a result format, `arrow` by default, that a caller can read and set; an unknown name MUST fail with `LBJ-client-invalid-argument` without changing the current one. An execution SHALL use the format in effect when it starts. A result SHALL hand out its units one at a time, or `null` at the end, and only an `arrow` result SHALL be readable through an Arrow reader; a result read one way MUST fail the other way with `LBJ-client-invalid-state`.
+A database SHALL register the built-in `arrow` result format, then the formats given through the database options in their order, then, when plugin discovery is on, the discovered result formats; a duplicate format name MUST fail the open with `LBJ-client-invalid-argument`. A connection SHALL have a result format, `arrow` by default, that a caller can read and set; an unknown name MUST fail with `LBJ-client-invalid-argument` without changing the current one. An execution SHALL use the format in effect when it starts. Preparing a statement SHALL check its result columns with the connection's format, and every execution SHALL check them again with the format it uses, so a column the format cannot write fails with the format's diagnostic before the query runs, also for a statement prepared under another format. A result SHALL hand out its units one at a time, or `null` at the end, and only an `arrow` result SHALL be readable through an Arrow reader; a result read one way MUST fail the other way with `LBJ-client-invalid-state`.
 
 #### Scenario: Plugin format through the public API
 - **WHEN** a database opens with a test format registered through the options, a connection selects it, and a query's units are taken until `null`
@@ -391,6 +380,10 @@ A database SHALL register the built-in `arrow` result format, then the formats g
 #### Scenario: Unknown and duplicate formats
 - **WHEN** a connection selects the format `nope`, and a database opens with two formats of the same name
 - **THEN** the first fails with `LBJ-client-invalid-argument` while the connection stays on `arrow`, and the open fails with `LBJ-client-invalid-argument`
+
+#### Scenario: A format rejects a column before the query runs
+- **WHEN** a connection prepares a query returning a `DOUBLE` column under `arrow`, switches to a test format that writes only `INT64`, `STRING` and internal IDs, prepares the same query, and executes the statement prepared under `arrow`
+- **THEN** the prepare and the execution fail with the test format's diagnostic and nothing runs, a statement returning only `INT64` executes under the test format, and the `DOUBLE` statement executes after the connection switches back to `arrow`
 
 ### Requirement: Storage provider per database
 A database SHALL register the built-in `native` storage provider, then the providers given through the database options in their order, then, when plugin discovery is on, the discovered storage providers, and SHALL open its path with the provider the `storage_provider` option names, `native` by default. An unknown provider name or a duplicate name MUST fail the open with `LBJ-client-invalid-argument` before any storage is read.
@@ -424,3 +417,25 @@ A database SHALL bind every statement against its own function registry and its 
 #### Scenario: Plugin table function and aggregate through the public API
 - **WHEN** a database opens over the benchmark fixture with the library `math` and the table function `series` added through the options, and `CALL series(1, 4) RETURN product(value)` is read through an Arrow reader
 - **THEN** it returns `24`, and opening with a table function named `show_tables` fails with `LBJ-client-invalid-argument`
+
+### Requirement: Internal failures are diagnosable
+When a session method maps an unexpected throwable to the internal client error, it SHALL log that throwable with its stack trace and causes at error level before throwing, keeping stack traces out of the client error's message.
+
+#### Scenario: Internal failure stack trace
+- **WHEN** a session method fails with an unexpected runtime exception after embedded initialization
+- **THEN** the caller receives the internal client error without a stack trace in its message, and the engine log contains the exception's type, message, and stack trace
+
+### Requirement: Running executions are admitted under a limit
+A database SHALL bound the executions of all its connections whose production runs at once by its `max_running_queries` setting, `0` (no limit) by default. An execution SHALL take a slot before its query memory is reserved and give it back when its production ends, including a production that ends by failure or cancellation; a stream parked on an unread result keeps its slot. Executions beyond the limit SHALL wait in arrival order for at most the memory wait timeout, then fail with `LBJ-processor-admission-timeout` without running any operator. A waiting execution MUST end with `LBJ-processor-execution-cancelled` when its connection is interrupted or closed or the database closes. The database SHALL report the limit, the executions running and queued, and the executions admitted and timed out since open.
+
+#### Scenario: A parked stream holds the only slot
+- **WHEN** a database with `max_running_queries` 1 and a 300 ms memory wait runs a query whose result is many times the hand-off, one batch is taken, and a second connection runs a query
+- **THEN** the second query fails with `LBJ-processor-admission-timeout` after the wait, the status shows one running execution and one time-out, and after the first result closes the second connection's query runs to completion
+
+#### Scenario: Waiters are served in arrival order
+- **WHEN** one slot is held and two executions queue one after the other, and the slot is released twice
+- **THEN** the first queued execution is admitted on the first release while the second still waits, and the second on the next release
+
+#### Scenario: A waiting execution is cancelled
+- **WHEN** an execution waits for a slot and its connection is interrupted, or the database closes
+- **THEN** it fails with `LBJ-processor-execution-cancelled`, leaves the queue, and holds no slot

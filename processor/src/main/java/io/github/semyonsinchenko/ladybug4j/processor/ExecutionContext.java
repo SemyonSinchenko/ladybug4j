@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHandOff;
@@ -323,7 +324,7 @@ public final class ExecutionContext {
    * operators' times, is enabled; read once per worker.
    */
   public boolean timesOperators() {
-    return timedOperators || new OperatorMorselEvent().isEnabled();
+    return timedOperators || (PlatformSupport.JFR && new OperatorMorselEvent().isEnabled());
   }
 
   /**

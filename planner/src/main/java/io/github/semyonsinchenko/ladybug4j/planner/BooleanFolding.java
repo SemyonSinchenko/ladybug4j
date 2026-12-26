@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 
 /**
  * Three-valued constant folding of {@code NOT}, {@code AND}, and {@code OR} over literal Boolean

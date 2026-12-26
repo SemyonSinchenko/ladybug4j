@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;

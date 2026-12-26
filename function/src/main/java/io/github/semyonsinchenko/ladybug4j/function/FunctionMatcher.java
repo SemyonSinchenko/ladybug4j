@@ -1,17 +1,20 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /** Ports {@code BuiltInFunctionsUtils} overload matching and its mismatch message of v0.22.1. */
-final class FunctionMatcher {
+public final class FunctionMatcher {
 
   private FunctionMatcher() {}
 
-  static FunctionOverload matchScalar(FunctionDescriptor function, List<LogicalTypeId> inputs) {
+  public static FunctionOverload matchScalar(
+      FunctionDescriptor function, List<LogicalTypeId> inputs) {
     List<FunctionOverload> candidates = new ArrayList<>();
     long minCost = Long.MAX_VALUE;
     for (FunctionOverload overload : function.overloads()) {
@@ -72,7 +75,7 @@ final class FunctionMatcher {
     }
   }
 
-  static FunctionOverload matchAggregate(
+  public static FunctionOverload matchAggregate(
       FunctionDescriptor function, List<LogicalTypeId> inputs, boolean distinct) {
     for (FunctionOverload overload : function.overloads()) {
       if (aggregateMatches(inputs, distinct, overload, false)) {

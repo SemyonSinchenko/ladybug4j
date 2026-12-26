@@ -48,11 +48,15 @@ Spill bytes SHALL be reserved against the quota before they are written, and a s
 - **THEN** it fails with `LBJ-processor-spill-failed` naming the quota, no partial spill file remains, and the quota's used bytes return to zero after the query
 
 ### Requirement: Spill files are Arrow IPC streams in the execution layout
-A spill file SHALL be an uncompressed Arrow IPC stream (schema, record batches, end-of-stream marker) whose columns keep their execution layout buffer for buffer, without export conversions such as Boolean packing, decimal widening, or interval conversion; each field SHALL record its logical type so reading restores the exact execution form. Writing SHALL read the run's own buffers without an intermediate copy; bytes written and read count under the spill copy reason and in the operator profile.
+A spill file SHALL be an uncompressed Arrow IPC stream (schema, record batches, end-of-stream marker) whose columns keep their execution layout buffer for buffer, without export conversions such as Boolean packing, decimal widening, or interval conversion; each field SHALL record its logical type so reading restores the exact execution form. The engine SHALL write and read the IPC messages with its own FlatBuffers encoder and bounds-checked decoder, without Arrow Java. Writing SHALL read the run's own buffers without an intermediate copy; bytes written and read count under the spill copy reason and in the operator profile.
 
 #### Scenario: Round trip of every type
 - **WHEN** runs holding fixed-width, string, internal-ID, decimal, 128-bit, interval, temporal, list, array, struct, map and union columns, with nulls, empty children, sliced and misaligned buffers, and an empty batch are written and read back
 - **THEN** the read runs equal the written runs in values, validity and physical buffer kinds, and a standard Arrow IPC stream reader reads the schema and every batch without error
+
+#### Scenario: Both directions against a reference implementation
+- **WHEN** a spill file is written by the engine and read by Arrow Java's IPC reader, and a stream of the same schemas is written by Arrow Java's IPC writer and read by the engine
+- **THEN** both readers return the written values, validity and buffers, and a truncated or corrupted message fails the engine's validation with the spill-file diagnostic
 
 ### Requirement: Spill files are validated before use
 Reading a spill file SHALL treat it as hostile input. Before any declared length, count, or offset is used it SHALL be checked against the run's recorded message offsets and lengths, the file size, the schema, and the row count; offsets SHALL be monotonic and within their data buffers; validity tail bits SHALL be zero; each message body's checksum SHALL equal the one recorded at write. A failed check SHALL fail the query with `LBJ-processor-spill-failed` naming the file and the check.

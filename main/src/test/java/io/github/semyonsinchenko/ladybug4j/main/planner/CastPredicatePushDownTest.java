@@ -3,13 +3,13 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
 import org.junit.jupiter.api.Test;
 
 /**

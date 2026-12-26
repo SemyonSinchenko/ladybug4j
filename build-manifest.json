@@ -7,8 +7,11 @@
     "antlr4": "4.13.2",
     "arrow": "19.0.0",
     "commonmark": "0.29.0",
+    "flatbuffers": "25.2.10",
     "google-java-format": "1.37.0",
     "guava": "33.6.0-jre",
+    "jackson": "2.21.0",
+    "jackson-annotations": "2.21",
     "jmh": "1.37",
     "junit-jupiter": "5.14.4",
     "junit-platform-launcher": "1.14.4",
@@ -103,8 +106,8 @@
   },
   "address-smoke": {
     "status": "passing",
-    "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments.java",
-    "address-mechanism": "ArrowBuf.memoryAddress() is called once inside the audited common.memory.internal package (ArrowSegments); each retained lease receives a bounded MemorySegment whose arena closes before its Arrow reference. Source and bytecode checks reject address extraction everywhere else, and generated code must not reference the package.",
+    "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/NativeMemory.java",
+    "address-mechanism": "Native buffers come from aligned_alloc through FFM inside the audited common.memory.internal package (NativeMemory), the only place that turns an address into a segment; each retained lease receives a bounded MemorySegment whose arena closes before its native reference. Source and bytecode checks reject address extraction everywhere else, and generated code must not reference the package.",
     "ownership": "MemoryOwner/BufferLease in common.memory: owner close rejects new leases and releases the root reference; physical release waits for the final retained lease; scopes report escaped non-result leases",
     "acceptance-tests": [
       "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/memory/",
@@ -114,7 +117,7 @@
       "--add-modules",
       "jdk.incubator.vector"
     ],
-    "emitted-stages": "a stage emitted through the JDK ClassFile API as a hidden class operates on Arrow-backed segments under production flags"
+    "emitted-stages": "a stage emitted through the JDK ClassFile API as a hidden class operates on engine-owned segments under production flags"
   },
   "index-fixtures": {
     "manifest": "fixtures/native-v49/indexes/index-manifest.json",
@@ -202,6 +205,16 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "column names and Cypher type names; one Arrow reader over the streamed batches through the Arrow C stream export; cancel; close"
+      },
+      {
+        "area": "arrow",
+        "contract": "ArrowResults",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-arrow-results",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "an Arrow Java reader over a public-API query result, importing the engine's Arrow C stream export into a caller's allocator; the engine never depends on Arrow Java"
       },
       {
         "area": "binder",
@@ -534,6 +547,42 @@
         "supportedScope": ""
       },
       {
+        "area": "bolt",
+        "contract": "BoltAuthenticator",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-bolt-authenticator",
+        "ownership": [],
+        "supportedScope": "the host's check of a Bolt authentication token"
+      },
+      {
+        "area": "bolt",
+        "contract": "BoltColumnType",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-bolt-column-type",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "bolt",
+        "contract": "BoltConnection",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-bolt-connection",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "one Bolt 5.0-5.4 session over host-provided streams: handshake, authentication, RUN/PULL/DISCARD paging, no-op read-only transactions, RESET, ROUTE and connect-time statements; failures map to Neo4j status codes"
+      },
+      {
+        "area": "bolt",
+        "contract": "BoltResultFormat",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-bolt-result-format",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "the bolt result format: units of framed Bolt RECORD messages encoded from the engine's vectors, copied once into a leased unit buffer"
+      },
+      {
         "area": "catalog",
         "contract": "Catalog",
         "status": "IMPLEMENTED",
@@ -814,13 +863,13 @@
       },
       {
         "area": "common",
-        "contract": "ArrowVectorView",
-        "status": "PARTIAL",
-        "diagnosticId": "LBJ-common-arrow-vector-view",
+        "contract": "ArrowCData",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-arrow-c-data",
         "ownership": [
           "BATCH_LOCAL"
         ],
-        "supportedScope": "fixed-width and Boolean publication at import/export/result boundaries with the vector's declared logical count; clean validity tails stay zero-copy and a contaminated shared tail byte is rejected before any retain; UTF-8 and internal-ID publication deferred"
+        "supportedScope": "ArrowSchema, ArrowArray and ArrowArrayStream written into consumer-allocated structs through FFM, with producer-owned children, buffer pointers and private data freed only by the release callbacks, which run on any thread and never block"
       },
       {
         "area": "common",
@@ -851,14 +900,6 @@
         "diagnosticId": "LBJ-common-compaction",
         "ownership": [],
         "supportedScope": "explicit counted copy of selected rows into a dense window under CopyReason.COMPACT; never implicit"
-      },
-      {
-        "area": "common",
-        "contract": "ContractCoverage",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-common-contract-coverage",
-        "ownership": [],
-        "supportedScope": "test-side validation utility; no runtime behavior"
       },
       {
         "area": "common",
@@ -1141,6 +1182,26 @@
       },
       {
         "area": "common",
+        "contract": "NativeAllocator",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-native-allocator",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "aligned_alloc/free through FFM downcalls with 64-byte alignment, not zeroed, with allocated, released and outstanding byte counters"
+      },
+      {
+        "area": "common",
+        "contract": "NativeBuffer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-native-buffer",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "64-byte aligned native bytes from the C allocator through FFM, released when the last reference closes; the address never leaves the audited memory package"
+      },
+      {
+        "area": "common",
         "contract": "NativeFormat",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-native-format",
@@ -1166,16 +1227,6 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "v0.22.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering"
-      },
-      {
-        "area": "common",
-        "contract": "NestedArrowVectors",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-common-nested-arrow-vectors",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
-        "supportedScope": "zero-copy Arrow Java list, fixed-size list, struct, dense-union, Boolean, UTF-8, 1/2/4/8-byte fixed-width, and internal-ID (offset, table struct) vectors over retained nested publication buffers for Arrow IPC, with exact-once view and retain release; other fixed widths fail with the stable diagnostic"
       },
       {
         "area": "common",
@@ -1252,7 +1303,7 @@
         "ownership": [
           "BATCH_LOCAL"
         ],
-        "supportedScope": "one retained Arrow reference plus audited-package address diagnostics for boundary wrappers; the receiver closes the reference exactly once and persists neither the buffer nor the address"
+        "supportedScope": "one retained native reference whose buffer addresses only the Arrow C Data producer writes into exported arrays; the receiver closes the reference exactly once and persists neither the buffer nor the address"
       },
       {
         "area": "common",
@@ -1554,16 +1605,6 @@
         "diagnosticId": "LBJ-common-type-admission",
         "ownership": [],
         "supportedScope": "one recursive walk over LIST, ARRAY, STRUCT, MAP and UNION: queryable when every descendant is one of those containers or a QUERY scalar, storage-readable when every descendant is one of them or a QUERY or SCAN scalar; a union's tag field is skipped, and empty STRUCTs, unions with no member or more than 128 members, nesting deeper than the contract limit, graph, extension, decimal, and RESULT-only descendants are never admitted; a top-level NODE or REL is admitted only as a complete value, its exact native base fields (_ID, _LABEL; or _SRC, _DST, _LABEL, _ID) then property fields that are QUERY or SCAN scalars or query-admitted nested types, while a field-less value and a graph type below any other type are rejected; a readable path names the first rejection"
-      },
-      {
-        "area": "common",
-        "contract": "TypeDescriptor",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-common-type-descriptor",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
-        "supportedScope": "explicit Java-side type code and name; no native numeric encoding claimed"
       },
       {
         "area": "common",
@@ -2167,7 +2208,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-regex-functions",
         "ownership": [],
-        "supportedScope": "v0.22.1 REGEXP_FULL_MATCH (and =~), REGEXP_MATCHES, REGEXP_REPLACE, REGEXP_EXTRACT, REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's escape, rewrite, empty-match and invalid-pattern rules; patterns compile with RE2/J 1.9, whose corner cases may differ from native RE2, once per evaluator and pattern text"
+        "supportedScope": "v0.22.1 REGEXP_FULL_MATCH (and =~), REGEXP_MATCHES, REGEXP_REPLACE, REGEXP_EXTRACT, REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's escape, rewrite, empty-match and invalid-pattern rules; patterns compile with RE2/J 1.9, whose corner cases may differ from native RE2, once per evaluator and pattern text; without the optional re2j module every regex call fails while binding"
       },
       {
         "area": "function",
@@ -2695,6 +2736,14 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "physical plan executable repeatedly, also from several connections, with its generated-stage state and explainCodegen report; one newest plan per parameter signature, reused for values of the same types and planned again for other types or a parameter SKIP/LIMIT, deferred until the first execution with every value; read-only, with the operators the processor entries list"
+      },
+      {
+        "area": "main",
+        "contract": "QueryAdmission",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-query-admission",
+        "ownership": [],
+        "supportedScope": "at most max_running_queries executions of all connections produce at once, from admission to the end of production; later ones wait in arrival order for the memory wait timeout, then fail with LBJ-processor-admission-timeout; a connection interrupt or close and the database close cancel a waiter; 0 admits every execution"
       },
       {
         "area": "main",
@@ -3987,7 +4036,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "the built-in default result format `arrow`: result batches of at most 16,384 rows or 8 MiB of one string column, opened only on the engine's own result context"
+        "supportedScope": "the built-in default result format `arrow`: result batches of at most 16,384 rows or 8 MiB of one string column, opened only on the engine's own result context; the registered instance checks columns with the Arrow export mapping"
       },
       {
         "area": "processor",
@@ -4090,7 +4139,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-execution-failed",
         "ownership": [],
-        "supportedScope": "first worker failure with operator and pipeline IDs, the stable memory-limit diagnostic LBJ-processor-memory-limit, the stable spill diagnostic LBJ-processor-spill-failed, or the stable cancellation diagnostic LBJ-processor-execution-cancelled"
+        "supportedScope": "first worker failure with operator and pipeline IDs, the stable memory-limit diagnostic LBJ-processor-memory-limit, the stable spill diagnostic LBJ-processor-spill-failed, the stable admission diagnostic LBJ-processor-admission-timeout, or the stable cancellation diagnostic LBJ-processor-execution-cancelled"
       },
       {
         "area": "processor",
@@ -4536,7 +4585,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "the result-format extension interface: a named format that opens one writer per root worker; the built-in Arrow format and plugin formats implement it, registered per database and selected per connection"
+        "supportedScope": "the result-format extension interface: a named format that checks the result columns before a query runs and opens one writer per root worker; the built-in Arrow format and plugin formats implement it, registered per database and selected per connection"
       },
       {
         "area": "processor",
@@ -4834,6 +4883,36 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "Textual TUI with a Pygments-highlighted multi-statement Cypher editor, persisted history, emacs-style keys, and debounced completion from Database.completions; a schema browser from Database.catalog; Results, Explain (plan and codegen report), Profile, and Memory tabs, with closing the shown result; an Arrow batch results grid capped at a row limit, with node and relationship values in the native one-line form recognized from their Arrow field metadata, worker-thread execution with cancel, a status bar with timing, rows, and memory, a context help line, and a key map"
+      },
+      {
+        "area": "s3",
+        "contract": "S3ByteSources",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-s3-byte-sources",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "read-only s3://bucket/key objects on AWS (virtual-host requests) or an S3-compatible endpoint (path-style): HEAD for version and existence, ranged GET pinned to the entity tag seen at open, SigV4 signing or anonymous requests, bounded timeouts, retries and in-flight requests; no profile files, instance metadata, SSO, virtual-host requests for dotted bucket names over TLS, read-ahead or request coalescing"
+      },
+      {
+        "area": "s3",
+        "contract": "S3Config",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-s3-config",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "endpoint, region, path style, credentials, request timeout, attempts and in-flight bound; the standard AWS environment variables"
+      },
+      {
+        "area": "s3",
+        "contract": "S3Credentials",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-s3-credentials",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "access key, secret and optional session token; never printed"
       },
       {
         "area": "storage",
@@ -5726,6 +5805,26 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "read-only transactions over one clean snapshot; write transactions, commit, and rollback fail with the write-behavior diagnostic"
+      },
+      {
+        "area": "webhdfs",
+        "contract": "WebHdfsByteSources",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-webhdfs-byte-sources",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "read-only files through the WebHDFS REST API of an HDFS name node (following its data-node redirect) or an Apache Ozone HttpFS gateway: GETFILESTATUS for version and existence, OPEN with offset and length, simple authentication or a delegation token, bounded timeouts, retries and in-flight requests; no Kerberos (SPNEGO), name-node failover, conditional reads, read-ahead or the Hadoop RPC client"
+      },
+      {
+        "area": "webhdfs",
+        "contract": "WebHdfsConfig",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-webhdfs-config",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "user name or delegation token, request timeout, attempts and in-flight bound; HADOOP_USER_NAME from the environment"
       }
     ],
     "types": [
@@ -6412,41 +6511,15 @@
   },
   "runtime-dependencies": {
     "source": "runtime-dependencies.json",
-    "fat-jar-budget-bytes": 11141120,
-    "own-code-budget-bytes": 5636096,
+    "fat-jar-budget-bytes": 7340032,
+    "own-code-budget-bytes": 6029312,
     "artifacts": [
-      {
-        "module": "com.fasterxml.jackson.core:jackson-annotations",
-        "version": "2.21",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "Required by jackson-databind."
-      },
-      {
-        "module": "com.fasterxml.jackson.core:jackson-core",
-        "version": "2.21.0",
-        "license": "Apache-2.0 AND MIT AND BSL-1.0 AND BSD-2-Clause",
-        "license-source": "jar",
-        "license-texts": {
-          "META-INF/FastDoubleParser-LICENSE": "Apache-2.0",
-          "META-INF/LICENSE": "Apache-2.0",
-          "META-INF/thirdparty-LICENSE": "LicenseRef-FastDoubleParser-thirdparty"
-        },
-        "reason": "Required by jackson-databind."
-      },
-      {
-        "module": "com.fasterxml.jackson.core:jackson-databind",
-        "version": "2.21.0",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "Arrow's Schema builds an ObjectMapper when the class loads."
-      },
       {
         "module": "com.google.flatbuffers:flatbuffers-java",
         "version": "25.2.10",
         "license": "Apache-2.0",
         "license-source": "licenses/flatbuffers-Apache-2.0.txt",
-        "reason": "Arrow IPC schema and message encoding (arrow-format), needed for spilling."
+        "reason": "Arrow IPC schema and message encoding of spill files, read and written by the engine's own IPC messages."
       },
       {
         "module": "org.antlr:antlr4-runtime",
@@ -6454,55 +6527,6 @@
         "license": "BSD-3-Clause",
         "license-source": "licenses/antlr4-runtime-BSD-3-Clause.txt",
         "reason": "Runtime of the generated Cypher parser."
-      },
-      {
-        "module": "org.apache.arrow:arrow-c-data",
-        "version": "19.0.0",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "Exports results through the Arrow C Data Interface and C stream."
-      },
-      {
-        "module": "org.apache.arrow:arrow-format",
-        "version": "19.0.0",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "Arrow IPC flatbuffer types, needed by arrow-vector and spilling."
-      },
-      {
-        "module": "org.apache.arrow:arrow-memory-core",
-        "version": "19.0.0",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "Arrow-owned execution and result buffers and their reference counts."
-      },
-      {
-        "module": "org.apache.arrow:arrow-memory-unsafe",
-        "version": "19.0.0",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "The allocation manager Arrow loads by class name at runtime."
-      },
-      {
-        "module": "org.apache.arrow:arrow-vector",
-        "version": "19.0.0",
-        "license": "Apache-2.0",
-        "license-source": "jar",
-        "reason": "Arrow vectors and schemas for result batches."
-      },
-      {
-        "module": "org.slf4j:slf4j-api",
-        "version": "2.0.17",
-        "license": "MIT",
-        "license-source": "jar",
-        "reason": "Logging API that Arrow calls; slf4j-jdk14 is its provider."
-      },
-      {
-        "module": "org.slf4j:slf4j-jdk14",
-        "version": "2.0.17",
-        "license": "MIT",
-        "license-source": "jar",
-        "reason": "Routes Arrow's SLF4J calls into java.util.logging, where the engine logs."
       }
     ]
   },

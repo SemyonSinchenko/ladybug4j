@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
 import org.apache.arrow.c.ArrowArrayStream;
 import org.apache.arrow.c.Data;
 import org.apache.arrow.memory.BufferAllocator;
@@ -71,7 +73,7 @@ class StructMapUnionExportTest {
   @BeforeEach
   void open() {
     consumer = new RootAllocator();
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
     DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
     // One morsel per worker: two workers stream the small fixture in several batches.
     database =
@@ -79,12 +81,18 @@ class StructMapUnionExportTest {
   }
 
   @AfterEach
-  void everythingReleased() {
+  void everythingReleased() throws InterruptedException {
     assertEquals(0, ArrowExport.liveExportCount());
+    // A released stream cancels its query without waiting; its untaken batches go shortly after.
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    while (database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes() != 0
+        && System.nanoTime() < deadline) {
+      Thread.sleep(1);
+    }
     assertEquals(0, database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
     database.close();
     consumer.close();
-    assertEquals(exportAllocatorBaseline, ArrowExport.allocator().getAllocatedMemory());
+    assertEquals(exportAllocatorBaseline, ArrowCData.liveBlockBytes());
   }
 
   private record Exported(

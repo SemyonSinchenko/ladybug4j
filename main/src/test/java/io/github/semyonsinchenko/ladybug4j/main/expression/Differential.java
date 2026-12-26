@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;

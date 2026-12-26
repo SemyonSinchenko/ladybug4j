@@ -390,6 +390,11 @@
       "reason": "database memory budgets over real index and page reads"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.QueryAdmissionTest",
+      "storage": "api-over-file",
+      "reason": "a streamed result over a real file database holds its admission slot while its workers park"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.DatabasePageCacheTest",
       "storage": "pages",
       "reason": "page cache loads, pins and eviction over real fixture pages"
@@ -543,11 +548,6 @@
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowBridgeStressTest",
       "storage": "api-over-file",
       "reason": "Arrow C Data export lifetime stress over an open database"
-    },
-    {
-      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowJniLoadFailureTest",
-      "storage": "api-over-file",
-      "reason": "Arrow export behaviour when the JNI library is missing, over an open database"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowNestedBridgeTest",

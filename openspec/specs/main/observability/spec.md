@@ -54,7 +54,7 @@ Worker events SHALL carry the time the worker's job waited between submission an
 - **THEN** they pass unchanged, and no thread CPU time is read for the timing fields
 
 ### Requirement: Disabled events cost nothing on hot paths
-When no recording enables the Ladybug4j events, execution SHALL allocate nothing per morsel or per batch for them and SHALL NOT touch shared state per morsel for them. Counters feeding events SHALL be worker-local primitives. A recording started while no query runs SHALL record every event of the queries that follow.
+When no recording enables the Ladybug4j events, execution SHALL allocate nothing per morsel or per batch for them and SHALL NOT touch shared state per morsel for them. Counters feeding events SHALL be worker-local primitives. A recording started while no query runs SHALL record every event of the queries that follow. Without the `jdk.jfr` module no event SHALL be created, and no event class loaded, on any path.
 
 #### Scenario: No allocation without recording
 - **WHEN** the worker's morsel-start and morsel-end bookkeeping runs repeatedly, and the same plan executes over 50 and over 450 batches on one worker, without an active recording under the steady-state allocation measurement

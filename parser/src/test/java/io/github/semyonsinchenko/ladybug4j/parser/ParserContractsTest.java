@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
 import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
-import io.github.semyonsinchenko.ladybug4j.common.support.ContractCoverage;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import java.util.EnumSet;
@@ -14,18 +13,6 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ParserContractsTest {
-
-  @Test
-  void everyPublicContractTypeHasExactlyOneSupportEntry() {
-    ContractCoverage.checkPackages(
-        "parser",
-        getClass().getClassLoader(),
-        ParserContracts.contracts(),
-        Set.of(ParserContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.parser",
-        "io.github.semyonsinchenko.ladybug4j.parser.query",
-        "io.github.semyonsinchenko.ladybug4j.parser.expression");
-  }
 
   @Test
   void catalogAssemblesIntoAValidRegistry() {

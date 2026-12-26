@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -54,7 +55,7 @@ class GroupedBuffersTest {
   void aMemberMustLieInsideItsOwner() {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryOwner owner = MemoryOwner.allocate(allocator, 128, MemoryPurpose.DATA, governor, scope);
       assertThrows(IndexOutOfBoundsException.class, () -> new MemoryOwner.Member(owner, 64, 65));
       assertThrows(IndexOutOfBoundsException.class, () -> new MemoryOwner.Member(owner, -1, 1));
@@ -74,7 +75,7 @@ class GroupedBuffersTest {
   void aSavedMemberSegmentFailsAfterTheGroupIsReleased(SegmentLifetimeMode mode) {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       long[] offsets = MemorySizes.groupOffsets(24, 2048);
       MemoryOwner owner =
           MemoryOwner.allocate(allocator, offsets[2], MemoryPurpose.DATA, governor, scope);
@@ -100,7 +101,7 @@ class GroupedBuffersTest {
   void memberAccessIsBoundedAndLeavesTheNeighborUnchanged() {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       long[] offsets = MemorySizes.groupOffsets(64, 64);
       MemoryOwner owner =
           MemoryOwner.allocate(allocator, offsets[2], MemoryPurpose.DATA, governor, scope);
@@ -130,7 +131,7 @@ class GroupedBuffersTest {
     MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
     MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
     MemoryScope worker = query.createChild("worker", ScopeRole.WORKER);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       for (int batch = 0; batch < 8; batch++) {
         long[] offsets = MemorySizes.groupOffsets(40, 1024, 1024);
         MemoryOwner group =
@@ -183,7 +184,7 @@ class GroupedBuffersTest {
   void aPublishedMemberKeepsTheGroupAliveUntilTheExportIsReleased() {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         RootAllocator exports = new RootAllocator(Long.MAX_VALUE)) {
       long[] offsets = MemorySizes.groupOffsets(24, 2048);
       MemoryOwner owner =
@@ -200,7 +201,7 @@ class GroupedBuffersTest {
       long groupBytes = governor.metrics().snapshot().currentBytes();
       PublicationRetain retain = owner.retainForPublication();
       AtomicInteger released = new AtomicInteger();
-      ArrowBuf view = values.exportView(retain, exports, released::incrementAndGet);
+      ArrowBuf view = ArrowForeignViews.view(values, retain, exports, released::incrementAndGet);
       owner.close();
       scope.close();
       assertEquals(2048, view.capacity());
@@ -217,7 +218,8 @@ class GroupedBuffersTest {
           MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, otherScope);
       PublicationRetain foreign = other.retainForPublication();
       assertThrows(
-          IllegalArgumentException.class, () -> values.exportView(foreign, exports, () -> {}));
+          IllegalArgumentException.class,
+          () -> ArrowForeignViews.view(values, foreign, exports, () -> {}));
       foreign.close();
       other.close();
       otherScope.close();
@@ -230,7 +232,7 @@ class GroupedBuffersTest {
     MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
     MemoryScope sink = query.createChild("sink", ScopeRole.SINK);
     MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       long[] offsets = MemorySizes.groupOffsets(16, 16);
       MemoryOwner owner =
           MemoryOwner.allocate(allocator, offsets[2], MemoryPurpose.DATA, governor, sink);

@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.List;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -50,7 +48,7 @@ class ArenaCensusTest {
   @Test
   void regionMembersShareOneArenaAndExclusionsCountByReason() {
     MemoryManager memory = manager();
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       for (int execution = 1; execution <= 3; execution++) {
         MemoryMetrics metrics = new MemoryMetrics();
         MemoryGovernor governor =
@@ -70,7 +68,7 @@ class ArenaCensusTest {
         MemoryOwner.allocate(allocator, 1L << 20, MemoryPurpose.SCRATCH, governor, scope).close();
         MemoryOwner.allocateGrown(allocator, 48L << 10, MemoryPurpose.OFFSET, governor, scope)
             .close();
-        ArrowBuf adopted = allocator.buffer(128);
+        NativeBuffer adopted = allocator.buffer(128);
         MemoryOwner.adopt(adopted, MemoryPurpose.VALIDITY, governor, scope).close();
         scope.close();
         governor.close();
@@ -86,7 +84,7 @@ class ArenaCensusTest {
         assertEquals(MemoryPool.EXECUTION, count.pool());
         assertEquals(count.opened(), count.closed(), count.toString());
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -95,7 +93,7 @@ class ArenaCensusTest {
     // An owner-mode governor as production uses for database pools; client results use the
     // result-stream region.
     MemoryManager memory = manager();
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor =
           MemoryGovernor.child(
               memory, MemoryPool.DERIVED, "rebuilt indexes 9", 1L << 30, 0, new MemoryMetrics());
@@ -117,14 +115,14 @@ class ArenaCensusTest {
       }
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void checkedLeasesCountOneArenaPerLease() {
     MemoryManager memory = manager();
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor =
           MemoryGovernor.child(
@@ -155,7 +153,7 @@ class ArenaCensusTest {
   void entriesAreSortedAndOnlyNonZero() {
     MemoryManager memory = manager();
     assertEquals(List.of(), memory.status().arenas());
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       for (MemoryPool pool : new MemoryPool[] {MemoryPool.DERIVED, MemoryPool.EXECUTION}) {
         MemoryGovernor governor =
             MemoryGovernor.child(memory, pool, "kind 1", 1L << 30, 0, new MemoryMetrics());

@@ -1,20 +1,17 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
-import io.github.semyonsinchenko.ladybug4j.binder.ConstantFolder;
 import io.github.semyonsinchenko.ladybug4j.binder.IntervalConstants;
-import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
-import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -24,35 +21,35 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
-import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
-import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
-import io.github.semyonsinchenko.ladybug4j.planner.CountChainHop;
-import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
-import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
-import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
-import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
-import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
-import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
-import io.github.semyonsinchenko.ladybug4j.planner.Schema;
-import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
-import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
-import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.CountChainHop;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.FactorizationGroup;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.WalkRows;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedAccumulate;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTableScan;
@@ -96,10 +93,8 @@ import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -173,7 +168,6 @@ public final class PhysicalMapper {
       new IdentityHashMap<>();
   private final Map<PhysicalOperator, PhysicalOperator> iterativeDependencies =
       new IdentityHashMap<>();
-  private final Map<Integer, Draft> drafts = new LinkedHashMap<>();
 
   private PhysicalMapper(StorageView storage) {
     this.storage = storage;
@@ -764,7 +758,9 @@ public final class PhysicalMapper {
   /**
    * Confirms the opened index store provides the planned primary-key access mode: the loaded mode
    * of an index already used, or else the mode its first use takes (a descriptor's effective mode
-   * is {@code SCAN} until first use).
+   * is {@code SCAN} until first use). A plan on an index whose rebuild was denied after planning
+   * still maps: its lookups degrade to scanning the key column ({@link
+   * IndexDescriptor#scanLookups()}) and the operator profile reports {@code SCAN}.
    */
   private void requirePlannedAccessMode(long tableId, PrimaryKeyScan primaryKey) {
     NodeTableSource table = storage.nodeTable(tableId);
@@ -785,7 +781,11 @@ public final class PhysicalMapper {
                   ? descriptor.effectiveMode().name()
                   : descriptor.plannedMode().name();
     }
-    if (!offered.equals(planned)) {
+    boolean degraded =
+        descriptor != null
+            && descriptor.scanLookups()
+            && descriptor.plannedMode().name().equals(planned);
+    if (!degraded && !offered.equals(planned)) {
       throw Placeholder.fail(
           contract,
           "table "
@@ -890,7 +890,7 @@ public final class PhysicalMapper {
       return;
     }
     boolean recording =
-        info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK
+        info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic.WALK
             || info.nodePredicate().isPresent()
             || recursive.trackPath()
             || info.search().shortest();
@@ -1273,7 +1273,7 @@ public final class PhysicalMapper {
   }
 
   private static PathSemantic semanticOf(
-      io.github.semyonsinchenko.ladybug4j.binder.PathSemantic semantic) {
+      io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic semantic) {
     return switch (semantic) {
       case WALK -> PathSemantic.WALK;
       case TRAIL -> PathSemantic.TRAIL;
@@ -1365,7 +1365,12 @@ public final class PhysicalMapper {
       }
     }
     ResultCollector collector = collector(top, true, names, outputs, root.schema(), layout);
-    return new PhysicalPlan(collector, pipelines(collector), operators, names);
+    return new PhysicalPlan(
+        collector,
+        new PipelineDecomposition(operators, sinkLayouts, inputFlatChunks, iterativeDependencies)
+            .pipelines(collector),
+        operators,
+        names);
   }
 
   private int nextId() {
@@ -1470,7 +1475,7 @@ public final class PhysicalMapper {
     Map<Integer, List<ColumnPredicate>> bySlot = new LinkedHashMap<>();
     for (PushedPredicate pushed : scan.pushedPredicates()) {
       int slot = 1 + indexOf(scan.properties(), pushed.property());
-      Optional<ColumnPredicate> predicate = columnPredicate(pushed);
+      Optional<ColumnPredicate> predicate = ColumnPredicateConversion.columnPredicate(pushed);
       if (slot > 0 && predicate.isPresent()) {
         bySlot.computeIfAbsent(slot, ignored -> new ArrayList<>()).add(predicate.get());
       }
@@ -3409,328 +3414,6 @@ public final class PhysicalMapper {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Pipelines: cut exactly at sinks, dependencies before dependents, native decomposePlanIntoTask.
-
-  /** One pipeline before ordering: its chain, structural dependencies, and mask producers. */
-  private static final class Draft {
-    final PhysicalOperator sink;
-    final List<PhysicalOperator> chain;
-    final List<Draft> dependencies = new ArrayList<>();
-    final List<Draft> maskProducers = new ArrayList<>();
-    Pipeline pipeline;
-    boolean visiting;
-
-    Draft(PhysicalOperator sink, List<PhysicalOperator> chain) {
-      this.sink = sink;
-      this.chain = chain;
-    }
-  }
-
-  /**
-   * Cuts the tree at sinks, adds the mask edges (a target's pipeline depends on its masker's), and
-   * orders the pipelines by a depth-first walk that visits mask producers first, then structural
-   * dependencies in native order. For probe-to-build SIP this schedules the probe side's accumulate
-   * collector before the build side's own dependencies, as native schedules the join's third child
-   * first.
-   *
-   * <p>A resolved masker's pipeline ends at its join's build sink or accumulate collector, and its
-   * targets lie in the opposite subtree of that join, so a mask edge never joins a pipeline to
-   * itself or closes a cycle; either would be a mapper defect, reported as an invariant violation.
-   */
-  private List<Pipeline> pipelines(PhysicalOperator rootSink) {
-    Draft[] owner = new Draft[operators.size()];
-    drafts.clear();
-    Draft root = draft(rootSink, owner);
-    for (PhysicalOperator operator : operators) {
-      if (!(operator instanceof SemiMasker masker)) {
-        continue;
-      }
-      Draft producer = owner[masker.id()];
-      if (producer == null) {
-        throw new PlannerInvariantException(
-            "SEMI_MASKER #" + masker.id() + " is not part of any pipeline");
-      }
-      for (int target : masker.targetIds()) {
-        Draft consumer = owner[target];
-        if (consumer == null) {
-          throw new PlannerInvariantException(
-              "SEMI_MASKER #" + masker.id() + " targets operator #" + target + " outside the plan");
-        }
-        if (consumer == producer) {
-          throw new PlannerInvariantException(
-              "SEMI_MASKER #"
-                  + masker.id()
-                  + " and its target #"
-                  + target
-                  + " share a pipeline, so the mask cannot be complete first");
-        }
-        if (!consumer.maskProducers.contains(producer)) {
-          consumer.maskProducers.add(producer);
-        }
-      }
-    }
-    List<Pipeline> pipelines = new ArrayList<>();
-    order(root, pipelines);
-    return pipelines;
-  }
-
-  private Draft draft(PhysicalOperator sink, Draft[] owner) {
-    Draft existing = drafts.get(sink.id());
-    if (existing != null) {
-      return existing;
-    }
-    if (sink instanceof IterativeSink) {
-      Draft draft = new Draft(sink, List.of(sink));
-      claim(draft, List.of(sink), owner);
-      PhysicalOperator child = iterativeDependencies.get(sink);
-      if (child != null) {
-        draft.dependencies.add(draft(child, owner));
-      }
-      return draft;
-    }
-    if (sink.children().isEmpty()) {
-      throw new PlannerInvariantException(
-          "operator #" + sink.id() + " of type " + sink.type() + " has no pipeline input");
-    }
-    List<PhysicalOperator> chain = new ArrayList<>();
-    chain.add(sink);
-    PhysicalOperator operator = sink.children().getFirst();
-    while (true) {
-      chain.add(operator);
-      if (operator.isSource()) {
-        break;
-      }
-      if (operator.children().isEmpty()) {
-        throw new PlannerInvariantException(
-            "operator #"
-                + operator.id()
-                + " of type "
-                + operator.type()
-                + " has no pipeline input");
-      }
-      operator = operator.children().getFirst();
-    }
-    Draft draft = new Draft(sink, chain.reversed());
-    claim(draft, chain, owner);
-    // Native schedules the right-most child first: a probe's build before its probe chain.
-    for (PhysicalOperator member : chain) {
-      List<PhysicalOperator> children = member.children();
-      int first = member.isSource() ? 0 : 1;
-      for (int i = children.size() - 1; i >= first; i--) {
-        draft.dependencies.add(draft(children.get(i), owner));
-      }
-    }
-    return draft;
-  }
-
-  /**
-   * Binds a chain to its draft. An operator already owned by another draft would mean a shared
-   * pipeline, which the mapper does not construct; it is reported as an invariant violation.
-   */
-  private void claim(Draft draft, List<PhysicalOperator> chain, Draft[] owner) {
-    for (PhysicalOperator member : chain) {
-      Draft current = owner[member.id()];
-      if (current != null && current != draft) {
-        throw new PlannerInvariantException(
-            "operator #" + member.id() + " belongs to two pipelines");
-      }
-      owner[member.id()] = draft;
-    }
-    drafts.put(draft.sink.id(), draft);
-  }
-
-  private void order(Draft draft, List<Pipeline> pipelines) {
-    if (draft.pipeline != null) {
-      return;
-    }
-    if (draft.visiting) {
-      throw new PlannerInvariantException(
-          "SEMI_MASKER dependencies form a cycle through the pipeline of #" + draft.sink.id());
-    }
-    draft.visiting = true;
-    for (Draft producer : draft.maskProducers) {
-      order(producer, pipelines);
-    }
-    List<Pipeline> dependencies = new ArrayList<>();
-    for (Draft dependency : draft.dependencies) {
-      order(dependency, pipelines);
-      if (!dependencies.contains(dependency.pipeline)) {
-        dependencies.add(dependency.pipeline);
-      }
-    }
-    for (Draft producer : draft.maskProducers) {
-      if (!dependencies.contains(producer.pipeline)) {
-        dependencies.add(producer.pipeline);
-      }
-    }
-    draft.visiting = false;
-    draft.pipeline =
-        new Pipeline(
-            pipelines.size(),
-            draft.chain,
-            dependencies,
-            sinkLayouts.get(draft.sink).descriptor(),
-            expressionStages(draft.chain));
-    pipelines.add(draft.pipeline);
-  }
-
-  /**
-   * Maximal runs of adjacent filters and projections, from the source towards the sink, each with
-   * its ordered steps. A node label filter has native type {@code FILTER} but tests table IDs, not
-   * an expression, so it ends a region; explain marks it {@code nodeLabels}. Filters and
-   * projections never change flatness, so the flat chunks of a region are those at its first
-   * operator's input plus the operator-owned chunks its projections write.
-   */
-  private List<ExpressionStageRegion> expressionStages(List<PhysicalOperator> chain) {
-    List<ExpressionStageRegion> regions = new ArrayList<>();
-    RegionDraft draft = null;
-    for (PhysicalOperator operator : chain) {
-      boolean expression = operator instanceof Filter || operator instanceof Projection;
-      if (!expression) {
-        if (draft != null) {
-          regions.add(draft.build());
-          draft = null;
-        }
-        continue;
-      }
-      if (draft == null) {
-        draft = new RegionDraft(inputFlatChunks.get(operator));
-      }
-      draft.add(operator);
-    }
-    if (draft != null) {
-      regions.add(draft.build());
-    }
-    return regions;
-  }
-
-  /** The region under construction by {@link #expressionStages}. */
-  private static final class RegionDraft {
-    private final List<Integer> ids = new ArrayList<>();
-    private final List<DataPos> inputs = new ArrayList<>();
-    private final List<DataPos> outputs = new ArrayList<>();
-    private final List<ExpressionStageRegion.Step> steps = new ArrayList<>();
-    private final Set<Integer> flatChunks;
-
-    RegionDraft(Set<Integer> inputFlatChunks) {
-      this.flatChunks = new TreeSet<>(inputFlatChunks);
-    }
-
-    void add(PhysicalOperator operator) {
-      ids.add(operator.id());
-      if (operator instanceof Filter filter) {
-        collectReferences(filter.predicate(), inputs, outputs);
-        steps.add(
-            new ExpressionStageRegion.FilterStep(
-                filter.id(),
-                filter.predicate(),
-                rowDomain(filter.predicate()),
-                boxed(filter.outputScope())));
-        return;
-      }
-      Projection projection = (Projection) operator;
-      for (ExpressionStageRegion.Computed computed : projection.computed()) {
-        collectReferences(computed.description(), inputs, outputs);
-      }
-      for (ExpressionStageRegion.Computed computed : projection.computed()) {
-        if (!outputs.contains(computed.target())) {
-          outputs.add(computed.target());
-        }
-        if (computed.flat()) {
-          flatChunks.add(computed.target().chunkPosition());
-        }
-      }
-      steps.add(
-          new ExpressionStageRegion.ProjectionStep(
-              projection.id(),
-              projection.computed(),
-              boxed(projection.discardedGroups()),
-              boxed(projection.outputScope())));
-    }
-
-    /**
-     * The chunk of the first unflat reference in argument order, as the scalar filter finds the
-     * chunk owning its result's row domain, or {@code -1} for a flat predicate.
-     */
-    private int rowDomain(ExpressionDescription description) {
-      return switch (description) {
-        case ExpressionDescription.Reference reference ->
-            flatChunks.contains(reference.position().chunkPosition())
-                ? -1
-                : reference.position().chunkPosition();
-        case ExpressionDescription.Function function -> {
-          for (ExpressionDescription child : function.children()) {
-            int domain = rowDomain(child);
-            if (domain >= 0) {
-              yield domain;
-            }
-          }
-          yield -1;
-        }
-        // A lambda body runs in the list's element domain; its row domain is the list's, or a
-        // captured parent input's for a flat list.
-        case ExpressionDescription.ListLambda lambda -> {
-          int domain = rowDomain(lambda.list());
-          yield domain >= 0 ? domain : rowDomain(lambda.body());
-        }
-        case ExpressionDescription.Case caseExpression -> {
-          for (ExpressionDescription child : caseExpression.children()) {
-            int domain = rowDomain(child);
-            if (domain >= 0) {
-              yield domain;
-            }
-          }
-          yield -1;
-        }
-        case ExpressionDescription.Literal _,
-            ExpressionDescription.Parameter _,
-            ExpressionDescription.LambdaVariable _ ->
-            -1;
-      };
-    }
-
-    ExpressionStageRegion build() {
-      return new ExpressionStageRegion(ids, inputs, outputs, steps, flatChunks);
-    }
-
-    private static List<Integer> boxed(int[] values) {
-      List<Integer> list = new ArrayList<>(values.length);
-      for (int value : values) {
-        list.add(value);
-      }
-      return list;
-    }
-  }
-
-  private static void collectReferences(
-      ExpressionDescription description, List<DataPos> inputs, List<DataPos> outputs) {
-    switch (description) {
-      case ExpressionDescription.Reference reference -> {
-        if (!outputs.contains(reference.position()) && !inputs.contains(reference.position())) {
-          inputs.add(reference.position());
-        }
-      }
-      case ExpressionDescription.Function function -> {
-        for (ExpressionDescription child : function.children()) {
-          collectReferences(child, inputs, outputs);
-        }
-      }
-      case ExpressionDescription.ListLambda lambda -> {
-        collectReferences(lambda.list(), inputs, outputs);
-        collectReferences(lambda.body(), inputs, outputs);
-      }
-      case ExpressionDescription.Case caseExpression -> {
-        for (ExpressionDescription child : caseExpression.children()) {
-          collectReferences(child, inputs, outputs);
-        }
-      }
-      case ExpressionDescription.Literal _,
-          ExpressionDescription.Parameter _,
-          ExpressionDescription.LambdaVariable _ -> {}
-    }
-  }
-
-  // ---------------------------------------------------------------------------------------------
   // Storage resolution.
 
   /** One applicable (relationship table, direction) of an extend. */
@@ -4272,188 +3955,5 @@ public final class PhysicalMapper {
       }
     }
     return -1;
-  }
-
-  /**
-   * The storage column predicate of a pushed conjunct whose semantics storage reproduces exactly:
-   * an {@code INT64}, {@code DATE}, timestamp, {@code FLOAT}, {@code DOUBLE}, {@code INT128} or
-   * {@code DECIMAL} property compared with a constant of its type (a literal, or a cast of a
-   * literal to the property's type evaluated here through the cast definitions), a {@code STRING}
-   * property equal to a string literal, or a property under a widening cast compared with a
-   * constant of the cast's type ({@link #castColumnPredicate}). Any other shape, and a cast whose
-   * evaluation fails, is not pushed; the retained filter applies it.
-   */
-  static Optional<ColumnPredicate> columnPredicate(PushedPredicate pushed) {
-    if (!(pushed.conjunct() instanceof ScalarFunctionExpression function)
-        || function.children().size() != 2) {
-      return Optional.empty();
-    }
-    BoundExpression left = function.children().get(0);
-    BoundExpression right = function.children().get(1);
-    String operator = function.overload().name().toUpperCase(java.util.Locale.ROOT);
-    boolean flipped = false;
-    if (!columnSide(left, pushed.property()) && columnSide(right, pushed.property())) {
-      BoundExpression swap = left;
-      left = right;
-      right = swap;
-      flipped = true;
-    }
-    if (!columnSide(left, pushed.property())
-        || !PredicateForms.isConstantOfType(right, left.type())) {
-      return Optional.empty();
-    }
-    boolean cast = !(left instanceof PropertyExpression);
-    PropertyExpression property =
-        cast ? (PropertyExpression) left.children().getFirst() : (PropertyExpression) left;
-    BoundValue constant;
-    try {
-      constant = ConstantFolder.evaluate(right);
-    } catch (BinderException e) {
-      return Optional.empty();
-    }
-    int code =
-        switch (operator) {
-          case "EQUALS" -> ColumnPredicate.EQUALS;
-          case "NOT_EQUALS" -> ColumnPredicate.NOT_EQUALS;
-          case "GREATER_THAN" -> flipped ? ColumnPredicate.LESS_THAN : ColumnPredicate.GREATER_THAN;
-          case "GREATER_THAN_EQUALS" ->
-              flipped ? ColumnPredicate.LESS_THAN_EQUALS : ColumnPredicate.GREATER_THAN_EQUALS;
-          case "LESS_THAN" -> flipped ? ColumnPredicate.GREATER_THAN : ColumnPredicate.LESS_THAN;
-          case "LESS_THAN_EQUALS" ->
-              flipped ? ColumnPredicate.GREATER_THAN_EQUALS : ColumnPredicate.LESS_THAN_EQUALS;
-          default -> -1;
-        };
-    if (code < 0) {
-      return Optional.empty();
-    }
-    if (cast) {
-      return castColumnPredicate(code, property.type(), constant);
-    }
-    LogicalTypeId type = property.type().id();
-    return switch (constant) {
-      case BoundValue.IntegerValue value when type == LogicalTypeId.INT64 ->
-          Optional.of(ColumnPredicate.compare(code, value.value()));
-      case BoundValue.DoubleValue value when type == LogicalTypeId.DOUBLE ->
-          Optional.of(ColumnPredicate.compareFloating(code, value.value()));
-      // FLOAT statistics are stored widened to DOUBLE, and widening is exact.
-      case BoundValue.FloatValue value when type == LogicalTypeId.FLOAT ->
-          Optional.of(ColumnPredicate.compareFloating(code, value.value()));
-      // UINT128 statistics are native placeholders, so only INT128 is pushed.
-      case BoundValue.Int128Value value when type == LogicalTypeId.INT128 ->
-          Optional.of(ColumnPredicate.compareWide(code, value.low(), value.high()));
-      // A decimal constant of the property's own type carries the unscaled value the statistics
-      // hold: one word for a decimal of at most 18 digits, two for a wider one.
-      case BoundValue.DecimalValue value when value.type().equals(property.type()) ->
-          Optional.of(
-              property.type().physicalType() == PhysicalTypeId.INT128
-                  ? ColumnPredicate.compareWide(code, value.low(), value.high())
-                  : ColumnPredicate.compare(code, value.low()));
-      case BoundValue.DateValue value when type == LogicalTypeId.DATE ->
-          Optional.of(ColumnPredicate.compare(code, value.days()));
-      case BoundValue.StringValue value
-          when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
-          Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
-      // A timestamp property compared with a constant of its own type compares the stored INT64
-      // values. A cast property took castColumnPredicate above.
-      case BoundValue.TimestampValue value when value.type() == type ->
-          Optional.of(ColumnPredicate.compare(code, value.value()));
-      case BoundValue.IntegerValue _,
-          BoundValue.Int128Value _,
-          BoundValue.Uint128Value _,
-          BoundValue.DecimalValue _,
-          BoundValue.DoubleValue _,
-          BoundValue.FloatValue _,
-          BoundValue.DateValue _,
-          BoundValue.StringValue _,
-          BoundValue.TimestampValue _,
-          // Native stores placeholder statistics for INTERVAL, so no zone map may read them.
-          BoundValue.IntervalValue _,
-          BoundValue.NullValue _,
-          BoundValue.BooleanValue _,
-          BoundValue.BlobValue _,
-          BoundValue.UuidValue _,
-          BoundValue.StringListValue _,
-          BoundValue.ListValue _ ->
-          Optional.empty();
-    };
-  }
-
-  /**
-   * Whether {@code operand} is {@code property} itself or {@code property} under a widening cast.
-   */
-  private static boolean columnSide(BoundExpression operand, PropertyExpression property) {
-    return (operand instanceof PropertyExpression found
-            && found.uniqueName().equals(property.uniqueName()))
-        || PredicateForms.isWideningCastOf(operand, property);
-  }
-
-  /**
-   * The column predicate of {@code CAST(property) <code> constant} for a widening cast ({@link
-   * PredicateForms#widens}), over the uncast property: the constant cast back to the property's
-   * type, with the operator adjusted where that rounds. A decimal constant with more fraction
-   * digits than the property's scale rounds up for {@code <} and {@code >=} and down for {@code <=}
-   * and {@code >} ({@code x * k < u} holds exactly when {@code x < ceil(u / k)}); an equality with
-   * a constant that does not cast back exactly is never true and an inequality always true, so
-   * neither pushes. A constant outside the property type's range makes every comparison constant
-   * for the whole type, and nothing is pushed.
-   */
-  static Optional<ColumnPredicate> castColumnPredicate(
-      int code, LogicalType propertyType, BoundValue constant) {
-    if (propertyType.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal) {
-      if (!(constant instanceof BoundValue.DecimalValue value)) {
-        return Optional.empty();
-      }
-      BigInteger unscaled = twoWords(value.low(), value.high());
-      BigInteger factor = BigInteger.TEN.pow(value.scale() - decimal.scale());
-      BigInteger remainder = unscaled.mod(factor);
-      BigInteger floor = unscaled.subtract(remainder).divide(factor);
-      BigInteger ceiling = remainder.signum() == 0 ? floor : floor.add(BigInteger.ONE);
-      boolean exact = remainder.signum() == 0;
-      BigInteger bound =
-          switch (code) {
-            case ColumnPredicate.EQUALS, ColumnPredicate.NOT_EQUALS -> exact ? floor : null;
-            case ColumnPredicate.LESS_THAN, ColumnPredicate.GREATER_THAN_EQUALS -> ceiling;
-            default -> floor;
-          };
-      BigInteger limit = BigInteger.TEN.pow(decimal.precision()).subtract(BigInteger.ONE);
-      if (bound == null || bound.abs().compareTo(limit) > 0) {
-        return Optional.empty();
-      }
-      return Optional.of(
-          propertyType.physicalType() == PhysicalTypeId.INT128
-              ? ColumnPredicate.compareWide(
-                  code, bound.longValue(), bound.shiftRight(Long.SIZE).longValue())
-              : ColumnPredicate.compare(code, bound.longValueExact()));
-    }
-    BigInteger value;
-    if (constant instanceof BoundValue.IntegerValue integer) {
-      value =
-          integer.type() == LogicalTypeId.UINT64
-              ? new BigInteger(Long.toUnsignedString(integer.value()))
-              : BigInteger.valueOf(integer.value());
-    } else if (constant instanceof BoundValue.Int128Value wide) {
-      value = twoWords(wide.low(), wide.high());
-    } else {
-      return Optional.empty();
-    }
-    int bits = propertyType.physicalType().width() * Byte.SIZE;
-    boolean unsigned =
-        EnumSet.of(LogicalTypeId.UINT8, LogicalTypeId.UINT16, LogicalTypeId.UINT32)
-            .contains(propertyType.id());
-    BigInteger min = unsigned ? BigInteger.ZERO : BigInteger.ONE.shiftLeft(bits - 1).negate();
-    BigInteger max =
-        (unsigned ? BigInteger.ONE.shiftLeft(bits) : BigInteger.ONE.shiftLeft(bits - 1))
-            .subtract(BigInteger.ONE);
-    if (value.compareTo(min) < 0 || value.compareTo(max) > 0) {
-      return Optional.empty();
-    }
-    return Optional.of(ColumnPredicate.compare(code, value.longValueExact()));
-  }
-
-  /** The signed 128-bit integer of two two's complement words. */
-  private static BigInteger twoWords(long low, long high) {
-    return BigInteger.valueOf(high)
-        .shiftLeft(Long.SIZE)
-        .add(new BigInteger(Long.toUnsignedString(low)));
   }
 }

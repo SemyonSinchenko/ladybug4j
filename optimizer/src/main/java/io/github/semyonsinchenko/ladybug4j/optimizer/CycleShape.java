@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;

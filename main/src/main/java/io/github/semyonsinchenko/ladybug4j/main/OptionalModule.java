@@ -10,7 +10,11 @@ enum OptionalModule {
   /** Generated stages; without it every region runs interpreted. */
   CODEGEN("io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend"),
   /** The format and WAL inspectors of the launcher. */
-  TOOLS("io.github.semyonsinchenko.ladybug4j.tools.Inspector");
+  TOOLS("io.github.semyonsinchenko.ladybug4j.tools.Inspector"),
+  /** The {@code s3} byte-source plugin; main reads only its support catalog. */
+  S3("io.github.semyonsinchenko.ladybug4j.s3.S3ByteSources"),
+  /** The {@code webhdfs} byte-source plugin; main reads only its support catalog. */
+  WEBHDFS("io.github.semyonsinchenko.ladybug4j.webhdfs.WebHdfsByteSources");
 
   /** Whether the module's classes can be loaded. */
   final boolean present;

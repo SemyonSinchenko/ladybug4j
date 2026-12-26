@@ -1,8 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
-
 /** Reserving and allocating one region chunk; shared by the execution and result-stream regions. */
 final class RegionChunks {
 
@@ -15,9 +12,9 @@ final class RegionChunks {
    *
    * @throws RegionChunkDenied if the limit or the budget denies the chunk; nothing changed
    */
-  static ArrowBuf draw(
-      MemoryGovernor governor, BufferAllocator allocator, long bytes, WorkerMemoryCredit credit) {
-    long target = allocator.getRoundingPolicy().getRoundedSize(bytes);
+  static NativeBuffer draw(
+      MemoryGovernor governor, NativeAllocator allocator, long bytes, WorkerMemoryCredit credit) {
+    long target = allocator.roundedSize(bytes);
     try {
       if (credit != null) {
         credit.reserve(target);
@@ -29,7 +26,7 @@ final class RegionChunks {
       // the caller falls back, and an owner allocation that does not fit is denied as before.
       throw new RegionChunkDenied(denied);
     }
-    ArrowBuf chunk;
+    NativeBuffer chunk;
     try {
       chunk = allocator.buffer(target);
     } catch (RuntimeException | Error failure) {
@@ -51,11 +48,11 @@ final class RegionChunks {
   }
 
   /**
-   * Drops every chunk's Arrow reference; the first failure is returned with later ones suppressed.
+   * Drops every chunk's native reference; the first failure is returned with later ones suppressed.
    */
-  static RuntimeException closeAll(Iterable<ArrowBuf> chunks) {
+  static RuntimeException closeAll(Iterable<NativeBuffer> chunks) {
     RuntimeException failure = null;
-    for (ArrowBuf chunk : chunks) {
+    for (NativeBuffer chunk : chunks) {
       try {
         chunk.close();
       } catch (RuntimeException closeFailure) {

@@ -6,10 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;

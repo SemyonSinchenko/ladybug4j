@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -18,7 +19,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>A rebuilt index is evictable: {@link #tryEvict()} releases it while no reader pins it and
  * returns the slot to its before-first-use state, so the next use rebuilds it. A rebuild denied by
  * the budget first asks the store to evict its other idle rebuilt indexes and retries once; a
- * second denial ends in the disclosed SCAN fallback, which stays until the store closes.
+ * second denial ends in the disclosed SCAN fallback, whose lookups the store answers by scanning
+ * the key column ({@link IndexScanLookup}). A budget denial is retried by {@link #retryIfDue()},
+ * which the planner's access-path read calls, once the store's back-off has passed since the denial
+ * and the store's pool has at least the denied bytes free; an entry-limit denial is never retried.
  *
  * <p>Concurrency: the first caller loads under {@code loadLock}; concurrent callers wait at most
  * the store's load-wait timeout and then fail deterministically. Eviction only ever {@code
@@ -41,6 +45,23 @@ final class IndexSlot implements AutoCloseable {
   private boolean attempted;
   // Guarded by loadLock: the next rebuild follows an eviction.
   private boolean evicted;
+  // Guarded by loadLock: the next rebuild retries a denied one.
+  private boolean retrying;
+  // Written under loadLock; the last denied rebuild while its SCAN fallback is published.
+  private volatile Denial denial;
+
+  /**
+   * A denied rebuild: when it was denied on the store's clock, the free bytes a retry waits for,
+   * the descriptor before and after the denial, and the denial message. Only a budget denial is
+   * retryable.
+   */
+  private record Denial(
+      long deniedAtNanos,
+      long bytes,
+      boolean retryable,
+      IndexDescriptor before,
+      IndexDescriptor fallback,
+      String message) {}
 
   IndexSlot(IndexStore store, IndexDescriptor descriptor, NodeTable table, Duration loadWait) {
     this.store = store;
@@ -49,8 +70,27 @@ final class IndexSlot implements AutoCloseable {
     this.loadWaitTimeout = loadWait;
   }
 
+  /**
+   * The current descriptor. While a retryable denial's fallback is published, its access-path
+   * reason states the remaining back-off, computed at the call.
+   */
   IndexDescriptor descriptor() {
-    return descriptor;
+    IndexDescriptor current = descriptor;
+    Denial denied = denial;
+    if (denied == null || denied.fallback() != current || !denied.retryable()) {
+      return current;
+    }
+    return current.withDeniedRebuild(retryReason(denied));
+  }
+
+  /** Whether lookups are answered by scanning the key column of a denied rebuild. */
+  boolean scanLookups() {
+    return descriptor.scanLookups();
+  }
+
+  /** The index whose key column a scan lookup reads; the slot's table. */
+  NodeTable table() {
+    return table;
   }
 
   /**
@@ -87,7 +127,11 @@ final class IndexSlot implements AutoCloseable {
     }
     lockForLoad();
     try {
+      long denials = metrics.rebuildDenialCount();
       OwnedIndex loaded = getLocked();
+      if (metrics.rebuildDenialCount() != denials) {
+        context.metrics().recordRebuildDenial();
+      }
       if (loaded != null && !pin(loaded, context)) {
         // Unreachable through eviction, which needs the load lock held here.
         throw new IllegalStateException(
@@ -161,7 +205,9 @@ final class IndexSlot implements AutoCloseable {
       } else if (descriptor.plannedMode() == IndexAccessMode.REBUILT) {
         loaded = rebuild();
         String reason;
-        if (evicted) {
+        if (retrying) {
+          reason = "rebuilt on retry after a denied rebuild";
+        } else if (evicted) {
           reason = "rebuilt after eviction";
         } else if (descriptor.accessPath().reason().isEmpty()) {
           reason = "rebuilt from committed node scan";
@@ -186,15 +232,16 @@ final class IndexSlot implements AutoCloseable {
       }
       descriptor = next;
       evicted = false;
+      retrying = false;
       index = loaded;
       return loaded;
     } catch (IndexCancellation.IndexCancelledException cancelled) {
       attempted = false;
+      retrying = false;
       throw cancelled;
     } catch (IndexRebuildDeniedException denied) {
-      descriptor =
-          descriptor.withScanFallback("rebuild denied; scan fallback: " + denied.getMessage());
-      metrics.setMode(IndexAccessMode.SCAN);
+      retrying = false;
+      recordDenial(denied);
       return null;
     } catch (UnsupportedFeatureException unsupported) {
       if (descriptor.plannedMode() == IndexAccessMode.NATIVE) {
@@ -212,6 +259,7 @@ final class IndexSlot implements AutoCloseable {
       // Pending artifacts, a changed database file, lock timeouts, and resource exhaustion say
       // nothing about the index bytes: nothing was published, and a later caller may retry.
       attempted = false;
+      retrying = false;
       throw transientFailure;
     }
   }
@@ -232,6 +280,87 @@ final class IndexSlot implements AutoCloseable {
       }
       return IndexRebuilder.rebuild(
           store.snapshot(), descriptor.info(), table, store.governor(), store.scope(), metrics);
+    }
+  }
+
+  /**
+   * Publishes the SCAN fallback of a denied rebuild, whose lookups scan the key column. A budget
+   * denial waits for the bytes its manager-backed reservation requested, or else for the
+   * descriptor's rebuild estimate.
+   */
+  private void recordDenial(IndexRebuildDeniedException denied) {
+    IndexDescriptor before = descriptor;
+    long bytes = Math.max(1, before.estimatedRebuildBytes());
+    for (Throwable cause = denied.getCause(); cause != null; cause = cause.getCause()) {
+      if (cause instanceof MemoryBudgetExceededException budget) {
+        bytes = Math.max(1, budget.requestedBytes());
+        break;
+      }
+    }
+    String message = denied.getMessage();
+    boolean retryable = denied.budgetDenial();
+    IndexDescriptor fallback =
+        before.withDeniedRebuild(
+            retryable
+                ? retryReason(store.backoffNanos(), bytes, message)
+                : "rebuild denied; not retried, lookups scan the key column: " + message);
+    descriptor = fallback;
+    denial = new Denial(store.nanoTime(), bytes, retryable, before, fallback, message);
+    metrics.recordRebuildDenial();
+    metrics.setMode(IndexAccessMode.SCAN);
+  }
+
+  private String retryReason(Denial denied) {
+    long remaining = store.backoffNanos() - (store.nanoTime() - denied.deniedAtNanos());
+    return retryReason(Math.max(0, remaining), denied.bytes(), denied.message());
+  }
+
+  private String retryReason(long remainingNanos, long bytes, String message) {
+    return "rebuild denied; retry after "
+        + TimeUnit.NANOSECONDS.toMillis(remainingNanos + 999_999)
+        + " ms once "
+        + bytes
+        + " bytes are free in "
+        + store.governor().holder().pool()
+        + "; lookups scan the key column: "
+        + message;
+  }
+
+  /**
+   * Retries a denied budget rebuild once the store's back-off has passed since the denial and the
+   * store's pool has at least the denied bytes free; for the planner's access-path read. Never
+   * waits: a busy load lock skips the retry. A retry denied again publishes a new denial and starts
+   * a new back-off; a successful one publishes {@code REBUILT}.
+   *
+   * @return whether a retry ran
+   */
+  boolean retryIfDue() {
+    Denial denied = denial;
+    if (denied == null
+        || !denied.retryable()
+        || closed
+        || failed
+        || storeClosed()
+        || store.nanoTime() - denied.deniedAtNanos() < store.backoffNanos()
+        || store.freeBytes() < denied.bytes()) {
+      return false;
+    }
+    if (!loadLock.tryLock()) {
+      return false;
+    }
+    try {
+      if (denial != denied || descriptor != denied.fallback() || index != null || closed) {
+        return false;
+      }
+      denial = null;
+      descriptor = denied.before();
+      retrying = true;
+      attempted = true;
+      metrics.recordRebuildRetry();
+      load();
+      return true;
+    } finally {
+      loadLock.unlock();
     }
   }
 

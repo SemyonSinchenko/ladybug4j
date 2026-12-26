@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import java.nio.file.Path;
-import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -38,7 +37,7 @@ class SpillAllocationTest {
       nulls[i] = i % 9 == 0;
       strings[i] = "s" + i;
     }
-    columns.fixed(SpillColumns.field("v", new ArrowType.Int(64, true), "INT64"), 8, values, nulls);
+    columns.fixed(SpillColumns.field("v", new IpcType.Int(64, true), "INT64"), 8, values, nulls);
     columns.largeUtf8("s", strings);
     return columns;
   }
@@ -66,9 +65,11 @@ class SpillAllocationTest {
           file = writer.finish();
         }
         try (SpillReader reader = SpillReader.open(file)) {
+          // Reads allocate an owner per batch; a one-time growth inside the first rounds after a
+          // short warm-up measured as zero, so the reads warm up longer than the writes.
           read[r] =
               AllocationBudget.bytesPerIteration(
-                  100,
+                  1000,
                   50,
                   () -> {
                     try (SpillReader.Batch back = reader.read(0, governor, scope)) {

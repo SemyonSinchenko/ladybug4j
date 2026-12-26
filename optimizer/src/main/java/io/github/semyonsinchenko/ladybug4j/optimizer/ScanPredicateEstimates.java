@@ -1,8 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;

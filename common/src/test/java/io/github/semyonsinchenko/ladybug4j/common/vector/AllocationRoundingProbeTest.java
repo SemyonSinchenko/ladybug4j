@@ -8,9 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,12 +35,12 @@ class AllocationRoundingProbeTest {
 
   @Test
   void defaultAllocatorCapacityEqualsTheReservedTarget() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       probe(allocator);
     }
   }
 
-  private static void probe(BufferAllocator allocator) {
+  private static void probe(NativeAllocator allocator) {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("probe", ScopeRole.WORKER)) {
       for (int i = 0; i < SIZES.length; i++) {

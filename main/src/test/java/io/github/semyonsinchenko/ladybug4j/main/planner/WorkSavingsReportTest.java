@@ -6,12 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.main.planner.LogicalPlanInterpreter.WorkCounters;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

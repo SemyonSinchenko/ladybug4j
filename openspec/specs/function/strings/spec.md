@@ -158,7 +158,7 @@ The registry SHALL implement `SUBSTR` (alias `SUBSTRING`), `LEFT`, `RIGHT`, `REV
 - **THEN** it drops that many clusters from the other end
 
 ### Requirement: Regex functions
-The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_MATCH` (`=~`, whole value), `REGEXP_MATCHES` (any part), `REGEXP_REPLACE` (optional option), `REGEXP_EXTRACT`/`REGEXP_EXTRACT_ALL` (optional `INT64` group) and `REGEXP_SPLIT_TO_ARRAY`, each a per-value definition over an evaluator-owned pattern cache recompiling only when the pattern text changes. Patterns compile with the vendored RE2/J, backslash pairs first halved except in a non-literal `REGEXP_REPLACE` pattern.
+The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_MATCH` (`=~`, whole value), `REGEXP_MATCHES` (any part), `REGEXP_REPLACE` (optional option), `REGEXP_EXTRACT`/`REGEXP_EXTRACT_ALL` (optional `INT64` group) and `REGEXP_SPLIT_TO_ARRAY`, each a per-value definition over an evaluator-owned pattern cache recompiling only when the pattern text changes. Patterns compile with the vendored RE2/J, backslash pairs first halved except in a non-literal `REGEXP_REPLACE` pattern. RE2/J is an optional module: without it the binder SHALL refuse every regex call with `LBJ-function-regex-functions` before folding or execution.
 
 #### Scenario: Values
 - **WHEN** `REGEXP_FULL_MATCH("peter_n@example.com", ".*\\.com")`, `REGEXP_MATCHES('anabanana', '(an)*')`, `REGEXP_REPLACE('hello', '[lo]', '-')`, `REGEXP_REPLACE('hello', '[lo]', '-', 'g')`, `regexp_extract('hello_world', '([a-z ]+)_?', 1)`, `regexp_extract_all('hello', '()', 1)` and `regexp_split_to_array('hello world! 42?', 'o')` are run

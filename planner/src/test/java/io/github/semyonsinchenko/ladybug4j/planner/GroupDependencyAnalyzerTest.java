@@ -7,8 +7,9 @@ import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.node;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;

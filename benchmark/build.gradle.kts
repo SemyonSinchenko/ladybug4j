@@ -28,8 +28,14 @@ dependencies {
     implementation(project(":optimizer"))
     // The benchmark runner reads the database header's storage version.
     implementation(project(":storage"))
-    // The benchmark runner imports and drains the exported Arrow C Data stream.
+    // The benchmark runner imports and drains the engine's Arrow C Data stream export with Arrow
+    // Java, as a foreign consumer; the engine itself carries no Arrow library.
     implementation(libs.arrow.c.data)
+    implementation(libs.arrow.vector)
+    implementation(libs.arrow.memory.core)
+    // Arrow finds its allocation manager by reflection.
+    runtimeOnly(libs.arrow.memory.unsafe)
+    runtimeOnly(libs.slf4j.jdk14)
     // In-memory result batches for the rendering tests.
     testImplementation(testFixtures(project(":processor")))
 }
@@ -101,7 +107,11 @@ tasks.register<JavaExec>("ldbcCompatibility") {
 // It lives here so :main never references benchmark; :main:fatJar is only an input. Resolved
 // lazily, because :main is configured after this project.
 val mainFatJar = provider { project(":main").tasks.named<Jar>("fatJar").get() }
-val copiedManifestAttributes = listOf("Multi-Release", "Add-Opens", "Enable-Native-Access", "Implementation-Version")
+val copiedManifestAttributes = listOf("Multi-Release", "Enable-Native-Access", "Implementation-Version")
+// The runner imports results with Arrow Java, a consumer of the engine's C Data export that the fat
+// jar does not carry: the bench jar adds it, its license and notice files kept per artifact.
+val consumerGroups = setOf("org.apache.arrow", "com.fasterxml.jackson.core", "org.slf4j")
+val consumerMetadata = listOf("META-INF/LICENSE*", "META-INF/NOTICE*")
 
 fun Jar.benchmarkJar() {
     archiveBaseName = "ladybug4j"
@@ -110,11 +120,34 @@ fun Jar.benchmarkJar() {
     inputs.files(mainFatJar.map { it.archiveFile }).withPropertyName("fatJar")
     from(mainFatJar.map { jar -> zipTree(jar.archiveFile) }) { exclude("META-INF/MANIFEST.MF") }
     from(sourceSets.named("main").map { it.output })
+    val consumerJars = configurations.named("runtimeClasspath").get().incoming.artifacts.artifacts
+        .filter { (it.id.componentIdentifier as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)?.group in consumerGroups }
+        .map { it.file }
+        .sortedBy { it.name }
+    inputs.files(consumerJars).withPropertyName("consumerJars")
+    for (consumerJar in consumerJars) {
+        from(zipTree(consumerJar)) {
+            exclude(
+                "module-info.class", "META-INF/versions/*/module-info.class", "META-INF/MANIFEST.MF",
+                "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES",
+            )
+            exclude(consumerMetadata)
+        }
+        from(zipTree(consumerJar)) {
+            include(consumerMetadata)
+            into("META-INF/consumer-licenses/${consumerJar.nameWithoutExtension}")
+        }
+    }
     duplicatesStrategy = DuplicatesStrategy.FAIL
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     manifest {
-        attributes("Main-Class" to "io.github.semyonsinchenko.ladybug4j.benchmark.BenchmarkRunner")
+        attributes(
+            "Main-Class" to "io.github.semyonsinchenko.ladybug4j.benchmark.BenchmarkRunner",
+            // Arrow Java's memory module reads direct buffers through java.nio internals.
+            "Add-Opens" to "java.base/java.nio",
+        )
     }
     doFirst {
         // The fat jar's manifest is the one source of the launch attributes.

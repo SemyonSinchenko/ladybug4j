@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.stream.Stream;
-import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,7 +33,7 @@ class SpillManagerTest {
   private static SpillColumns longs(MemoryGovernor governor, MemoryScope scope, int rows) {
     SpillColumns columns = new SpillColumns(governor, scope, 0);
     columns.fixed(
-        SpillColumns.field("v", new ArrowType.Int(64, true), "INT64"),
+        SpillColumns.field("v", new IpcType.Int(64, true), "INT64"),
         8,
         new long[rows],
         new boolean[rows]);
@@ -113,11 +112,7 @@ class SpillManagerTest {
       for (String label : new String[] {"../x", "a/b", "/abs", "..", "", "a".repeat(65)}) {
         assertThrows(
             SpillException.class,
-            () ->
-                directory.newArrowFile(
-                    label,
-                    new org.apache.arrow.vector.types.pojo.Schema(java.util.List.of()),
-                    metrics),
+            () -> directory.newArrowFile(label, java.util.List.of(), metrics),
             label);
       }
       assertFalse(Files.exists(directory.path()), "nothing was created");

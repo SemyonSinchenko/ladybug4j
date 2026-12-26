@@ -3,12 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
-import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.model.ListConstant;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -729,7 +729,7 @@ public sealed interface ExpressionDescription {
     /** Whether this filters elements rather than transforming them. */
     public boolean filter() {
       return overload.scalarImplementation()
-          == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.LIST_FILTER;
+          == io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation.LIST_FILTER;
     }
 
     @Override

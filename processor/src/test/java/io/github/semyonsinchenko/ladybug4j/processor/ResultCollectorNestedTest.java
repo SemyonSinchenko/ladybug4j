@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.testing.RetainedBytes;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -161,7 +162,9 @@ class ResultCollectorNestedTest {
         assertEquals(rows / 2, root.length());
         NestedPublication.Buffer offsets = root.buffers().get(1);
         assertEquals(
-            0, offsets.retain().buffer().getInt(offsets.offset()), "canonical offsets start at 0");
+            0,
+            RetainedBytes.getInt(offsets.retain(), offsets.offset()),
+            "canonical offsets start at 0");
         for (PublicationRetain retain : published.retains()) {
           retain.close();
         }
@@ -237,7 +240,8 @@ class ResultCollectorNestedTest {
         NestedPublication.Buffer validity = node.buffers().getFirst();
         long length = node.length();
         if (validity.retain() != null && (length & 7) != 0) {
-          byte last = validity.retain().buffer().getByte(validity.offset() + validity.length() - 1);
+          byte last =
+              RetainedBytes.getByte(validity.retain(), validity.offset() + validity.length() - 1);
           assertEquals(0, (last & 0xFF) >>> (length & 7), "validity tail above " + length);
         }
       }

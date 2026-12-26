@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
 import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;

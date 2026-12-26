@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -356,8 +357,10 @@ final class CompileService {
           return;
         }
       }
-      RegionCompileEvent event = new RegionCompileEvent();
-      event.begin();
+      RegionCompileEvent event = PlatformSupport.JFR ? new RegionCompileEvent() : null;
+      if (event != null) {
+        event.begin();
+      }
       try {
         StageCompiler.Outcome outcome;
         try {
@@ -369,8 +372,10 @@ final class CompileService {
         }
         request.future.complete(outcome);
       } finally {
-        event.end();
-        if (event.shouldCommit()) {
+        if (event != null) {
+          event.end();
+        }
+        if (event != null && event.shouldCommit()) {
           request.source.describe(event);
           event.cacheStatus = StageCache.Status.MISS.name();
           event.queueWaitNanos = request.queueWaitNanos;

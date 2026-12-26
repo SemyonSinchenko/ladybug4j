@@ -3,13 +3,14 @@ import java.time.Duration
 
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
     id("ladybug4j.jmh")
     `java-test-fixtures`
 }
 
 dependencies {
-    implementation(project(":common"))
-    implementation(project(":catalog"))
+    api(project(":common"))
+    api(project(":catalog"))
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":catalog")))
     // In-memory node and relationship tables behind the storage read contracts, for tests only.

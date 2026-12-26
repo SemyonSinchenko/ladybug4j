@@ -548,6 +548,35 @@ public final class PageFile implements AutoCloseable {
     }
 
     /**
+     * Reads the {@code count} consecutive leased pages from {@code firstIndexWithinLease} into
+     * {@code dest} at {@code destOffset} with one byte-source request, so a remote source pays one
+     * round trip for a contiguous range instead of one per page. Same bounds and short-read rules
+     * as {@link #readPage(int, byte[], int)}.
+     */
+    public void readPages(int firstIndexWithinLease, int count, byte[] dest, int destOffset) {
+      if (count < 1 || count > range.numPages()) {
+        throw new FormatException("page count " + count + " leaves the leased range " + range);
+      }
+      long length = (long) count * NativeFormat.PAGE_SIZE;
+      if (destOffset < 0 || destOffset > dest.length - length) {
+        throw new FormatException(
+            "destination holds no room for " + count + " pages at offset " + destOffset);
+      }
+      long fileOffset = pageFileOffset(firstIndexWithinLease);
+      pageFileOffset(firstIndexWithinLease + count - 1);
+      long read;
+      try {
+        read = file.read(dest, destOffset, (int) length, fileOffset);
+      } catch (IOException e) {
+        throw new FormatException("page read failed at file offset " + fileOffset, e);
+      }
+      if (read != length) {
+        throw new FormatException(
+            "short page read: " + read + " of " + length + " bytes at offset " + fileOffset);
+      }
+    }
+
+    /**
      * Reads one leased page into the {@value NativeFormat#PAGE_SIZE} bytes remaining in the direct
      * buffer {@code dest}, which may be a reused buffer over governed native frame memory. Takes no
      * monitor: positioned reads share no position, and the lease range was validated when the lease

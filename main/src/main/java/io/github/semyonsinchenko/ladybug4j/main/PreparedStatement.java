@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterSignature;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;

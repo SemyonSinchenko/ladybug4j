@@ -1,12 +1,13 @@
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
     id("ladybug4j.incubator-vector")
     id("ladybug4j.jmh")
     `java-test-fixtures`
 }
 
 dependencies {
-    implementation(project(":common"))
+    api(project(":common"))
     implementation(project(":graph"))
     implementation(project(":binder"))
     implementation(project(":catalog"))

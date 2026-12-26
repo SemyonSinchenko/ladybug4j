@@ -10,10 +10,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
-import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
+import io.github.semyonsinchenko.ladybug4j.function.model.ListConstant;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.lang.foreign.MemorySegment;
 
 /**

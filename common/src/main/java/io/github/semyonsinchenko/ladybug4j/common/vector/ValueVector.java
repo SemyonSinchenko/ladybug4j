@@ -1478,9 +1478,9 @@ public final class ValueVector implements AutoCloseable {
    * bitmap byte the declared window shares with other rows. The bit indices are window-aware - for
    * a slice at a nonzero {@link #base()} they are the absolute rows {@code base + count} through
    * the end of that one shared byte - so the exposed rows and every byte outside the published
-   * window are untouched. This is the producer-side repair {@link ArrowVectorView} requires before
-   * it publishes a sliced window; vectors reset through {@link #resetForReuse()} already satisfy
-   * the tail contract. A count of zero exposes no validity bytes at all, and an absolute window end
+   * window are untouched. This is the producer-side repair a zero-copy publisher requires before it
+   * publishes a sliced window; vectors reset through {@link #resetForReuse()} already satisfy the
+   * tail contract. A count of zero exposes no validity bytes at all, and an absolute window end
    * ({@code base + count}) that is byte-aligned leaves no shared tail bits; both are no-ops.
    *
    * @throws IllegalStateException for non-nullable layouts, which have no validity buffer
@@ -1741,9 +1741,8 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
-   * Publication-boundary access for {@link ArrowVectorView}, which retains the underlying owners'
-   * Arrow buffers without copying and publishes the member's range. Not part of the public vector
-   * API.
+   * Publication-boundary access for a zero-copy publisher, which retains the underlying owner
+   * without copying and publishes the member's range. Not part of the public vector API.
    */
   MemoryOwner.Member valueBufferForPublication() {
     ensureOpen();
@@ -1751,8 +1750,8 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
-   * Publication-boundary access for {@link ArrowVectorView}; null for non-nullable layouts. Not
-   * part of the public vector API.
+   * Publication-boundary access for a zero-copy publisher; null for non-nullable layouts. Not part
+   * of the public vector API.
    */
   MemoryOwner.Member validityBufferForPublication() {
     ensureOpen();

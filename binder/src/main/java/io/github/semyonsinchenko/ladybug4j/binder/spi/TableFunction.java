@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder.spi;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.util.List;
 

@@ -181,7 +181,7 @@ A secondary index scan SHALL evaluate its key once per execution, look up every 
 - **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces
 
 ### Requirement: Unmapped operators fail before side effects
-A hash join on keys other than node internal IDs (including optional legs and subqueries correlated through a property) SHALL have a located physical contract, and mapping a plan containing one SHALL fail with that contract's stable unsupported-feature diagnostic (`LBJ-processor-hash-join`) before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
+A hash join on keys other than node internal IDs (including optional legs and subqueries correlated through a property) SHALL have a located physical contract, and mapping a plan containing one SHALL fail with that contract's stable unsupported-feature diagnostic (`LBJ-processor-hash-join`) before a snapshot is acquired, a buffer is allocated, or a task is scheduled. A primary-key scan planned with an index access mode the opened storage cannot provide SHALL fail mapping the same way; a planned mode that equals the planned mode of an index whose rebuild was denied after planning is provided, because its lookups scan the key column.
 
 #### Scenario: Hash join plan rejected
 - **WHEN** a plan containing an inner, mark, or count hash join on a non-ID key is mapped, or `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > a.ID } RETURN a.ID` runs through `Connection`
@@ -190,6 +190,10 @@ A hash join on keys other than node internal IDs (including optional legs and su
 #### Scenario: Unknown planned access mode
 - **WHEN** a primary-key scan is planned with an index access mode that the opened storage cannot provide
 - **THEN** mapping fails with a stable diagnostic naming the table, the index, and the requested mode
+
+#### Scenario: Rebuild denied after planning
+- **WHEN** a primary-key scan planned with its index's planned mode is mapped against storage whose index rebuild was denied since, and a plan with another mode is mapped against the same storage
+- **THEN** the first maps, and the second fails with `LBJ-processor-primary-key-scan-node-table`
 
 ### Requirement: Recursive extend results
 A recursive extend SHALL produce one row per path its pattern matches, with the bound node ID, the neighbour node ID, and the path length; with path tracking on, each row SHALL also carry the path's intermediate node IDs and relationship IDs in pattern order. The rows SHALL equal the paths its semantic enumerates for every bound, direction, predicate, and table set the binder admits; a distinct-result-form mark SHALL keep the query's result. A factorized-table scan SHALL read the rows.
@@ -383,3 +387,10 @@ An unweighted, not time-respecting shortest-path recursive extend whose output n
 #### Scenario: The bidirectional search reads the lists near both ends
 - **WHEN** an undirected `SHORTEST` pattern runs from a hub with 40 leaves to a destination two hops away through a middle node
 - **THEN** the profile reports at most 44 scanned relationships, the hub's list and the destination side's, where a one-sided search also reads every leaf's list
+
+### Requirement: Index lookup operators degrade on a denied rebuild
+A primary-key scan or secondary index scan whose index rebuild is denied when it looks its key up SHALL NOT fail: it SHALL return the rows of the plan without the index, from the storage's scan lookup, and its operator profile SHALL report index mode `SCAN` and the counters `index_rebuild_denials` (rebuilds its lookups met denied) and `index_scan_lookups` (lookups answered by scanning).
+
+#### Scenario: Primary-key lookup during a denial
+- **WHEN** a query with a rebuilt primary-key lookup runs while the `DERIVED` share is full
+- **THEN** it returns the same row as with the index, and its primary-key scan reports `indexMode=SCAN`, `index_rebuild_denials=1`, and `index_scan_lookups=1`

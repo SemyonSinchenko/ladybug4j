@@ -14,10 +14,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 

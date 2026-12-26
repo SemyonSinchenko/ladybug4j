@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.TextResultFormat;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultUnit;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
@@ -58,7 +59,7 @@ class DatabaseApiTest {
         assertEquals("p.ID", result.columnName(0));
         assertEquals("INT64", result.columnType(0));
         assertEquals("STRING", result.columnType(1));
-        try (ArrowReader reader = result.arrowReader(allocator)) {
+        try (ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
           VectorSchemaRoot root = reader.getVectorSchemaRoot();
           while (reader.loadNextBatch()) {
             BigIntVector ids = (BigIntVector) root.getVector(0);
@@ -68,7 +69,7 @@ class DatabaseApiTest {
             }
           }
         }
-        fails(ClientErrorCodes.INVALID_STATE, () -> result.arrowReader(allocator));
+        fails(ClientErrorCodes.INVALID_STATE, () -> ArrowStreamReaders.reader(result, allocator));
       }
       assertEquals(11, rows.size());
       assertEquals("1000042 Last237", rows.get(0));
@@ -76,7 +77,7 @@ class DatabaseApiTest {
       try (QueryResult result =
               connection.execute(
                   statement, QueryParameters.empty().withString("name", "no such name"));
-          ArrowReader reader = result.arrowReader(allocator)) {
+          ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
         int count = 0;
         while (reader.loadNextBatch()) {
           count += reader.getVectorSchemaRoot().getRowCount();
@@ -93,7 +94,7 @@ class DatabaseApiTest {
         Connection connection = database.connect()) {
       QueryResult result = connection.query("MATCH (p:Person) RETURN p.ID");
       result.close();
-      fails(ClientErrorCodes.INVALID_STATE, () -> result.arrowReader(allocator));
+      fails(ClientErrorCodes.INVALID_STATE, () -> ArrowStreamReaders.reader(result, allocator));
     }
   }
 
@@ -121,6 +122,18 @@ class DatabaseApiTest {
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> options.with("no_such_option", "1"));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> options.with("threads", "many"));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> options.with("exclusive_reads", "yes"));
+    fails(
+        ClientErrorCodes.INVALID_ARGUMENT,
+        () ->
+            Database.open(
+                NativeFixtures.benchmarkDatabase(), options.with("max_running_queries", "-1")));
+    try (Database limited =
+            Database.open(
+                NativeFixtures.benchmarkDatabase(), options.with("max_running_queries", "2"));
+        Connection connection = limited.connect();
+        QueryResult result = connection.query("MATCH (p:Person) RETURN count(*)")) {
+      assertEquals(1, result.columnCount());
+    }
     fails(
         ClientErrorCodes.INVALID_ARGUMENT,
         () ->
@@ -217,7 +230,7 @@ class DatabaseApiTest {
         Connection connection = database.connect()) {
       assertEquals("arrow", connection.resultFormat());
       try (QueryResult result = connection.query(query);
-          ArrowReader reader = result.arrowReader(allocator)) {
+          ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
         VectorSchemaRoot root = reader.getVectorSchemaRoot();
         while (reader.loadNextBatch()) {
           BigIntVector a = (BigIntVector) root.getVector(0);
@@ -234,16 +247,88 @@ class DatabaseApiTest {
           textRows.addAll(((TextResultFormat.TextUnit) unit).lines());
           unit.close();
         }
-        fails(ClientErrorCodes.INVALID_STATE, () -> result.arrowReader(allocator));
+        fails(ClientErrorCodes.INVALID_STATE, () -> ArrowStreamReaders.reader(result, allocator));
       }
       try (QueryResult result = connection.query(query)) {
-        fails(ClientErrorCodes.INVALID_STATE, () -> result.arrowReader(allocator));
+        fails(ClientErrorCodes.INVALID_STATE, () -> ArrowStreamReaders.reader(result, allocator));
       }
     }
     assertTrue(arrowRows.size() > 100, "rows " + arrowRows.size());
     Collections.sort(arrowRows);
     Collections.sort(textRows);
     assertEquals(arrowRows, textRows);
+  }
+
+  @Test
+  void aFormatRejectsAColumnItCannotWriteBeforeTheQueryRuns() {
+    String doubles = "MATCH (a:Person) RETURN a.ID, 1.5 AS ratio";
+    try (Database database =
+            Database.open(
+                NativeFixtures.benchmarkDatabase(),
+                small().withResultFormat(new TextResultFormat("text", 100)));
+        Connection connection = database.connect()) {
+      PreparedStatement underArrow = connection.prepare(doubles);
+      PreparedStatement ids = connection.prepare("MATCH (a:Person) RETURN a.ID");
+      connection.setResultFormat("text");
+      String code = TextResultFormat.UNSUPPORTED_COLUMN.diagnosticId();
+      assertEquals(code, code(() -> connection.prepare(doubles)));
+      // Prepared under Arrow, executed under the text format: checked again before it runs.
+      assertEquals(code, code(() -> connection.execute(underArrow)));
+      try (QueryResult result = connection.execute(ids)) {
+        ResultUnit unit = result.nextUnit();
+        assertTrue(unit != null && unit.rowCount() > 0);
+        unit.close();
+      }
+      connection.setResultFormat("arrow");
+      try (QueryResult result = connection.execute(underArrow)) {
+        assertEquals("DOUBLE", result.columnType(1));
+      }
+    }
+  }
+
+  @Test
+  void aStartedResultReportsItsEndOnlyWhenKnown() {
+    try (Database database =
+            Database.open(
+                NativeFixtures.benchmarkDatabase(),
+                small().withResultFormat(new TextResultFormat("text", 100)));
+        Connection connection = database.connect()) {
+      connection.setResultFormat("text");
+      PreparedStatement statement = connection.prepare("MATCH (p:Person) RETURN p.ID");
+      try (QueryResult result = connection.start(statement, QueryParameters.empty())) {
+        assertFalse(result.isExhausted());
+        long rows = 0;
+        for (ResultUnit unit = result.nextUnit(); unit != null; unit = result.nextUnit()) {
+          assertFalse(result.isExhausted() && rows == 0);
+          rows += unit.rowCount();
+          unit.close();
+        }
+        assertEquals(250, rows);
+        assertTrue(result.isExhausted());
+      }
+    }
+  }
+
+  @Test
+  void clientErrorsCarryTheirCauseCode() {
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), small());
+        Connection connection = database.connect()) {
+      ClientException division =
+          assertThrows(
+              ClientException.class,
+              () -> {
+                try (QueryResult result = connection.query("MATCH (p:Person) RETURN p.ID / 0")) {
+                  while (result.nextUnit() != null) {}
+                }
+              });
+      assertTrue(division.causeCode().startsWith("LBJ-client-value-"), division.causeCode());
+      ClientException write =
+          assertThrows(ClientException.class, () -> connection.query("CREATE (:Tag {ID: 1})"));
+      assertEquals(ClientErrorCodes.UNSUPPORTED, write.causeCode());
+      ClientException syntax =
+          assertThrows(ClientException.class, () -> connection.query("MATCH (p RETURN p"));
+      assertEquals(syntax.code(), syntax.causeCode());
+    }
   }
 
   @Test
@@ -292,7 +377,7 @@ class DatabaseApiTest {
         Connection connection = database.connect();
         QueryResult result =
             connection.query("MATCH (a:City)-[:road]->(b:City) RETURN b.id ORDER BY b.id");
-        ArrowReader reader = result.arrowReader(allocator)) {
+        ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
       while (reader.loadNextBatch()) {
         BigIntVector ids = (BigIntVector) reader.getVectorSchemaRoot().getVector(0);
         for (int i = 0; i < reader.getVectorSchemaRoot().getRowCount(); i++) {
@@ -322,7 +407,7 @@ class DatabaseApiTest {
                 small().withFunctionLibrary(new MathFunctions("math")));
         Connection connection = database.connect();
         QueryResult result = connection.query("MATCH (p:Person) RETURN cube(count(*))");
-        ArrowReader reader = result.arrowReader(allocator)) {
+        ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
       while (reader.loadNextBatch()) {
         rows.add(((BigIntVector) reader.getVectorSchemaRoot().getVector(0)).get(0));
       }
@@ -339,7 +424,7 @@ class DatabaseApiTest {
                     .withTableFunction(new Series("series")));
         Connection connection = database.connect();
         QueryResult result = connection.query("CALL series(1, 4) RETURN product(value)");
-        ArrowReader reader = result.arrowReader(allocator)) {
+        ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
       assertTrue(reader.loadNextBatch());
       assertEquals(24, ((BigIntVector) reader.getVectorSchemaRoot().getVector(0)).get(0));
     }
@@ -368,7 +453,7 @@ class DatabaseApiTest {
         Connection connection = database.connect();
         QueryResult result = connection.query("MATCH (p:Person) RETURN count(*)");
         BufferAllocator allocator = new RootAllocator();
-        ArrowReader reader = result.arrowReader(allocator)) {
+        ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
       long count = 0;
       while (reader.loadNextBatch()) {
         count += ((BigIntVector) reader.getVectorSchemaRoot().getVector(0)).get(0);

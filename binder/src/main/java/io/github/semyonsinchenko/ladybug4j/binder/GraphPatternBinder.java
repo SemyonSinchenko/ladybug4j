@@ -1,12 +1,17 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PathExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveSearch;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
@@ -685,12 +690,15 @@ final class GraphPatternBinder {
         }
       }
       case LiteralExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ParameterExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression _ ->
+          io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ParameterExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression
+              _,
+          io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression
+                  .AggregateFunctionExpression
+              _,
+          io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LambdaExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.VariableExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.CaseExpression _ ->
           collectChildren(expression, out);
     }
   }
@@ -909,7 +917,7 @@ final class GraphPatternBinder {
       }
     }
     long maxTableId = labelsByTable.isEmpty() ? 0 : labelsByTable.lastKey();
-    List<io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant> labels =
+    List<io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant> labels =
         new ArrayList<>((int) maxTableId + 1);
     for (long tableId = 0; tableId <= maxTableId; tableId++) {
       labels.add(state.constants.encode(labelsByTable.getOrDefault(tableId, "")));

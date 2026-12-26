@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
 import java.util.concurrent.TimeUnit;
-import org.apache.arrow.memory.RootAllocator;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
@@ -27,13 +26,13 @@ public class LeaseLifetimeBenchmark {
   @Param({"OWNER", "CHECKED_LEASE"})
   public SegmentLifetimeMode mode;
 
-  private RootAllocator allocator;
+  private NativeAllocator allocator;
   private MemoryScope scope;
   private MemoryOwner owner;
 
   @Setup(Level.Trial)
   public void setUp() {
-    allocator = new RootAllocator(Long.MAX_VALUE);
+    allocator = new NativeAllocator();
     scope = MemoryScope.create("bench", ScopeRole.WORKER);
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     owner = MemoryOwner.allocate(allocator, 4096, MemoryPurpose.DATA, governor, scope);

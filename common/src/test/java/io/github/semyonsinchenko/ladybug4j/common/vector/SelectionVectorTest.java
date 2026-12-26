@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /** Selection forms, iteration equivalence, validation, reset, and explicit conversions. */
@@ -52,7 +52,7 @@ class SelectionVectorTest {
     assertEquals(0, all.selectedCount());
     assertEquals(-1, all.nextPosition(0));
     all.close();
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       SelectionVector indexed = SelectionVector.indexed(new int[0], 8, governor, scope);
@@ -70,7 +70,7 @@ class SelectionVectorTest {
 
   @Test
   void indexedPositionsMustBeStrictlyIncreasingAndInsideTheDomain() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       // Duplicate, descending, negative, and out-of-domain positions are rejected before any
@@ -99,7 +99,7 @@ class SelectionVectorTest {
 
   @Test
   void bitmaskRejectsTailBitsPopcountMismatchAndOversizedWords() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       // Bit 4 sits at or above the domain count 3.
@@ -124,7 +124,7 @@ class SelectionVectorTest {
 
   @Test
   void formsAreEquivalentOnTheSameApplicablePositions() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       List<Integer> expected = List.of(2, 3, 4, 5, 6);
@@ -150,7 +150,7 @@ class SelectionVectorTest {
 
   @Test
   void bitmaskIterationScansAcrossByteBoundaries() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       SelectionVector selection =
@@ -167,7 +167,7 @@ class SelectionVectorTest {
 
   @Test
   void resetReturnsToAllAndMetadataBytesReturnToBaseline() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       SelectionVector selection = SelectionVector.indexed(new int[] {1, 4, 5}, 8, governor, scope);
@@ -194,7 +194,7 @@ class SelectionVectorTest {
 
   @Test
   void closeIsIdempotentAndAccessAfterCloseFails() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       SelectionVector selection = SelectionVector.bitmask(new long[] {0b1}, 1, 8, governor, scope);
@@ -213,7 +213,7 @@ class SelectionVectorTest {
 
   @Test
   void conversionsFromAllRecordSourceTargetCountAndMetadataBytes() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -244,7 +244,7 @@ class SelectionVectorTest {
 
   @Test
   void indexedAndBitmaskConvertIntoEachOther() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -276,7 +276,7 @@ class SelectionVectorTest {
 
   @Test
   void conversionsNeverTouchVectorData() {
-    RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    NativeAllocator allocator = new NativeAllocator();
     MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
     try {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -313,7 +313,7 @@ class SelectionVectorTest {
 
   @Test
   void conversionRejectionsLeaveTheDestinationUntouched() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -357,7 +357,7 @@ class SelectionVectorTest {
 
   @Test
   void conversionIsNeverCompactionAndOnlyExplicitCallsAccountCopiedBytes() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();

@@ -487,7 +487,7 @@ class GraphValueCompatibilityTest {
           types.add(result.columnLogicalType(c));
         }
       }
-      List<Field> fields = ArrowExport.schema(names, types).getFields();
+      List<Field> fields = ArrowStreams.arrowFields(ArrowExport.schema(names, types));
       List<?> nativeFields = (List<?>) recorded.get("fields");
       assertEquals(nativeFields.size(), fields.size());
       for (int c = 0; c < fields.size(); c++) {

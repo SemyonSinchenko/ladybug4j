@@ -8,10 +8,6 @@ import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
-import org.apache.arrow.vector.types.pojo.ArrowType;
-import org.apache.arrow.vector.types.pojo.Field;
-import org.apache.arrow.vector.types.pojo.FieldType;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * A spillable consumer with the sealed-run shape of the blocking operators: the owner appends
@@ -21,10 +17,8 @@ import org.apache.arrow.vector.types.pojo.Schema;
  */
 final class TestConsumer extends SpillableConsumer {
 
-  private static final Schema SCHEMA =
-      new Schema(
-          List.of(
-              new Field("bytes", FieldType.notNullable(new ArrowType.Int(64, true)), List.of())));
+  private static final List<IpcField> SCHEMA =
+      List.of(IpcField.leaf("bytes", false, new IpcType.Int(64, true)));
 
   private final QueryMemoryPlan plan;
   private final MemoryScope scope;

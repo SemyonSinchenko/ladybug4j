@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
-import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.function.model.SideEffect;
 import java.util.List;
 
 /**

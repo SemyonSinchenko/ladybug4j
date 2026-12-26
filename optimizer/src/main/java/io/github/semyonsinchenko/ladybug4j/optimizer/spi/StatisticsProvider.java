@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer.spi;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 
 /**
  * The planner statistics of a storage provider's tables. A storage handle that implements it gives

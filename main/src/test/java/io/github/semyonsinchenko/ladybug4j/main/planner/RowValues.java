@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.util.Map;
 

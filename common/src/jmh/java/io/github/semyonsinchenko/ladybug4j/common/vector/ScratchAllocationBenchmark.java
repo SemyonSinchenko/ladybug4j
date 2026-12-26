@@ -6,12 +6,12 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeBuffer;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.concurrent.TimeUnit;
-import org.apache.arrow.memory.ArrowBuf;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
@@ -66,7 +66,7 @@ public class ScratchAllocationBenchmark {
   /** Arrow bookkeeping plus {@code malloc} and {@code free}, without an owner. */
   @Benchmark
   public long arrowAllocateFree() {
-    ArrowBuf buffer = VectorAllocators.allocator().buffer(bytes);
+    NativeBuffer buffer = VectorAllocators.allocator().buffer(bytes);
     long capacity = buffer.capacity();
     buffer.close();
     return capacity;

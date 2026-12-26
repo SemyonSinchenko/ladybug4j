@@ -4,7 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.pr
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -15,8 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;

@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryEvictor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -15,6 +16,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 /**
  * The owning, lazy index store of one open database. Opening validates declarations and storage
@@ -22,10 +24,13 @@ import java.util.Map;
  * index or rebuilds from committed node scans on first use.
  *
  * <p>Lookups take a worker-local {@link IndexReadContext} from {@link
- * #newReadContext(MemoryGovernor)}, whose scratch the caller's governor admits. A lookup on an
- * index that is not served by an index structure (a placeholder, or a disclosed SCAN fallback such
- * as a denied rebuild) fails with the stable unsupported-feature diagnostic; it is never reported
- * as a miss. Callers that plan access paths consult {@link #descriptor} first.
+ * #newReadContext(MemoryGovernor)}, whose scratch the caller's governor admits. An equality lookup
+ * on an index whose rebuild was denied is answered by scanning the key column ({@link
+ * IndexScanLookup}, disclosed as {@code SCAN} in the context's metrics), with the offsets the index
+ * would return. A lookup on any other index that is not served by an index structure (a
+ * placeholder, an unsupported rebuild path, a failed load), and a range scan on a denied rebuild,
+ * fail with the stable unsupported-feature diagnostic; they are never reported as a miss. Callers
+ * that plan access paths consult {@link #descriptor} first, after {@link #retryDeniedRebuilds}.
  *
  * <p>Memory: every rebuilt index, including its scan scratch, is admitted through the store's
  * governor; in a database that is the {@code rebuilt indexes} holder of {@link MemoryPool#DERIVED}.
@@ -45,12 +50,22 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   /** How long a caller waits for another worker's first load or rebuild of the same index. */
   static final Duration DEFAULT_LOAD_WAIT = Duration.ofMillis(Limits.INDEX_LOAD_WAIT_MILLIS);
 
+  /**
+   * How long after a denial a budget-denied rebuild may be retried. A retry runs a full rebuild
+   * scan while a statement prepares, so one second bounds that cost to one attempt per index per
+   * second under sustained pressure, while an index whose memory came back is usable again within a
+   * second.
+   */
+  static final Duration DEFAULT_REBUILD_RETRY_BACKOFF = Duration.ofSeconds(1);
+
   private final PageFileSnapshot snapshot;
   private final PageFile file;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
   private final IndexCapabilities capabilities;
   private final Runnable afterLoadReads;
+  private final long backoffNanos;
+  private final LongSupplier nanoClock;
   // Assigned once at the end of open() with immutable maps; never mutated afterwards.
   private volatile Map<Long, Map<String, IndexSlot>> byTable = Map.of();
   private volatile List<IndexSlot> slots = List.of();
@@ -61,13 +76,17 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
       MemoryGovernor governor,
       MemoryScope scope,
       IndexCapabilities capabilities,
-      Runnable afterLoadReads) {
+      Runnable afterLoadReads,
+      Duration retryBackoff,
+      LongSupplier nanoClock) {
     this.snapshot = snapshot;
     this.file = snapshot.file();
     this.governor = governor;
     this.scope = scope;
     this.capabilities = capabilities;
     this.afterLoadReads = afterLoadReads;
+    this.backoffNanos = retryBackoff.toNanos();
+    this.nanoClock = nanoClock;
   }
 
   /**
@@ -126,6 +145,39 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
       IndexCapabilities capabilities,
       Duration loadWait,
       Runnable afterLoadReads) {
+    return open(
+        snapshot,
+        catalog,
+        metadata,
+        tables,
+        governor,
+        scope,
+        capabilities,
+        loadWait,
+        afterLoadReads,
+        DEFAULT_REBUILD_RETRY_BACKOFF,
+        System::nanoTime);
+  }
+
+  /**
+   * Opens the store with the denied-rebuild back-off {@code retryBackoff} measured on {@code
+   * nanoClock}, for tests that step the clock.
+   */
+  static IndexStore open(
+      PageFileSnapshot snapshot,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> tables,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait,
+      Runnable afterLoadReads,
+      Duration retryBackoff,
+      LongSupplier nanoClock) {
+    if (retryBackoff == null || retryBackoff.isNegative() || nanoClock == null) {
+      throw new IllegalArgumentException("retry back-off must be non-negative, with a clock");
+    }
     if (loadWait == null || loadWait.isNegative() || loadWait.isZero()) {
       throw new IllegalArgumentException("load wait must be a positive duration");
     }
@@ -141,7 +193,9 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
     for (NodeTable table : tables.values()) {
       PageFileSnapshot.of(snapshot, table.file(), "index store over " + table.tableName());
     }
-    IndexStore store = new IndexStore(snapshot, governor, scope, capabilities, afterLoadReads);
+    IndexStore store =
+        new IndexStore(
+            snapshot, governor, scope, capabilities, afterLoadReads, retryBackoff, nanoClock);
     List<IndexDescriptor> descriptors = IndexMetadataReader.read(catalog, metadata, capabilities);
     Map<Long, LinkedHashMap<String, IndexSlot>> slotsByTable = new LinkedHashMap<>();
     List<IndexSlot> allSlots = new ArrayList<>();
@@ -222,10 +276,12 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   }
 
   /**
-   * Primary-key equality over one index; returns the visible offset or {@code -1} for a miss.
+   * Primary-key equality over one index; returns the visible offset or {@code -1} for a miss. A
+   * denied rebuild answers by scanning the key column.
    *
    * @throws IllegalArgumentException if the table declares no such index
-   * @throws UnsupportedFeatureException if the index is a placeholder or a disclosed SCAN fallback
+   * @throws UnsupportedFeatureException if the index is a placeholder or a SCAN fallback other than
+   *     a denied rebuild
    */
   public long lookupPrimary(
       long tableId,
@@ -236,9 +292,20 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
       IndexReadContext context) {
     requireOpen();
     IndexSlot slot = requireSlot(tableId, indexName);
-    StorageIndex index = pinnedIndex(slot, context);
+    OwnedIndex index = slot.lookupIndex(context);
     try {
-      return index.lookupPrimary(keys, position, visibility, context);
+      if (index == null && slot.scanLookups()) {
+        return IndexScanLookup.lookupPrimary(
+            snapshot,
+            slot.descriptor().info(),
+            slot.table(),
+            scope,
+            keys,
+            position,
+            visibility,
+            context);
+      }
+      return requireIndex(slot, index).lookupPrimary(keys, position, visibility, context);
     } catch (FormatException corruption) {
       slot.fail(corruption);
       throw corruption;
@@ -247,10 +314,12 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
 
   /**
    * Equality over one index: fills {@code out} with up to {@code maxResults} visible offsets and
-   * returns the count (zero is a miss); {@link IndexReadContext#truncated()} reports a cut-off.
+   * returns the count (zero is a miss); {@link IndexReadContext#truncated()} reports a cut-off. A
+   * denied rebuild answers by scanning the key column, in ascending offset order.
    *
    * @throws IllegalArgumentException if the table declares no such index
-   * @throws UnsupportedFeatureException if the index is a placeholder or a disclosed SCAN fallback
+   * @throws UnsupportedFeatureException if the index is a placeholder or a SCAN fallback other than
+   *     a denied rebuild
    */
   public int lookupAll(
       long tableId,
@@ -264,9 +333,23 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
     requireOpen();
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     IndexSlot slot = requireSlot(tableId, indexName);
-    StorageIndex index = pinnedIndex(slot, context);
+    OwnedIndex index = slot.lookupIndex(context);
     try {
-      return index.lookupAll(keys, position, out, maxResults, visibility, context);
+      if (index == null && slot.scanLookups()) {
+        return IndexScanLookup.lookupAll(
+            snapshot,
+            slot.descriptor().info(),
+            slot.table(),
+            scope,
+            keys,
+            position,
+            out,
+            maxResults,
+            visibility,
+            context);
+      }
+      return requireIndex(slot, index)
+          .lookupAll(keys, position, out, maxResults, visibility, context);
     } catch (FormatException corruption) {
       slot.fail(corruption);
       throw corruption;
@@ -321,6 +404,59 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
       slot.fail(corruption);
       throw corruption;
     }
+  }
+
+  /**
+   * Retries the denied rebuilds of {@code tableId}'s indexes whose back-off has passed and whose
+   * denied bytes are free in the store's pool; the planner's access-path read calls it before it
+   * reads the descriptors. Never waits for a busy slot. A retry reads the table and reserves
+   * rebuilt-index memory; every other slot is untouched.
+   *
+   * @return the number of retries that ran
+   */
+  public int retryDeniedRebuilds(long tableId) {
+    if (closed) {
+      return 0;
+    }
+    Map<String, IndexSlot> tableSlots = byTable.get(tableId);
+    if (tableSlots == null) {
+      return 0;
+    }
+    int retries = 0;
+    for (IndexSlot slot : tableSlots.values()) {
+      if (slot.retryIfDue()) {
+        retries++;
+      }
+    }
+    return retries;
+  }
+
+  /**
+   * The bytes a rebuild could reserve now: the governor's remaining limit and the free budget, and
+   * for an evictable pool such as {@code DERIVED} also its free share. Eviction is not counted.
+   */
+  long freeBytes() {
+    MemoryManager.Holder holder = governor.holder();
+    MemoryManager manager = holder.manager();
+    MemoryPool pool = holder.pool();
+    long free =
+        Math.min(
+            manager.budgetBytes() - manager.totalBytes(),
+            governor.limitBytes() - governor.outstandingBytes());
+    if (pool.evictable()) {
+      free = Math.min(free, manager.shareBytes(pool) - manager.currentBytes(pool));
+    }
+    return Math.max(0, free);
+  }
+
+  /** The store's clock, in nanoseconds; the denied-rebuild back-off is measured on it. */
+  long nanoTime() {
+    return nanoClock.getAsLong();
+  }
+
+  /** The denied-rebuild back-off in nanoseconds. */
+  long backoffNanos() {
+    return backoffNanos;
   }
 
   /** Whether this store has been closed. */

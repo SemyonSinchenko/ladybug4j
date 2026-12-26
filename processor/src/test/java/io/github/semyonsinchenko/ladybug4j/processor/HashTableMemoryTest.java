@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededExce
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
@@ -217,7 +218,7 @@ class HashTableMemoryTest {
           retains.add(region);
           BigIntVector hashes = new BigIntVector("hash", allocator);
           ArrowBuf hashView =
-              region.exportView(allocator, 0, count * 8L, releases::incrementAndGet);
+              ArrowForeignViews.view(region, allocator, 0, count * 8L, releases::incrementAndGet);
           hashes.loadFieldBuffers(
               new ArrowFieldNode(count, 0), List.of(allocator.getEmpty(), hashView));
           hashView.close();
@@ -283,13 +284,15 @@ class HashTableMemoryTest {
     }
     long valueBytes = width == 0 ? (count + 7) / 8 : (long) count * width;
     ArrowBuf validityView =
-        validity
-            .retain()
-            .exportView(allocator, validity.offset(), (count + 7) / 8, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            validity.retain(),
+            allocator,
+            validity.offset(),
+            (count + 7) / 8,
+            releases::incrementAndGet);
     ArrowBuf valueView =
-        values
-            .retain()
-            .exportView(allocator, values.offset(), valueBytes, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            values.retain(), allocator, values.offset(), valueBytes, releases::incrementAndGet);
     vector.loadFieldBuffers(new ArrowFieldNode(count, nulls), List.of(validityView, valueView));
     validityView.close();
     valueView.close();
@@ -314,18 +317,26 @@ class HashTableMemoryTest {
       nulls += buffer.isNull(row, column) ? 1 : 0;
     }
     ArrowBuf validityView =
-        validity
-            .retain()
-            .exportView(allocator, validity.offset(), (count + 7) / 8, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            validity.retain(),
+            allocator,
+            validity.offset(),
+            (count + 7) / 8,
+            releases::incrementAndGet);
     ArrowBuf offsetView =
-        offsets
-            .retain()
-            .exportView(allocator, offsets.offset(), (count + 1) * 8L, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            offsets.retain(),
+            allocator,
+            offsets.offset(),
+            (count + 1) * 8L,
+            releases::incrementAndGet);
     ArrowBuf byteView =
-        bytes
-            .retain()
-            .exportView(
-                allocator, bytes.offset(), buffer.stringBytes(column), releases::incrementAndGet);
+        ArrowForeignViews.view(
+            bytes.retain(),
+            allocator,
+            bytes.offset(),
+            buffer.stringBytes(column),
+            releases::incrementAndGet);
     vector.loadFieldBuffers(
         new ArrowFieldNode(count, nulls), List.of(validityView, offsetView, byteView));
     validityView.close();

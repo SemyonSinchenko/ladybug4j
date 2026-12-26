@@ -76,6 +76,11 @@ public final class IndexReadContext implements AutoCloseable {
     return metrics;
   }
 
+  /** The governor admitting this context's scratch, and the scan of a denied rebuild's lookups. */
+  MemoryGovernor governor() {
+    return governor;
+  }
+
   /** Native bytes of scratch currently reserved through the governor. */
   public long reservedBytes() {
     return reservedBytes;

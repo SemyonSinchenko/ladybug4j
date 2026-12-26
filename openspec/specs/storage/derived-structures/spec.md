@@ -37,11 +37,11 @@ A rebuilt index SHALL keep its slots, keys, row offsets, string arena, and sort 
 - **THEN** the context's scratch bytes appear under the query's holder, and `DERIVED` current bytes include only rebuilt index memory
 
 ### Requirement: Rebuild accounting and eviction
-Rebuilds SHALL record reserved bytes, entries, elapsed time, and mode, and per index eviction and rebuild counts; per-read counters give a deterministic snapshot. A denied rebuild SHALL publish nothing, release its buffers, and fail or end in the disclosed `SCAN` fallback. Eviction SHALL release an unpinned rebuilt index and reset its slot to before first use; native indexes are never evicted. The next lookup SHALL rebuild it, return the same offsets, and report `REBUILT`.
+Rebuilds SHALL record reserved bytes, entries, elapsed time, and mode, and per index eviction, rebuild, denial, and retry counts; per-read counters give a deterministic snapshot. A denied rebuild SHALL publish nothing, release its buffers, and fail or end in the disclosed `SCAN` fallback, whose equality lookups scan the key column. Eviction SHALL release an unpinned rebuilt index and reset its slot to before first use; native indexes are never evicted. The next lookup SHALL rebuild it, return the same offsets, and report `REBUILT`.
 
 #### Scenario: Admitted and denied rebuilds
 - **WHEN** a rebuild is admitted, and another is denied an allocation by the governor
-- **THEN** the first records its bytes, entries, elapsed time, and mode, and the second publishes no index, releases its buffers, and reports the failure or scan fallback
+- **THEN** the first records its bytes, entries, elapsed time, and mode, and the second publishes no index, releases its buffers, counts one denial, and reports the failure or scan fallback
 
 #### Scenario: Rebuild after eviction
 - **WHEN** a rebuilt index is evicted and the same lookups run again
@@ -67,7 +67,7 @@ A read context SHALL pin each rebuilt index it reads from its first lookup until
 - **THEN** every lookup returns the offsets it returns without eviction, none fails, and the just-rebuilt index stays in place for its lookup
 
 ### Requirement: Rebuild under derived share pressure
-When a rebuild reservation is denied at the `DERIVED` share or the free budget, the index store SHALL first release its own unpinned rebuilt indexes, least recently pinned first, and retry, without waiting. Only when the retry is still denied SHALL the rebuild end in the disclosed `SCAN` fallback.
+When a rebuild reservation is denied at the `DERIVED` share or the free budget, the index store SHALL first release its own unpinned rebuilt indexes, least recently pinned first, and retry, without waiting. Only when the retry is still denied SHALL the rebuild end in the disclosed `SCAN` fallback, whose equality lookups scan the key column until a later retry at prepare time (requirement "Retry of denied rebuilds at prepare time") succeeds.
 
 #### Scenario: New index replaces an idle one
 - **WHEN** the `DERIVED` share holds one unpinned rebuilt index and a second index's rebuild does not fit beside it
@@ -75,7 +75,7 @@ When a rebuild reservation is denied at the `DERIVED` share or the free budget, 
 
 #### Scenario: Pinned indexes force the fallback
 - **WHEN** every rebuilt index in the share is pinned and another rebuild does not fit
-- **THEN** no pinned index is released, the new rebuild ends in `SCAN` with the denial reason, and nothing of it stays reserved
+- **THEN** no pinned index is released, the new rebuild ends in `SCAN` with the denial reason, its lookups return the offsets the rebuilt index later returns, and nothing of it stays reserved
 
 ### Requirement: Index store lifetime, concurrency, and cleanup
 First use SHALL load or rebuild under the slot's load lock with a bounded wait; reads of a loaded index MUST NOT wait. Loads, rebuilds, and traversals SHALL check interruption or scope closure at bounded intervals, publish nothing partial, and close leases and buffers on failure. Interruption, cancellation, pending artifacts, lock timeout, or resource failure leave the slot retryable; only a format error marks it failed. Reads after close fail; close SHALL be idempotent and close every slot.
@@ -182,3 +182,18 @@ A relationship scan over a temporal adjacency SHALL accept per bound node its ow
 #### Scenario: Only in-range edges decoded
 - **WHEN** a window keeps 1 % of the edges of a bound node with thousands of edges
 - **THEN** the extend decodes property values for those edges only, and its profile reports the edges skipped through the temporal adjacency
+
+### Requirement: Retry of denied rebuilds at prepare time
+A rebuild denied by the memory budget or a governor limit SHALL be retried only by the planner's access-path read while a statement is prepared, never during execution, and only when both hold: the index store's back-off (1 s, measured on the store's clock) has passed since the denial, and the store's pool has at least the denied bytes free, these being the requested bytes of a denied memory-manager reservation, or else the index's rebuild estimate; free bytes are the smallest of the governor's remaining limit, the budget's free bytes, and, for an evictable pool such as `DERIVED`, its free share, with no eviction counted. A retry SHALL never wait for a busy load lock. A successful retry SHALL publish `REBUILT` with the reason `rebuilt on retry after a denied rebuild`; a retry denied again SHALL publish a new denial and start a new back-off. An entry-limit denial SHALL never be retried. The planner statistics SHALL read index access modes from the descriptors on every collection, never from statistics cached before.
+
+#### Scenario: Retry after the back-off once the bytes are free
+- **WHEN** a denied rebuild's table is read by the planner before its back-off passed, then after it passed while the budget is full, then after the budget was released and the idle indexes were evicted
+- **THEN** the first two reads run no retry, the third runs one retry that publishes `REBUILT`, the index's retry count is 1 and denial count 1, and its lookups return the offsets the scan lookups returned
+
+#### Scenario: A retry denied again
+- **WHEN** a retry is due while the index that caused the denial stays pinned
+- **THEN** the retry runs and is denied again, the denial count is 2 and retry count 1, the reason starts with the full back-off again, and an immediate second read runs no retry
+
+#### Scenario: Degrade during a query and recover at prepare
+- **WHEN** the `DERIVED` share is filled before the first query that looks a rebuilt primary key up, then released, and the query runs again before and after the 1 s back-off
+- **THEN** the first run returns its row with the primary-key scan reporting `SCAN`, one rebuild denial and one scan lookup, the run before the back-off plans a filtered scan with the same row, and the run after it reports `REBUILT` with the retry reason and rebuilt-index bytes under the `rebuilt indexes` holder

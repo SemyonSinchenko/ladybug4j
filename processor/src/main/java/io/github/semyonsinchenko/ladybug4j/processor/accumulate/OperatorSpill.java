@@ -149,9 +149,12 @@ public final class OperatorSpill {
     mergePasses.incrementAndGet();
   }
 
-  /** Commits {@code event}, begun when the run's spill started; the consumers count the run. */
+  /**
+   * Commits {@code event}, begun when the run's spill started, or null without {@code jdk.jfr}; the
+   * consumers count the run.
+   */
   public void recordSpill(SpillRunEvent event, long bytes, long rows, boolean stolen) {
-    if (event.shouldCommit()) {
+    if (event != null && event.shouldCommit()) {
       event.operatorId = operatorId;
       event.bytes = bytes;
       event.rows = rows;

@@ -1,15 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.OrderBy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;

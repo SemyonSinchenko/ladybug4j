@@ -3,13 +3,13 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;

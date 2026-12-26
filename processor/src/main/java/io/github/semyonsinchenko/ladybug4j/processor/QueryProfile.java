@@ -246,7 +246,17 @@ public final class QueryProfile {
     /** Sources of a distinct-sources extend whose search stopped at their first emission. */
     TIME_RESPECTING_SOURCES_COMPLETED_EARLY,
     /** Entries a time-respecting search dropped because an entry of equal node dominated them. */
-    TIME_RESPECTING_DOMINATED_ENTRIES
+    TIME_RESPECTING_DOMINATED_ENTRIES,
+    /**
+     * Index rebuilds that an index lookup operator's first use asked for and the memory budget or
+     * an entry limit denied; the operator then reports index mode {@code SCAN}.
+     */
+    INDEX_REBUILD_DENIALS,
+    /**
+     * Lookups an index lookup operator answered by scanning the key column because the index's
+     * rebuild was denied.
+     */
+    INDEX_SCAN_LOOKUPS
   }
 
   private static final int METRICS = Metric.values().length;

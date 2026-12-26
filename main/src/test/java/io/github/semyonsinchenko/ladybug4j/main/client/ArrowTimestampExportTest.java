@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -84,7 +85,7 @@ class ArrowTimestampExportTest {
                 SegmentLifetimeMode.RESULT_STREAM_REGION,
                 null),
             "timestamp test");
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
   }
 
   @AfterEach
@@ -96,12 +97,12 @@ class ArrowTimestampExportTest {
     assertEquals(0, memory.releaseFailures(), "no release failed");
     assertEquals(
         exportAllocatorBaseline,
-        ArrowExport.allocator().getAllocatedMemory(),
+        ArrowCData.liveBlockBytes(),
         "the export allocator returned to its baseline");
     assertEquals(List.of(), memory.close(), "every holder returned its bytes");
   }
 
-  private ResultStreamReader stream(
+  private ResultStream stream(
       List<String> names, List<LogicalType> types, List<ResultBatch> batches) {
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
     return ArrowExport.resultStream(
@@ -118,8 +119,8 @@ class ArrowTimestampExportTest {
         memory);
   }
 
-  private static void export(ResultStreamReader reader, ArrowArrayStream stream) {
-    Data.exportArrayStream(ArrowExport.allocator(), reader, stream);
+  private static void export(ResultStream reader, ArrowArrayStream stream) {
+    ArrowCData.exportStream(reader, ArrowCData.streamStruct(stream.memoryAddress()));
     reader.export().commit();
   }
 
@@ -141,7 +142,12 @@ class ArrowTimestampExportTest {
     for (LogicalTypeId type : TYPES) {
       ArrowExport.Mapping mapping = ArrowExport.mapping(type);
       assertEquals(ArrowExport.Copy.ZERO_COPY, mapping.copy(), type.name());
-      assertEquals(mapping.format(), format(mapping.arrowType()), type.name());
+      assertEquals(
+          mapping.format(),
+          format(
+              (ArrowType.Timestamp)
+                  ArrowStreams.arrowField(ArrowCData.Schema.of(mapping.format(), "t")).getType()),
+          type.name());
       assertEquals(type.arrowFormat().format(), mapping.format(), "the contract's format");
       formats.add(mapping.format());
     }

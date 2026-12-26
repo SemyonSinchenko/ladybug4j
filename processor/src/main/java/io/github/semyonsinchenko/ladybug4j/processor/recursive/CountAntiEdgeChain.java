@@ -5,7 +5,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayout
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
-import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.IterativeSink;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorSharedState;

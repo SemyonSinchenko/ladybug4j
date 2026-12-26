@@ -1,18 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
@@ -42,9 +42,9 @@ final class NaiveMatcher {
       BoundMatchClause clause =
           switch (reading) {
             case BoundMatchClause match -> match;
-            case io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause unwind ->
+            case io.github.semyonsinchenko.ladybug4j.binder.bound.BoundUnwindClause unwind ->
                 throw new UnsupportedOperationException("no unwind in the naive matcher");
-            case io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause call ->
+            case io.github.semyonsinchenko.ladybug4j.binder.bound.BoundCallClause call ->
                 throw new UnsupportedOperationException("no CALL in the naive matcher");
           };
       rows = matches(clause, graph);

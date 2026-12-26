@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;

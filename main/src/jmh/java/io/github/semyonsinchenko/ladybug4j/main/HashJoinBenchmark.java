@@ -1,18 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import io.github.semyonsinchenko.ladybug4j.processor.ConstantExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;

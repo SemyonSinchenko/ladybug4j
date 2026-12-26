@@ -1,9 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import java.lang.foreign.MemorySegment;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 
 /**
  * The process-wide allocation pool behind {@link ValueVector} and {@link SelectionVector} factories
@@ -19,23 +18,23 @@ import org.apache.arrow.memory.RootAllocator;
  */
 final class VectorAllocators {
 
-  private static final BufferAllocator ALLOCATOR = new RootAllocator(Long.MAX_VALUE);
+  private static final NativeAllocator ALLOCATOR = NativeAllocator.engine();
 
   private VectorAllocators() {}
 
-  static BufferAllocator allocator() {
+  static NativeAllocator allocator() {
     return ALLOCATOR;
   }
 
   /**
-   * The granularity the Arrow allocator actually hands out. Delegates to the memory-layer mirror so
+   * The granularity the allocator actually hands out. Delegates to the memory-layer mirror so
    * reservation and allocation share one source of truth.
    */
   static long allocationBytes(long logicalBytes) {
     return MemorySizes.roundedAllocationBytes(logicalBytes);
   }
 
-  /** Fills {@code segment} with zero bytes; fresh Arrow allocations contain garbage. */
+  /** Fills {@code segment} with zero bytes; fresh allocations contain garbage. */
   static void zero(MemorySegment segment) {
     segment.fill((byte) 0);
   }

@@ -16,7 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;

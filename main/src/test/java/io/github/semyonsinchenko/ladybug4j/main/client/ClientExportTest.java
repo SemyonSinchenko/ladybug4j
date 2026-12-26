@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
 import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
@@ -85,14 +86,14 @@ class ClientExportTest {
   @BeforeEach
   void openConsumer() {
     consumer = new RootAllocator();
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
   }
 
   @AfterEach
   void everythingReleased() {
     // Throws if a consumer structure was not released.
     consumer.close();
-    assertEquals(exportAllocatorBaseline, ArrowExport.allocator().getAllocatedMemory());
+    assertEquals(exportAllocatorBaseline, ArrowCData.liveBlockBytes());
   }
 
   private static Database open(java.nio.file.Path path) {

@@ -34,7 +34,7 @@ def test_the_jvm_has_every_required_option_and_the_vendored_jar(jvm):
     jar = _java_home.vendored_jar()
     for option in _jvm.required_jvm_options(jar):
         assert option in arguments
-    for managed in ("-Xrs", "-Xlog:disable", "--sun-misc-unsafe-memory-access=allow"):
+    for managed in ("-Xrs", "-Xlog:disable"):
         assert managed in arguments
     assert any(argument.startswith("-XX:ErrorFile=" + str(jvm)) for argument in arguments)
     class_path = str(jpype.JClass("java.lang.System").getProperty("java.class.path")).split(":")
@@ -179,7 +179,7 @@ def test_a_start_with_another_configuration_fails(jvm, change):
 
 
 @pytest.mark.parametrize(
-    "option", ["-cp", "-classpath", "--class-path=x", "-Djava.class.path=x", "-Xrs", "-Xlog:gc", "--add-opens=a/b=c"]
+    "option", ["-cp", "-classpath", "--class-path=x", "-Djava.class.path=x", "-Xrs", "-Xlog:gc", "--enable-native-access=x"]
 )
 def test_a_managed_or_class_path_option_is_rejected(option):
     with pytest.raises(ladybug4j.Ladybug4jError) as raised:
@@ -284,7 +284,12 @@ def test_an_open_without_start_logs_into_the_default_directory(tmp_path):
         import ladybug4j
         from ladybug4j import _jvm, _memory
         with ladybug4j.Database(sys.argv[1]):
-            pass
+            import jpype
+            System = jpype.JClass("java.lang.System")
+            Level = jpype.JClass("java.lang.System$Logger$Level")
+            probe = System.getLogger("io.github.semyonsinchenko.ladybug4j.probe")
+            for level in ("DEBUG", "INFO"):
+                probe.log(getattr(Level, level), "probe-" + level)
         default = _memory.default_limit(_memory.physical_memory())
         print(json.dumps({"default": _jvm._state.configuration.max_memory == default}))
         """,
@@ -294,8 +299,8 @@ def test_an_open_without_start_logs_into_the_default_directory(tmp_path):
     assert _child.report(outcome) == {"default": True}
     [directory] = (tmp_path / ".lb4j-logs").iterdir()
     log = (directory / "ladybug4j.log").read_text()
-    # Arrow's allocator logs at INFO when the first export loads it; nothing below INFO.
-    assert " INFO " in log and " FINE " not in log
+    # The default level keeps INFO records and drops DEBUG ones.
+    assert "probe-INFO" in log and "probe-DEBUG" not in log
     assert {"jvm-startup.log", "jvm.log", "ladybug4j.log", "python.log", "java-stdout.log", "java-stderr.log"} <= {
         path.name for path in directory.iterdir()
     }
@@ -308,7 +313,9 @@ def test_a_failed_engine_validation_fails_the_start_and_every_open(tmp_path):
         import ladybug4j
         from ladybug4j import _jvm
         published = _jvm.required_jvm_options
-        _jvm.required_jvm_options = lambda jar: [o for o in published(jar) if not o.startswith("--add-opens")]
+        # A JVM started through JNI has native access on the class path whatever the options say,
+        # so the engine's platform check is the validation that fails: it reads os.arch.
+        _jvm.required_jvm_options = lambda jar: [*published(jar), "-Dos.arch=aarch64"]
         codes = []
         for attempt in (lambda: ladybug4j.start(log_directory=sys.argv[1]), lambda: ladybug4j.Database(sys.argv[2])):
             try:
@@ -333,4 +340,4 @@ def test_a_failed_engine_validation_fails_the_start_and_every_open(tmp_path):
     codes = report["codes"]
     assert [code for code, _ in codes] == ["LBJ-client-startup", "LBJ-client-startup", "LBJ-python-jvm-shut-down"]
     assert report["running"] == [True, False]
-    assert "--add-opens=java.base/java.nio=ALL-UNNAMED" in codes[0][1]
+    assert "aarch64" in codes[0][1]

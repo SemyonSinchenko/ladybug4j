@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * A finished spill file: an uncompressed Arrow IPC stream of one schema message, record-batch
@@ -29,15 +28,16 @@ public final class SpillFile {
       long offset, int metadataLength, long bodyOffset, long bodyLength, long rows, int crc) {}
 
   private final Path path;
-  private final Schema schema;
+  private final List<IpcField> schema;
   private final List<Message> messages;
   private final long fileBytes;
   private final SpillSpace space;
   private final AtomicBoolean deleted = new AtomicBoolean();
 
-  SpillFile(Path path, Schema schema, List<Message> messages, long fileBytes, SpillSpace space) {
+  SpillFile(
+      Path path, List<IpcField> schema, List<Message> messages, long fileBytes, SpillSpace space) {
     this.path = path;
-    this.schema = schema;
+    this.schema = List.copyOf(schema);
     this.messages = List.copyOf(messages);
     this.fileBytes = fileBytes;
     this.space = space;
@@ -48,8 +48,8 @@ public final class SpillFile {
     return path;
   }
 
-  /** The physical schema every batch of the file follows. */
-  public Schema schema() {
+  /** The physical schema every batch of the file follows, as its top-level IPC fields. */
+  public List<IpcField> schema() {
     return schema;
   }
 

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -92,7 +93,7 @@ class ArrowNestedExportTest {
   void openBudget() {
     memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(5));
     holder = holder(memory, 1L << 30);
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
   }
 
   private static ResultHolder holder(MemoryManager memory, long limit) {
@@ -118,7 +119,7 @@ class ArrowNestedExportTest {
     assertEquals(0, memory.releaseFailures(), "no release failed");
     assertEquals(
         exportAllocatorBaseline,
-        ArrowExport.allocator().getAllocatedMemory(),
+        ArrowCData.liveBlockBytes(),
         "the export allocator returned to its baseline");
     assertEquals(List.of(), memory.close(), "every holder returned its bytes");
   }
@@ -203,7 +204,7 @@ class ArrowNestedExportTest {
     return ResultBatches.ofTypes(NAMES, TYPES, values, holder);
   }
 
-  private ResultStreamReader stream(
+  private ResultStream stream(
       List<String> names, List<LogicalType> types, List<ResultBatch> batches, ResultHolder into) {
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
     return ArrowExport.resultStream(
@@ -220,8 +221,8 @@ class ArrowNestedExportTest {
         memory);
   }
 
-  private static void export(ResultStreamReader reader, ArrowArrayStream stream) {
-    Data.exportArrayStream(ArrowExport.allocator(), reader, stream);
+  private static void export(ResultStream reader, ArrowArrayStream stream) {
+    ArrowCData.exportStream(reader, ArrowCData.streamStruct(stream.memoryAddress()));
     reader.export().commit();
   }
 
@@ -553,7 +554,7 @@ class ArrowNestedExportTest {
     MemoryManager tight = new MemoryManager(1L << 30, 64, Duration.ofSeconds(1));
     ResultHolder small = holder(tight, 64);
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(NAMES, TYPES, left::pollFirst, () -> {}, small, tight);
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
@@ -629,7 +630,7 @@ class ArrowNestedExportTest {
       values.add(columns(all(), (long) b * rows, rows, width));
     }
     List<ResultBatch> batches = ResultBatches.ofTypes(NAMES, TYPES, values, holder);
-    ResultStreamReader reader = stream(NAMES, TYPES, batches, holder);
+    ResultStream reader = stream(NAMES, TYPES, batches, holder);
     com.sun.management.ThreadMXBean threads =
         (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     long thread = Thread.currentThread().threadId();
@@ -640,7 +641,7 @@ class ArrowNestedExportTest {
     try {
       for (int b = 0; b < count; b++) {
         long before = threads.getThreadAllocatedBytes(thread);
-        assertTrue(reader.loadNextBatch());
+        assertTrue(ArrowStreams.produce(reader));
         perBatch[b] = threads.getThreadAllocatedBytes(thread) - before;
         MemoryMetrics.Snapshot snapshot = metrics.snapshot();
         if (b == 0) {
@@ -652,10 +653,10 @@ class ArrowNestedExportTest {
           assertEquals(arenas, snapshot.arenasCreated(), "no arena per batch");
         }
       }
-      assertFalse(reader.loadNextBatch());
+      assertFalse(ArrowStreams.produce(reader));
     } finally {
       reader.export().abandon(true);
-      reader.close();
+      reader.release();
     }
     long[] steady = java.util.Arrays.copyOfRange(perBatch, count / 2, count);
     java.util.Arrays.sort(steady);

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -7,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongConsumer;
 import org.apache.arrow.c.ArrowArrayStream;
+import org.apache.arrow.c.ArrowSchema;
 import org.apache.arrow.c.Data;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
@@ -16,6 +18,7 @@ import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowReader;
+import org.apache.arrow.vector.types.pojo.Field;
 
 /**
  * A consumer for tests: allocates only the {@code ArrowArrayStream} base struct, as the C Data
@@ -24,6 +27,45 @@ import org.apache.arrow.vector.ipc.ArrowReader;
 final class ArrowStreams {
 
   private ArrowStreams() {}
+
+  /**
+   * Takes the next batch of {@code producer} as {@code get_next} would and releases it at once, as
+   * a consumer that drops each array; whether there was one.
+   */
+  static boolean produce(ResultStream producer) {
+    ArrowCData.Batch batch = producer.next();
+    if (batch == null) {
+      return false;
+    }
+    batch.released().run();
+    return true;
+  }
+
+  /** {@code field} as Arrow Java reads it through the C Data Interface. */
+  static Field arrowField(ArrowCData.Schema field) {
+    try (BufferAllocator allocator = new RootAllocator();
+        ArrowSchema schema = ArrowSchema.allocateNew(allocator)) {
+      ArrowCData.exportSchema(field, schema.memoryAddress());
+      return Data.importField(allocator, schema, null);
+    }
+  }
+
+  /** The fields of {@code schema}, a {@code +s} of columns, as Arrow Java reads them. */
+  static List<Field> arrowFields(ArrowCData.Schema schema) {
+    return arrowField(schema).getChildren();
+  }
+
+  /**
+   * Exports {@code producer} into a fresh stream struct of {@code allocator}, commits the export,
+   * and imports it with Arrow Java's importer.
+   */
+  static ArrowReader reader(ResultStream producer, BufferAllocator allocator) {
+    try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator)) {
+      ArrowCData.exportStream(producer, ArrowCData.streamStruct(stream.memoryAddress()));
+      producer.export().commit();
+      return Data.importArrayStream(allocator, stream);
+    }
+  }
 
   /**
    * Exports through {@code export} into a fresh stream struct and reads every batch of a session

@@ -1,12 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
 
 /**
  * The memory of one client-result stream in {@link SegmentLifetimeMode#RESULT_STREAM_REGION} mode:
@@ -15,7 +12,7 @@ import org.apache.arrow.memory.BufferAllocator;
  * zeroed when it is handed out and never handed out twice.
  *
  * <p>Region members keep a {@link MemoryOwner} as their logical authority, and unlike execution
- * region members they can be published: a publication retain takes an Arrow reference on the
+ * region members they can be published: a publication retain takes an native reference on the
  * member's chunk, restricted to the member's range. Closing a member's last authority (a batch
  * close, or the release callback of the last Arrow array that views it) only marks its slice
  * closed: its bytes stay reserved until its epoch closes.
@@ -24,10 +21,10 @@ import org.apache.arrow.memory.BufferAllocator;
  * reach the retention cap, the next allocation retires it and opens a new epoch (its arena counted
  * as {@link ArenaReason#RESULT_RETENTION_CAP}); a retired epoch closes as soon as its last member
  * is released. The current epoch closes with the region. Closing an epoch closes its arena (one
- * handshake with every JVM thread), then drops its chunks' Arrow references, then returns the bytes
- * to the governor, so a saved slice segment fails after its epoch closed and never reads released
- * memory. A stream whose consumer releases its batches as it goes therefore closes about one arena
- * per retention cap of result bytes, never one per batch or per buffer.
+ * handshake with every JVM thread), then drops its chunks' native references, then returns the
+ * bytes to the governor, so a saved slice segment fails after its epoch closed and never reads
+ * released memory. A stream whose consumer releases its batches as it goes therefore closes about
+ * one arena per retention cap of result bytes, never one per batch or per buffer.
  *
  * <p>Threading: allocation and release run on any thread and synchronize on this region for
  * bookkeeping only; chunks are drawn from the governor, which may wait for budget, outside the
@@ -93,15 +90,15 @@ public final class ResultStreamRegion {
   public static final long FIRST_CHUNK_BYTES = 4L << 10;
 
   /** One member's bytes: its epoch, the chunk that backs it, and its range in that chunk. */
-  record Slice(Epoch epoch, ArrowBuf chunk, long offset, MemorySegment segment) {}
+  record Slice(Epoch epoch, NativeBuffer chunk, long offset, MemorySegment segment) {}
 
   /** One shared arena and the chunks scoped to it; guarded by the region's monitor. */
   final class Epoch {
     private final ArenaReason reason;
     private final Arena arena;
-    private final List<ArrowBuf> chunks = new ArrayList<>();
+    private final List<NativeBuffer> chunks = new ArrayList<>();
     private long chunkBytesReserved;
-    private ArrowBuf bumpChunk;
+    private NativeBuffer bumpChunk;
     private MemorySegment bumpSegment;
     private long next;
     private long openBytes;
@@ -175,7 +172,7 @@ public final class ResultStreamRegion {
    * @throws IllegalStateException if the region has closed
    * @throws RegionChunkDenied if the limit or the budget denies a new chunk; nothing changed
    */
-  Slice allocate(BufferAllocator allocator, long target, WorkerMemoryCredit credit) {
+  Slice allocate(NativeAllocator allocator, long target, WorkerMemoryCredit credit) {
     Slice slice;
     Epoch retiredEmpty;
     long growTo;
@@ -191,7 +188,7 @@ public final class ResultStreamRegion {
     if (slice == null) {
       // Drawn outside the monitor: the governor may wait for budget, and releases must not wait.
       long chunkBytes = target > settings.chunkBytes() ? target : Math.max(target, growTo);
-      ArrowBuf chunk = RegionChunks.draw(governor, allocator, chunkBytes, credit);
+      NativeBuffer chunk = RegionChunks.draw(governor, allocator, chunkBytes, credit);
       synchronized (this) {
         if (closed) {
           chunk.close();
@@ -199,7 +196,7 @@ public final class ResultStreamRegion {
           throw new IllegalStateException("result stream region is closed");
         }
         Epoch epoch = currentEpoch();
-        MemorySegment segment = ArrowSegments.boundedSegment(chunk, epoch.arena);
+        MemorySegment segment = chunk.segment(epoch.arena);
         epoch.chunks.add(chunk);
         epoch.chunkBytesReserved += chunk.capacity();
         if (target > settings.chunkBytes()) {
@@ -222,9 +219,9 @@ public final class ResultStreamRegion {
   }
 
   /**
-   * Ends the region: closes every remaining epoch's arena, then drops its chunks' Arrow references,
-   * then returns their bytes to the governor. Idempotent. When members are still open, nothing is
-   * released, the region stays accounted as a leak, and the failure is thrown.
+   * Ends the region: closes every remaining epoch's arena, then drops its chunks' native
+   * references, then returns their bytes to the governor. Idempotent. When members are still open,
+   * nothing is released, the region stays accounted as a leak, and the failure is thrown.
    *
    * @throws IllegalStateException if members are still open
    */

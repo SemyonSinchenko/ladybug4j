@@ -162,7 +162,7 @@ def test_a_memory_jvm_argument_points_to_max_memory(capsys, argument):
     assert repr(argument) in line and "--max-memory" in line
 
 
-@pytest.mark.parametrize("argument", ["-cp", "-Djava.class.path=x", "--class-path=x", "-Xrs", "--add-opens=a/b=c"])
+@pytest.mark.parametrize("argument", ["-cp", "-Djava.class.path=x", "--class-path=x", "-Xrs", "--enable-native-access=x"])
 def test_a_managed_jvm_argument_is_rejected(capsys, argument):
     assert repr(argument) in invalid(capsys, "--jvm-arg", argument)
 

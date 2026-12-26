@@ -16,7 +16,7 @@ interface BatchSource {
    *
    * @throws RuntimeException the failure of the source, such as the query's first failure
    */
-  ResultStreamReader.Table next(ExportedResult.Batch into);
+  ResultStream.Table next(ExportedResult.Batch into);
 
   /** Lets go of the source: a running query is cancelled without waiting. Idempotent. */
   void release();

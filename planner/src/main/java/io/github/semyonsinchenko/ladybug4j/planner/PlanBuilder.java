@@ -1,29 +1,38 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
-import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
-import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.IntersectCandidate;
-import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PackedExtendCandidate;
-import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
-import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.SemiMaskCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.SubqueryGraph.QueryGraphContext;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.PathPropertyProbe;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.IntersectCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PackedExtendCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyLookupCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.SemiMaskCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,7 +47,7 @@ import java.util.TreeSet;
  * reference planner and the join-order enumerator so both place flattens, filters, and annotations
  * by the same rules.
  */
-final class PlanBuilder {
+public final class PlanBuilder {
 
   private final QueryGraphContext context;
   private final List<BoundExpression> conjuncts;
@@ -313,7 +322,7 @@ final class PlanBuilder {
    * Native {@code RelExpression::getExtendDirections}: the storage directions every bound rel group
    * stores ({@code storageDirectionCode} 0 = FWD, 1 = BWD, 2 = BOTH).
    */
-  static List<ExtendDirection> storageDirections(RelExpression rel) {
+  public static List<ExtendDirection> storageDirections(RelExpression rel) {
     boolean forward = true;
     boolean backward = true;
     for (CatalogEntry entry : rel.entries()) {
@@ -600,7 +609,7 @@ final class PlanBuilder {
     return null;
   }
 
-  static List<Long> tableIds(List<CatalogEntry> entries) {
+  public static List<Long> tableIds(List<CatalogEntry> entries) {
     List<Long> result = new ArrayList<>(entries.size());
     for (CatalogEntry entry : entries) {
       result.add(entry.oid().value());

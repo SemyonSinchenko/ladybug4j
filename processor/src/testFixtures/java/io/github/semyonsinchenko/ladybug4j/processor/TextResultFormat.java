@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultContext;
@@ -19,8 +21,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * text line per row, values separated by {@code |} ({@code INT64} as a number, {@code STRING} as
  * its text, an internal ID as {@code table:offset}, a null as {@code null}), at most {@code
  * unitRows} rows per unit. Each unit holds its UTF-8 bytes on the heap under a lease of their size.
+ * Its column check rejects every other type with {@link #UNSUPPORTED_COLUMN}.
  */
 public final class TextResultFormat implements ResultFormat {
+
+  /** The diagnostic of a column the text format cannot write. */
+  public static final SupportEntry UNSUPPORTED_COLUMN =
+      SupportEntry.placeholder("processor", "TextResultColumn", "LBJ-processor-text-result-column");
 
   private final String name;
   private final int unitRows;
@@ -36,6 +43,20 @@ public final class TextResultFormat implements ResultFormat {
   @Override
   public String name() {
     return name;
+  }
+
+  @Override
+  public void check(List<String> columnNames, List<LogicalType> columnTypes) {
+    for (int c = 0; c < columnTypes.size(); c++) {
+      LogicalTypeId type = columnTypes.get(c).id();
+      if (type != LogicalTypeId.INT64
+          && type != LogicalTypeId.STRING
+          && type != LogicalTypeId.INTERNAL_ID) {
+        throw new UnsupportedFeatureException(
+            UNSUPPORTED_COLUMN,
+            "column '" + columnNames.get(c) + "' has logical type " + columnTypes.get(c));
+      }
+    }
   }
 
   @Override

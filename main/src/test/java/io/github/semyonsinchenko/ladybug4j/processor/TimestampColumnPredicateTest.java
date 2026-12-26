@@ -3,18 +3,18 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
-import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
 import java.util.List;
 import java.util.Optional;
@@ -60,7 +60,7 @@ class TimestampColumnPredicateTest {
   }
 
   private static Optional<ColumnPredicate> pushed(PropertyExpression property, BoundExpression c) {
-    return PhysicalMapper.columnPredicate(new PushedPredicate(property, c));
+    return ColumnPredicateConversion.columnPredicate(new PushedPredicate(property, c));
   }
 
   /** Optimizer scenario "Window on an extension": both bounds become column predicates. */

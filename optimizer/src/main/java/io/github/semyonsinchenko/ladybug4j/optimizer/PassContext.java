@@ -1,9 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlanEstimates;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

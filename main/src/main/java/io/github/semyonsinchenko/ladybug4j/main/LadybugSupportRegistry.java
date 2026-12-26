@@ -13,9 +13,11 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerContracts;
 import io.github.semyonsinchenko.ladybug4j.parser.ParserContracts;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerContracts;
 import io.github.semyonsinchenko.ladybug4j.processor.ProcessorContracts;
+import io.github.semyonsinchenko.ladybug4j.s3.S3Contracts;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageContracts;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.TransactionContracts;
 import io.github.semyonsinchenko.ladybug4j.tools.ToolsContracts;
+import io.github.semyonsinchenko.ladybug4j.webhdfs.WebHdfsContracts;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,6 +52,12 @@ public final class LadybugSupportRegistry {
     }
     if (OptionalModule.TOOLS.present) {
       entries.addAll(ToolsContracts.all());
+    }
+    if (OptionalModule.S3.present) {
+      entries.addAll(S3Contracts.all());
+    }
+    if (OptionalModule.WEBHDFS.present) {
+      entries.addAll(WebHdfsContracts.all());
     }
     entries.addAll(MainContracts.all());
     return SupportRegistry.of(entries);

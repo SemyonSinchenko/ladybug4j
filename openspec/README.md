@@ -101,7 +101,8 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - Root artifact: `ladybug4j`
 - JDK: 25
 - Build: Gradle 9.8.1
-- Apache Arrow Java: 19.0.0
+- Apache Arrow Java: 19.0.0, only in the optional `arrow` adapter module, the benchmark tool and tests (the engine produces Arrow C Data and Arrow IPC itself)
+- FlatBuffers Java: 25.2.10 (spill-file IPC messages)
 - ANTLR: 4.13.2
 - Initial platform: little-endian x86-64 Linux/POSIX
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
@@ -143,7 +144,7 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (342 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
+Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (354 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
 
 Ordered on 2026-12-26 (maintainer) around this sequence: A finish the modular core (public SPIs that the built-ins use); B remote storage (byte sources for S3, HDFS and Ozone, with the local source on the same SPI); C a Bolt result sink beside the Arrow one; D a small Bolt server (core plus the Bolt plugin) and multi-client performance and memory budgeting; E the benchmark as a separate project with standard and own workloads, a newer native release, and the gaps they find; F a competitor matrix at SF 0.1, 1 and 10; G further formats (Parquet, GraphAr, icebug-disk, Lance) and types.
 
@@ -151,18 +152,6 @@ Ids: the open changes were renumbered from 301 on 2026-12-26, so that they canno
 
 | # | Change | Milestone |
 |---|---|---|
-| 301 | `301-carve-spi-model-packages` | A modular core |
-| 302 | `302-compact-support-registry-to-exported-surface` | A modular core |
-| 303 | `303-split-large-classes-and-hot-method-rules` | A modular core |
-| 304 | `304-make-jfr-and-regex-optional` | A modular core |
-| 305 | `305-produce-arrow-c-data-through-ffm` | A modular core |
-| 306 | `306-publish-module-jars-and-bom` | A modular core |
-| 307 | `307-add-remote-byte-source-behaviour` | B remote storage |
-| 308 | `308-add-s3-byte-source-plugin` | B remote storage |
-| 309 | `309-add-hdfs-byte-source-plugin` | B remote storage |
-| 310 | `310-retry-denied-index-rebuilds` | B remote storage |
-| 311 | `311-extend-result-format-spi` | C Bolt sink |
-| 312 | `312-admit-concurrent-sessions-under-one-memory-budget` | D server |
 | 313 | `313-add-bolt-protocol-plugin` | C Bolt sink |
 | 314 | `314-add-server-distribution` | D server |
 | 315 | `315-add-server-scheduling-modes` | D server |
@@ -188,7 +177,7 @@ Ids: the open changes were renumbered from 301 on 2026-12-26, so that they canno
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Unplaced drafts (the maintainer places them in the order table): `335-slim-native-fixtures`, `336-assess-android-and-native-image`, `337-accept-little-endian-64-bit-platforms`, `338-add-optimizer-cost-profile-and-expression-rules`, `339-generate-and-fuse-plugin-function-kernels`, `340-add-run-time-table-functions`, `341-add-plugin-rewrite-functions`.
+Unplaced drafts (the maintainer places them in the order table): `335-slim-native-fixtures`, `336-assess-android-and-native-image`, `337-accept-little-endian-64-bit-platforms`, `338-add-optimizer-cost-profile-and-expression-rules`, `339-generate-and-fuse-plugin-function-kernels`, `340-add-run-time-table-functions`, `341-add-plugin-rewrite-functions`. From change 301 (2026-12-26): `342-own-storage-scan-contexts-in-providers`, `343-cut-parser-and-compat-types-from-spi-model`. From change 302 (2026-12-26): `344-remove-class-mirror-support-entries`. From change 303 (2026-12-26): `345-split-hot-classes-under-measurement`. From change 307 (2026-12-26): `346-add-remote-read-ahead-and-async-waits`. From change 309 (2026-12-26): `347-add-kerberos-and-failover-to-hadoop-sources`, `348-add-neo4j-cypher-compatibility`. From change 305 (2026-12-26): `349-drop-power-of-two-allocation-rounding`. From change 310 (2026-12-26): `350-gate-index-rebuild-retries-on-whole-rebuild-bytes`. From change 311 (2026-12-26): `351-measure-result-format-encoding`. From change 313 (2026-12-26): `352-add-map-query-parameters`, `353-add-bolt-4-4-and-gql-status`.
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 323), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 

@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ArrowVectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
@@ -23,8 +24,6 @@ import java.util.List;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
 import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.IntVector;
 import org.junit.jupiter.api.Test;
@@ -38,8 +37,8 @@ import org.junit.jupiter.api.Test;
  * <p>Address identity is asserted through the view's diagnostics helpers, whose raw reads happen
  * inside the audited {@code common.memory.internal} package; the test verifies boundary identity
  * and extracts no address itself. Close-order and baseline tests allocate the vector buffers from a
- * private allocator through {@code adoptBuffers} so {@code allocator.getAllocatedMemory()} is an
- * exact probe; the {@code ValueVector.allocate} round trip reconciles through the governor metrics
+ * private allocator through {@code adoptBuffers} so {@code allocator.allocatedBytes()} is an exact
+ * probe; the {@code ValueVector.allocate} round trip reconciles through the governor metrics
  * instead, because factory-allocated vectors share the process allocator.
  */
 class ArrowInteropRoundTripTest {
@@ -101,7 +100,7 @@ class ArrowInteropRoundTripTest {
     float bias = 1.5f;
     float[] expected = new float[rows];
     MemoryMetrics metrics = new MemoryMetrics();
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("round-trip", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
       DataChunkState state = DataChunkState.create(rows, governor, scope);
@@ -177,7 +176,7 @@ class ArrowInteropRoundTripTest {
   @Test
   void nullableLongRoundTripMatchesScalarAccess() {
     int rows = 40;
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("round-trip-long", ScopeRole.QUERY)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
@@ -210,14 +209,14 @@ class ArrowInteropRoundTripTest {
       } finally {
         vector.close();
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void closeOrderMatrixReturnsAllocatorBytesToBaseline() throws Exception {
     for (String order : List.of("wrapper-first", "vector-first", "lease-first")) {
-      try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+      try (NativeAllocator allocator = new NativeAllocator();
           MemoryScope scope = MemoryScope.create("close-" + order, ScopeRole.QUERY)) {
         MemoryMetrics metrics = new MemoryMetrics();
         MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
@@ -227,13 +226,13 @@ class ArrowInteropRoundTripTest {
         BufferLease extraLease = adopted.data().lease(scope);
         ArrowVectorView view = ArrowVectorView.retain(vector, metrics);
         assertEquals(1, metrics.snapshot().arrowWrappers());
-        long allocatedBytes = allocator.getAllocatedMemory();
+        long allocatedBytes = allocator.allocatedBytes();
         assertTrue(allocatedBytes > 0);
 
         if (order.equals("wrapper-first")) {
           view.close();
           // Closing the wrapper alone releases no owner bytes.
-          assertEquals(allocatedBytes, allocator.getAllocatedMemory(), order);
+          assertEquals(allocatedBytes, allocator.allocatedBytes(), order);
           view.close();
           // Wrapper close never invalidates vector or result leases.
           assertEquals(3.5f, vector.getFloat(3));
@@ -243,7 +242,7 @@ class ArrowInteropRoundTripTest {
         } else if (order.equals("vector-first")) {
           vector.close();
           // Closing the vector's leases alone releases no owner bytes.
-          assertEquals(allocatedBytes, allocator.getAllocatedMemory(), order);
+          assertEquals(allocatedBytes, allocator.allocatedBytes(), order);
           // The view's own retains keep the bytes readable after the vector's leases close.
           IntVector ints = (IntVector) view.arrowVector();
           int bits = ints.getDataBuffer().getInt(12);
@@ -252,14 +251,14 @@ class ArrowInteropRoundTripTest {
           extraLease.close();
         } else {
           extraLease.close();
-          assertEquals(allocatedBytes, allocator.getAllocatedMemory(), order);
+          assertEquals(allocatedBytes, allocator.allocatedBytes(), order);
           assertEquals(3.5f, vector.getFloat(3));
           view.close();
           vector.close();
         }
         adopted.closeOwners();
         // Owner bytes are released only after the final close of each order's teardown.
-        assertEquals(0, allocator.getAllocatedMemory(), order);
+        assertEquals(0, allocator.allocatedBytes(), order);
         assertEquals(0, metrics.snapshot().currentBytes(), order);
       }
     }
@@ -267,7 +266,7 @@ class ArrowInteropRoundTripTest {
 
   @Test
   void emptyLogicalInputStillPublishesPhysicalBuffers() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("round-trip-empty", ScopeRole.QUERY)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
@@ -288,7 +287,7 @@ class ArrowInteropRoundTripTest {
       }
       vector.close();
       adopted.closeOwners();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -416,7 +415,7 @@ class ArrowInteropRoundTripTest {
 
   @Test
   void noWrapObservesBytesOutsideTheAllocation() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("round-trip-bounds", ScopeRole.QUERY)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
@@ -438,7 +437,7 @@ class ArrowInteropRoundTripTest {
         vector.close();
         adopted.closeOwners();
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -468,7 +467,7 @@ class ArrowInteropRoundTripTest {
    * adoptBuffers}), so allocator byte accounting is an exact probe; validity starts all-valid.
    */
   private static AdoptedVector adoptedNullableFloats(
-      BufferAllocator allocator, int capacity, MemoryGovernor governor, MemoryScope scope) {
+      NativeAllocator allocator, int capacity, MemoryGovernor governor, MemoryScope scope) {
     DataChunkState state = DataChunkState.create(capacity, governor, scope);
     MemoryOwner data =
         MemoryOwner.allocate(allocator, capacity * 4L, MemoryPurpose.DATA, governor, scope);

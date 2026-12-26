@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.api.Connection;
 import io.github.semyonsinchenko.ladybug4j.api.Database;
 import io.github.semyonsinchenko.ladybug4j.api.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.api.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.arrow.ArrowResults;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientSession;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -29,10 +30,11 @@ import org.apache.arrow.vector.ipc.ArrowReader;
  * the profile for generated batches, which only a stage class defined inside the {@code codegen}
  * module produces.
  *
- * <p>With {@code interpreted}, the launch leaves the optional {@code codegen} and {@code tools}
- * modules off the module path and does not add {@code jdk.incubator.vector}: the default options
- * run interpreted, a generating mode is refused with the invalid-argument code, and the session
- * profile reports no generated batch.
+ * <p>With {@code interpreted}, the launch leaves the optional {@code codegen}, {@code tools} and
+ * {@code re2j} modules off the module path, does not add {@code jdk.incubator.vector}, and limits
+ * the observable modules so that {@code jdk.jfr} is not resolved: the default options run
+ * interpreted, a generating mode is refused with the invalid-argument code, a regex call is refused
+ * with the regex functions' diagnostic, and the session profile reports no generated batch.
  *
  * <p>Both launches print the answers of {@link #CHECK_QUERIES} (whole-word arithmetic over every
  * {@code knows} edge, and an internal-ID hash join) after {@code OK}; the build compares the two
@@ -89,6 +91,13 @@ public final class ModulePathSmoke {
       check(
           ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent() == generated,
           "the Vector API module is " + (generated ? "missing" : "resolved"));
+      check(
+          ModuleLayer.boot().findModule("jdk.jfr").isPresent() == generated,
+          "the JFR module is " + (generated ? "missing" : "resolved"));
+      check(
+          ModuleLayer.boot().findModule("io.github.semyonsinchenko.ladybug4j.re2j").isPresent()
+              == generated,
+          "the regex module is " + (generated ? "missing" : "resolved"));
       publicApi(fixture, generated ? "EAGER" : "INTERPRETED");
       if (!generated) {
         try {
@@ -99,6 +108,7 @@ public final class ModulePathSmoke {
               refused.code().equals(ClientErrorCodes.INVALID_ARGUMENT),
               "EAGER without codegen: " + refused.code());
         }
+        regexRefused(fixture);
       }
       clientSession(fixture, generated);
       answers = answers(fixture, generated ? "EAGER" : "INTERPRETED");
@@ -111,6 +121,19 @@ public final class ModulePathSmoke {
     System.exit(0);
   }
 
+  /** Without the regex module a regex call fails while binding, before anything runs. */
+  private static void regexRefused(Path fixture) throws Exception {
+    try (Database database = Database.open(fixture, DatabaseOptions.defaults());
+        Connection connection = database.connect()) {
+      connection.prepare("MATCH (p:Person) WHERE p.firstName =~ 'First00.*' RETURN count(*)");
+      throw new IllegalStateException("a regex call bound without the regex module");
+    } catch (ClientException refused) {
+      check(
+          refused.code().equals("LBJ-function-regex-functions"),
+          "regex without its module: " + refused.code() + " " + refused.getMessage());
+    }
+  }
+
   private static void publicApi(Path fixture, String codegen) throws Exception {
     DatabaseOptions options =
         DatabaseOptions.defaults()
@@ -121,7 +144,7 @@ public final class ModulePathSmoke {
         Database database = Database.open(fixture, options);
         Connection connection = database.connect();
         QueryResult result = connection.query(FILTER_QUERY);
-        ArrowReader reader = result.arrowReader(allocator)) {
+        ArrowReader reader = ArrowResults.reader(result, allocator)) {
       check(sortedIds(reader).equals(EXPECTED_IDS), "public API rows differ");
     }
   }
@@ -135,7 +158,7 @@ public final class ModulePathSmoke {
         Connection connection = database.connect()) {
       for (String query : CHECK_QUERIES) {
         try (QueryResult result = connection.query(query);
-            ArrowReader reader = result.arrowReader(allocator)) {
+            ArrowReader reader = ArrowResults.reader(result, allocator)) {
           VectorSchemaRoot root = reader.getVectorSchemaRoot();
           List<String> values = new ArrayList<>();
           while (reader.loadNextBatch()) {

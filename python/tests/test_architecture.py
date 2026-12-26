@@ -21,6 +21,8 @@ PUBLIC = set(ladybug4j.__all__)
 ALLOWED_CLASSES = {
     "io.github.semyonsinchenko.ladybug4j.main.client.ClientSession",
     "io.github.semyonsinchenko.ladybug4j.api.ClientException",
+    # JPype's own reference queue, stopped at interpreter exit because the JVM outlives it.
+    "org.jpype.ref.JPypeReferenceQueue",
 }
 
 

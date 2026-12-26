@@ -53,6 +53,10 @@ class DependencyScannerTest {
           "tools",
           "re2j",
           "main",
+          "s3",
+          "webhdfs",
+          "arrow",
+          "bolt",
           "benchmark");
 
   private static final String MODULE_PREFIX = "io.github.semyonsinchenko.ladybug4j.";
@@ -351,8 +355,7 @@ class DependencyScannerTest {
         dirs,
         generated2,
         classReferencing(
-            generated2,
-            "io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments"));
+            generated2, "io/github/semyonsinchenko/ladybug4j/common/memory/internal/NativeMemory"));
     List<Violation> violations = new DependencyScanner().scan(dirs);
     long forbidden =
         violations.stream()
@@ -364,7 +367,7 @@ class DependencyScannerTest {
   @Test
   void detectsRuntimeModulesReferencingAdapterInternals() throws IOException {
     Map<String, Path> dirs = fixtureDirs("common", "processor", "storage");
-    String sanctioned = "io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments";
+    String sanctioned = "io/github/semyonsinchenko/ladybug4j/common/memory/internal/NativeMemory";
     String owner = "io/github/semyonsinchenko/ladybug4j/common/memory/MemoryOwner";
     String processorView = "io/github/semyonsinchenko/ladybug4j/processor/ResultSet";
     String storageView = "io/github/semyonsinchenko/ladybug4j/storage/PageFile";
@@ -400,7 +403,7 @@ class DependencyScannerTest {
   @Test
   void allowsAdapterInternalsToExtractAddresses() throws IOException {
     Map<String, Path> dirs = fixtureDirs("common");
-    String adapter = "io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments";
+    String adapter = "io/github/semyonsinchenko/ladybug4j/common/memory/internal/NativeMemory";
     write(
         dirs, adapter, classInvoking(adapter, "org/apache/arrow/memory/ArrowBuf", "memoryAddress"));
     List<Violation> violations = new DependencyScanner().scan(dirs);
@@ -429,6 +432,8 @@ class DependencyScannerTest {
     while (include.find()) {
       included.add(include.group(1));
     }
+    // bom is the published java-platform project: no sources, no module descriptor.
+    included.remove("bom");
     assertEquals(new TreeSet<>(PROJECT_MODULES), included);
   }
 
@@ -451,6 +456,15 @@ class DependencyScannerTest {
       assertFalse(
           reachable(edges, module.getKey()).contains("benchmark"),
           module.getKey() + " -> benchmark");
+      // The Arrow Java adapter is optional: no module requires it.
+      assertFalse(module.getValue().contains("arrow"), module.getKey() + " -> arrow");
+      // The Bolt plugin is optional too: no module requires it.
+      assertFalse(module.getValue().contains("bolt"), module.getKey() + " -> bolt");
+      // Byte-source plugins are leaves: only main reads one, statically, for its support catalog.
+      if (!module.getKey().equals("main")) {
+        assertFalse(module.getValue().contains("s3"), module.getKey() + " -> s3");
+        assertFalse(module.getValue().contains("webhdfs"), module.getKey() + " -> webhdfs");
+      }
       if (module.getKey().equals("benchmark")) {
         continue;
       }

@@ -2,14 +2,14 @@
 module io.github.semyonsinchenko.ladybug4j.processor {
   requires io.github.semyonsinchenko.ladybug4j.binder;
   requires io.github.semyonsinchenko.ladybug4j.catalog;
-  requires io.github.semyonsinchenko.ladybug4j.common;
+  requires transitive io.github.semyonsinchenko.ladybug4j.common;
   requires io.github.semyonsinchenko.ladybug4j.expression;
   requires io.github.semyonsinchenko.ladybug4j.function;
   requires io.github.semyonsinchenko.ladybug4j.graph;
   requires io.github.semyonsinchenko.ladybug4j.planner;
   requires io.github.semyonsinchenko.ladybug4j.storage;
   requires java.management;
-  requires jdk.jfr;
+  requires static jdk.jfr;
   requires jdk.management;
 
   exports io.github.semyonsinchenko.ladybug4j.processor to

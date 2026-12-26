@@ -1,11 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.RecursiveExtend;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;

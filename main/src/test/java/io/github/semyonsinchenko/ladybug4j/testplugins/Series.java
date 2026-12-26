@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.testplugins;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.spi.TableFunction;
 import io.github.semyonsinchenko.ladybug4j.binder.spi.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;

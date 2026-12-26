@@ -80,6 +80,7 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-expression-list-lambda": UnsupportedFeatureError,
     "LBJ-expression-node-rel": UnsupportedFeatureError,
     "LBJ-expression-path": UnsupportedFeatureError,
+    "LBJ-bolt-column-type": UnsupportedFeatureError,
     "LBJ-function-arbitrary-user-functions": UnsupportedFeatureError,
     "LBJ-function-extension-functions": UnsupportedFeatureError,
     "LBJ-function-table-functions": UnsupportedFeatureError,

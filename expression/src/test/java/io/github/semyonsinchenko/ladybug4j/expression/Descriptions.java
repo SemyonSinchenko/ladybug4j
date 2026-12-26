@@ -2,11 +2,11 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import java.util.ArrayList;
 import java.util.List;
 

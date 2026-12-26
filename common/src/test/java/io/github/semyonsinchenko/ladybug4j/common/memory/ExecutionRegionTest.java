@@ -14,7 +14,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -36,7 +35,7 @@ class ExecutionRegionTest {
    */
   @Test
   void everyMemberReadsZeroAfterAnEarlierRegionDirtiedTheMemory() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       for (int round = 0; round < 3; round++) {
         MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
         MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -54,13 +53,13 @@ class ExecutionRegionTest {
         scope.close();
         governor.close();
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void slicesAreBoundedAndNeighboursUnchanged() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner first = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
@@ -86,13 +85,13 @@ class ExecutionRegionTest {
       }
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void savedSegmentReadsUntilExecutionEndAndFailsAfter() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
@@ -105,17 +104,17 @@ class ExecutionRegionTest {
       // Closed, but its bytes stay allocated and never reused until the execution ends.
       assertEquals(42L, saved.get(ValueLayout.JAVA_LONG, 0));
       assertEquals(64, governor.metrics().regionSnapshot().closedUnreleasedBytes());
-      assertEquals(CHUNK, allocator.getAllocatedMemory());
+      assertEquals(CHUNK, allocator.allocatedBytes());
       scope.close();
       governor.close();
       assertThrows(IllegalStateException.class, () -> saved.get(ValueLayout.JAVA_LONG, 0));
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void savedSegmentReadsWhileAnotherLeaseRemains() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
@@ -132,13 +131,13 @@ class ExecutionRegionTest {
       assertEquals(64, governor.metrics().regionSnapshot().closedUnreleasedBytes());
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void noSliceIsHandedOutTwiceAndMembersReadAsFresh() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       List<long[]> ranges = new ArrayList<>();
@@ -165,13 +164,13 @@ class ExecutionRegionTest {
       assertEquals(region.chunks() * CHUNK, region.bytes());
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void oneArenaPerExecutionAndCountersReconcile() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -203,13 +202,13 @@ class ExecutionRegionTest {
       for (RegionFallback reason : RegionFallback.values()) {
         assertEquals(0, region.fallbacks(reason));
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void largeBuffersUseOwnerArenasAndReleaseAtOnceWhileLargeGrowthStaysInTheRegion() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -227,7 +226,7 @@ class ExecutionRegionTest {
       grown.close();
       assertEquals(
           SMALL.sizeThresholdBytes(),
-          allocator.getAllocatedMemory(),
+          allocator.allocatedBytes(),
           "owner-arena bytes are released at once; the grown buffer's chunk stays");
       assertEquals(SMALL.sizeThresholdBytes(), metrics.regionSnapshot().closedUnreleasedBytes());
       assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.SIZE));
@@ -235,7 +234,7 @@ class ExecutionRegionTest {
       scope.close();
       governor.close();
       assertEquals(2, metrics.snapshot().arenasClosed());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -243,7 +242,7 @@ class ExecutionRegionTest {
   void aGrownBufferThatWouldPassTheCapUsesAnOwnerArena() {
     ExecutionRegion.Settings capped =
         new ExecutionRegion.Settings(CHUNK, 256L << 10, 2 * CHUNK, 2 * CHUNK);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -261,13 +260,13 @@ class ExecutionRegionTest {
           "growth never pins more than the cap");
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void grownBuffersBelowTheCapAreRegionMembers() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -288,13 +287,13 @@ class ExecutionRegionTest {
       scope.close();
       governor.close();
       assertEquals(1, metrics.snapshot().arenasClosed(), "only the region arena closes");
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void requestsAboveOneChunkGetAChunkOfTheirOwn() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -311,7 +310,7 @@ class ExecutionRegionTest {
       next.close();
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -319,7 +318,7 @@ class ExecutionRegionTest {
   void capBoundsClosedButUnreleasedBytes() {
     long cap = 8L << 10;
     ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap, cap);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -336,10 +335,10 @@ class ExecutionRegionTest {
       assertEquals(cap / 1024, regionMembers);
       assertEquals(100 - regionMembers, region.fallbacks(RegionFallback.CAP));
       assertTrue(region.closedUnreleasedHighWaterBytes() <= cap + CHUNK);
-      assertEquals(CHUNK, allocator.getAllocatedMemory(), "fallback bytes are released at once");
+      assertEquals(CHUNK, allocator.allocatedBytes(), "fallback bytes are released at once");
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, metrics.regionSnapshot().closedUnreleasedBytes());
     }
   }
@@ -348,7 +347,7 @@ class ExecutionRegionTest {
   void membersOpenWhenTheCapIsReachedCannotCarryRetentionPastIt() {
     long cap = 8L << 10;
     ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap, cap);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -371,16 +370,16 @@ class ExecutionRegionTest {
       assertEquals(cap / 1024, regionMembers);
       assertEquals(open.length - regionMembers + 1, region.fallbacks(RegionFallback.CAP));
       assertEquals(cap, region.closedUnreleasedHighWaterBytes());
-      assertEquals(CHUNK, allocator.getAllocatedMemory(), "fallback bytes are released at once");
+      assertEquals(CHUNK, allocator.allocatedBytes(), "fallback bytes are released at once");
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void aChunkOverTheLimitFallsBackToAnOwnerThatFits() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(32L << 10, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -396,13 +395,13 @@ class ExecutionRegionTest {
       scope.close();
       governor.close();
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void regionMembersCannotBePublishedOrTransferred() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -421,13 +420,13 @@ class ExecutionRegionTest {
       scope.close();
       result.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void openMembersAtExecutionEndLeaveTheRegionAccountedAsLeaked() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -436,13 +435,13 @@ class ExecutionRegionTest {
       MemorySegment segment = lease.segment();
       assertThrows(IllegalStateException.class, governor::close);
       segment.set(ValueLayout.JAVA_LONG, 0, 5L);
-      assertEquals(CHUNK, allocator.getAllocatedMemory(), "a leaked region is never freed");
+      assertEquals(CHUNK, allocator.allocatedBytes(), "a leaked region is never freed");
       assertEquals(CHUNK, governor.outstandingBytes());
       // Once the abandoned work finally ends, a later close releases the region.
       lease.close();
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, governor.outstandingBytes());
     }
   }
@@ -451,7 +450,7 @@ class ExecutionRegionTest {
   @Timeout(60)
   void concurrentWorkersAllocateFromTheirOwnChunksAndCancellationReturnsToZero() throws Exception {
     int workers = 4;
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -508,7 +507,7 @@ class ExecutionRegionTest {
       assertEquals(0, snapshot.creditBytes());
       assertEquals(0, governor.outstandingBytes());
       assertEquals(0, metrics.regionSnapshot().closedUnreleasedBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 }

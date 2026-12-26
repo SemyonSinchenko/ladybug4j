@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -96,7 +97,7 @@ class ArrowExportTest {
   void openBudget() {
     memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(5));
     holder = holder(memory, 1L << 30);
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
   }
 
   private static ResultHolder holder(MemoryManager memory, long limit) {
@@ -122,7 +123,7 @@ class ArrowExportTest {
     assertEquals(0, memory.releaseFailures(), "no release failed");
     assertEquals(
         exportAllocatorBaseline,
-        ArrowExport.allocator().getAllocatedMemory(),
+        ArrowCData.liveBlockBytes(),
         "the export allocator returned to its baseline");
     assertEquals(List.of(), memory.close(), "every holder returned its bytes");
   }
@@ -153,11 +154,11 @@ class ArrowExportTest {
   }
 
   /** The stream over {@code batches}; releasing it closes the batches it never handed out. */
-  private ResultStreamReader stream(List<ResultBatch> batches) {
+  private ResultStream stream(List<ResultBatch> batches) {
     return stream(MIXED_NAMES, MIXED_TYPES, batches);
   }
 
-  private ResultStreamReader stream(
+  private ResultStream stream(
       List<String> names, List<LogicalTypeId> types, List<ResultBatch> batches) {
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
     return ArrowExport.resultStream(
@@ -184,8 +185,8 @@ class ArrowExportTest {
   }
 
   /** Exports {@code reader} into a fresh consumer stream and commits it. */
-  private static void export(ResultStreamReader reader, ArrowArrayStream stream) {
-    Data.exportArrayStream(ArrowExport.allocator(), reader, stream);
+  private static void export(ResultStream reader, ArrowArrayStream stream) {
+    ArrowCData.exportStream(reader, ArrowCData.streamStruct(stream.memoryAddress()));
     reader.export().commit();
   }
 
@@ -429,7 +430,7 @@ class ArrowExportTest {
     }
     long wideningBefore = holder.governor().metrics().snapshot().decimalWideningCopyBytes();
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(
             names, types, left::pollFirst, () -> left.forEach(ResultBatch::close), holder, memory);
     try (BufferAllocator consumer = new RootAllocator();
@@ -551,7 +552,7 @@ class ArrowExportTest {
     final AtomicInteger releases = new AtomicInteger();
 
     @Override
-    public ResultStreamReader.Table next(ExportedResult.Batch into) {
+    public ResultStream.Table next(ExportedResult.Batch into) {
       return null;
     }
 
@@ -563,32 +564,27 @@ class ArrowExportTest {
 
   @Test
   void theSourceIsReleasedOnceAndTheHolderClosesOnlyAfterTheLastRelease() {
-    int[][] orders = permutations(4);
+    int[][] orders = permutations(2);
     for (int[] order : orders) {
       ResultHolder local = holder(memory, 1L << 20);
       local.acquire();
       CountingSource source = new CountingSource();
-      ExportedResult export = new ExportedResult(memory, source, local, ArrowExport.allocator());
+      ExportedResult export = new ExportedResult(memory, source, local);
       ExportedResult.Batch batch = export.begin();
-      PublicationRetain retain = batch.allocate(64).retain();
-      ArrowBuf[] views = {
-        batch.view(retain, 0, 8), batch.view(retain, 8, 8), batch.view(retain, 16, 48)
-      };
+      batch.allocate(64);
+      ArrowCData.Batch exported = batch.exported(new ArrowCData.Array(0, 0, List.of(), List.of()));
       batch.built();
-      // Arrow keeps references of its own; the last one decides.
-      ArrowBuf extra = views[2].getReferenceManager().retain(views[2], ArrowExport.allocator());
-      extra.close();
       export.commit();
       local.release();
       for (int step = 0; step < order.length; step++) {
         assertFalse(local.isClosed(), "closed before the last release");
         assertFalse(export.isClosed());
-        if (order[step] == 3) {
+        if (order[step] == 1) {
           export.streamReleased();
           export.streamReleased();
           assertEquals(1, source.releases.get(), "the stream's release lets go of the source");
         } else {
-          views[order[step]].close();
+          exported.released().run();
         }
       }
       assertEquals(1, source.releases.get(), "released exactly once");
@@ -626,7 +622,7 @@ class ArrowExportTest {
             memory,
             new BatchSource() {
               @Override
-              public ResultStreamReader.Table next(ExportedResult.Batch into) {
+              public ResultStream.Table next(ExportedResult.Batch into) {
                 return null;
               }
 
@@ -635,14 +631,14 @@ class ArrowExportTest {
                 throw new IllegalStateException("injected release failure");
               }
             },
-            holder,
-            ArrowExport.allocator());
+            holder);
     ExportedResult.Batch batch = export.begin();
-    ArrowBuf view = batch.view(batch.allocate(8).retain(), 0, 8);
+    batch.allocate(8);
+    ArrowCData.Batch exported = batch.exported(new ArrowCData.Array(0, 0, List.of(), List.of()));
     batch.built();
     export.commit();
     export.streamReleased();
-    view.close();
+    exported.released().run();
     assertTrue(export.isClosed());
     assertEquals(1, memory.releaseFailures());
     holder.release();
@@ -656,7 +652,7 @@ class ArrowExportTest {
   void anAbandonedExportLeavesTheSourceWithItsCaller() {
     holder.acquire();
     CountingSource source = new CountingSource();
-    ExportedResult export = new ExportedResult(memory, source, holder, ArrowExport.allocator());
+    ExportedResult export = new ExportedResult(memory, source, holder);
     export.allocate(8);
     export.abandon(false);
     assertTrue(export.isClosed());
@@ -820,7 +816,7 @@ class ArrowExportTest {
     java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
     java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(
             MIXED_NAMES,
             complete(MIXED_TYPES),
@@ -873,7 +869,7 @@ class ArrowExportTest {
     io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException evaluation =
         io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException.failed(
             new ArithmeticException("division by zero"), 3, 0);
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(
             MIXED_NAMES,
             complete(MIXED_TYPES),
@@ -912,7 +908,7 @@ class ArrowExportTest {
   void theBooleanCopyIsCountedPerBatchAsItIsHandedOut() throws IOException {
     List<ResultBatch> batches = batches(List.of(mixed(70, 1), mixed(16_384, 2), mixed(3, 3)));
     long[] packed = {(70 + 7) / 8, 16_384 / 8, 1};
-    ResultStreamReader reader = stream(batches);
+    ResultStream reader = stream(batches);
     assertEquals(0, holder.governor().metrics().snapshot().interopCopyBytes());
     assertEquals(0, memory.status().exportInteropCopyBytes(), "reported once handed out");
     try (BufferAllocator consumer = new RootAllocator();
@@ -1062,7 +1058,7 @@ class ArrowExportTest {
     MemoryManager tight = new MemoryManager(1L << 30, 64, Duration.ofSeconds(1));
     ResultHolder small = holder(tight, 64);
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(
             MIXED_NAMES, complete(MIXED_TYPES), left::pollFirst, () -> {}, small, tight);
     try (BufferAllocator consumer = new RootAllocator();
@@ -1127,7 +1123,7 @@ class ArrowExportTest {
       values.add(List.of(all.get(0), all.get(1), all.get(2), all.get(4), all.get(5)));
     }
     List<ResultBatch> batches = ResultBatches.of(FIXED_NAMES, FIXED_TYPES, values, holder);
-    ResultStreamReader reader = stream(FIXED_NAMES, FIXED_TYPES, batches);
+    ResultStream reader = stream(FIXED_NAMES, FIXED_TYPES, batches);
     com.sun.management.ThreadMXBean threads =
         (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     long thread = Thread.currentThread().threadId();
@@ -1137,7 +1133,7 @@ class ArrowExportTest {
     try {
       for (int b = 0; b < count; b++) {
         long before = threads.getThreadAllocatedBytes(thread);
-        assertTrue(reader.loadNextBatch());
+        assertTrue(ArrowStreams.produce(reader));
         perBatch[b] = threads.getThreadAllocatedBytes(thread) - before;
         if (b == 0) {
           // The first batch allocates the export's shared internal-ID child bitmap.
@@ -1146,10 +1142,10 @@ class ArrowExportTest {
           assertEquals(owners, metrics.snapshot().ownersAllocated(), "no native allocation");
         }
       }
-      assertFalse(reader.loadNextBatch());
+      assertFalse(ArrowStreams.produce(reader));
     } finally {
       reader.export().abandon(true);
-      reader.close();
+      reader.release();
     }
     long[] steady = java.util.Arrays.copyOfRange(perBatch, count / 2, count);
     java.util.Arrays.sort(steady);
@@ -1162,8 +1158,8 @@ class ArrowExportTest {
       var bits = arena.allocate(24);
       bits.set(java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED, 0, -1L);
       bits.set(java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED, 8, 0b1011L);
-      assertEquals(64, ResultStreamReader.validCount(bits, 64));
-      assertEquals(67, ResultStreamReader.validCount(bits, 70));
+      assertEquals(64, ResultStream.validCount(bits, 64));
+      assertEquals(67, ResultStream.validCount(bits, 70));
     }
   }
 }

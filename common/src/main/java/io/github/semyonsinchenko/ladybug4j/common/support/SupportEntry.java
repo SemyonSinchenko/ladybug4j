@@ -24,7 +24,7 @@ public record SupportEntry(
     Set<StateOwnership> ownership,
     String supportedScope) {
 
-  private static final Pattern AREA = Pattern.compile("[a-z]+");
+  private static final Pattern AREA = Pattern.compile("[a-z][a-z0-9]*");
   private static final Pattern CONTRACT = Pattern.compile("[A-Z][A-Za-z0-9]*");
   private static final Pattern DIAGNOSTIC_ID = Pattern.compile("LBJ-[a-z0-9]+(-[a-z0-9]+)*");
 

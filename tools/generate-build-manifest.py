@@ -42,12 +42,13 @@ PLATFORM = {
 
 ADDRESS_SMOKE = {
     "status": "passing",
-    "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments.java",
+    "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/NativeMemory.java",
     "address-mechanism": (
-        "ArrowBuf.memoryAddress() is called once inside the audited common.memory.internal "
-        "package (ArrowSegments); each retained lease receives a bounded MemorySegment whose "
-        "arena closes before its Arrow reference. Source and bytecode checks reject address "
-        "extraction everywhere else, and generated code must not reference the package."
+        "Native buffers come from aligned_alloc through FFM inside the audited "
+        "common.memory.internal package (NativeMemory), the only place that turns an address into "
+        "a segment; each retained lease receives a bounded MemorySegment whose arena closes before "
+        "its native reference. Source and bytecode checks reject address extraction everywhere "
+        "else, and generated code must not reference the package."
     ),
     "ownership": (
         "MemoryOwner/BufferLease in common.memory: owner close rejects new leases and releases "
@@ -59,7 +60,7 @@ ADDRESS_SMOKE = {
         "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorViewTest.java",
     ],
     "production-flags": ["--add-modules", "jdk.incubator.vector"],
-    "emitted-stages": "a stage emitted through the JDK ClassFile API as a hidden class operates on Arrow-backed segments under production flags",
+    "emitted-stages": "a stage emitted through the JDK ClassFile API as a hidden class operates on engine-owned segments under production flags",
 }
 
 

@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -20,7 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 class StringDifferentialHarnessTest {
@@ -110,7 +110,7 @@ class StringDifferentialHarnessTest {
   }
 
   private static final class Harness implements AutoCloseable {
-    final RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    final NativeAllocator allocator = new NativeAllocator();
     final MemoryScope scope = MemoryScope.create("string-differential", ScopeRole.QUERY);
     final MemoryGovernor governor = new MemoryGovernor(1 << 24, new MemoryMetrics());
     final MemoryOwner dictionaryOwner;

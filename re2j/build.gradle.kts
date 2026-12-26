@@ -2,4 +2,5 @@
 // their formatting, so checkFormat and the hand-written-source architecture scans skip this module.
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
 }

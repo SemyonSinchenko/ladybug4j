@@ -6,23 +6,23 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
-import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.IntersectCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.IntersectCandidate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -86,7 +86,7 @@ class RecursiveExtendPlanTest {
             .noneMatch(
                 o ->
                     o.type()
-                        == io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType
+                        == io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType
                             .PATH_PROPERTY_PROBE),
         plan.explain());
     // The build side binds the same node and applies a.ID = 1.
@@ -108,9 +108,11 @@ class RecursiveExtendPlanTest {
     assertTrue(extend.recursive().nodePredicate().isPresent(), plan.explain());
     LogicalOperator child = extend.nodePredicateChild().orElseThrow();
     assertEquals(
-        io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE,
+        io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType
+            .RECURSIVE_EXTEND_PATH_NODE,
         assertInstanceOf(
-                io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker.class, child)
+                io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMasker.class,
+                child)
             .targetType());
     assertNotNull(findScan(child, "n"), plan.explain());
     assertFalse(all(child, Filter.class).isEmpty(), plan.explain());
@@ -150,13 +152,14 @@ class RecursiveExtendPlanTest {
         assertTrue(
             all(
                     candidate,
-                    io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect.class)
+                    io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect
+                        .class)
                 .isEmpty(),
             "a recursive relationship entered an intersection\n" + explain(candidate));
-        for (io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend fixed :
+        for (io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend fixed :
             all(
                 candidate,
-                io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend.class)) {
+                io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend.class)) {
           assertFalse(fixed.rel().isRecursive(), "a recursive rel became a fixed extend");
         }
         for (HashJoin join : all(candidate, HashJoin.class)) {
@@ -164,11 +167,11 @@ class RecursiveExtendPlanTest {
               join.alternatives().stream().anyMatch(a -> a instanceof IntersectCandidate),
               "an intersection candidate was retained\n" + explain(candidate));
         }
-        for (io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup
+        for (io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.QueryPrimaryKeyLookup
             lookup :
                 all(
                     candidate,
-                    io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator
+                    io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator
                         .QueryPrimaryKeyLookup.class)) {
           assertTrue(
               all(lookup, RecursiveExtend.class).isEmpty(),
@@ -182,7 +185,8 @@ class RecursiveExtendPlanTest {
   private static LogicalOperator unwrap(LogicalOperator operator) {
     LogicalOperator current = operator;
     while (current
-        instanceof io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten flatten) {
+        instanceof
+        io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten flatten) {
       current = flatten.child();
     }
     return current;

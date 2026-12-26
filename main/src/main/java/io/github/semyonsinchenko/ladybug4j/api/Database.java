@@ -13,12 +13,15 @@ import java.nio.file.Path;
  * try (Database database = Database.open(Path.of("my-db"));
  *     Connection connection = database.connect();
  *     QueryResult result = connection.query("MATCH (p:Person) RETURN p.name");
- *     ArrowReader reader = result.arrowReader(allocator)) {
- *   while (reader.loadNextBatch()) {
- *     // read reader.getVectorSchemaRoot()
- *   }
+ *     Arena arena = Arena.ofConfined()) {
+ *   MemorySegment stream = arena.allocate(40);
+ *   result.exportArrowStream(stream);
+ *   // hand the stream to an Arrow C stream consumer, which releases it
  * }
  * }</pre>
+ *
+ * <p>With Arrow Java on the class path, the {@code ladybug4j-arrow} module's {@code
+ * ArrowResults.reader(result, allocator)} returns an {@code ArrowReader} instead.
  *
  * <p>Every method throws only {@link ClientException}.
  */

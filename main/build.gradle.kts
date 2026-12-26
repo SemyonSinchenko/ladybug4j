@@ -4,6 +4,7 @@ import java.util.jar.Manifest
 
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
     id("ladybug4j.incubator-vector")
     id("ladybug4j.jmh")
     application
@@ -12,20 +13,29 @@ plugins {
 dependencies {
     implementation(project(":common"))
     implementation(project(":parser"))
-    implementation(project(":binder"))
+    api(project(":binder"))
     implementation(project(":catalog"))
-    implementation(project(":function"))
+    api(project(":function"))
     implementation(project(":planner"))
-    implementation(project(":optimizer"))
-    implementation(project(":storage"))
+    api(project(":optimizer"))
+    api(project(":storage"))
     implementation(project(":expression"))
-    implementation(project(":processor"))
+    api(project(":processor"))
     implementation(project(":graph"))
     implementation(project(":codegen"))
     implementation(project(":tools"))
-    implementation(libs.arrow.c.data)
-    // Routes Arrow's SLF4J calls into java.util.logging, where the engine logs too.
-    runtimeOnly(libs.slf4j.jdk14)
+    // Plugins: main reads only their support catalogs, and neither the runtime classpath nor the
+    // distributable jar carries them. The support matrix and the tests see them.
+    compileOnly(project(":s3"))
+    testImplementation(project(":s3"))
+    compileOnly(project(":webhdfs"))
+    testImplementation(project(":webhdfs"))
+    // Arrow Java imports the C Data export in tests that cross-check it; never a runtime dependency.
+    testImplementation(libs.arrow.c.data)
+    testImplementation(libs.arrow.vector)
+    testImplementation(libs.arrow.memory.core)
+    testRuntimeOnly(libs.arrow.memory.unsafe)
+    testRuntimeOnly(libs.slf4j.jdk14)
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))
     testImplementation(testFixtures(project(":processor")))
@@ -39,14 +49,15 @@ application {
         listOf(
             "--add-modules",
             "jdk.incubator.vector",
-            "--enable-native-access=ALL-UNNAMED",
-            "--add-opens=java.base/java.nio=ALL-UNNAMED")
+            "--enable-native-access=ALL-UNNAMED")
 }
 
 val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
     group = "build"
     description = "Writes the committed deterministic support matrix (support-matrix.json at the repo root)."
     classpath(sourceSets.named("main").get().runtimeClasspath)
+    classpath(project(":s3").tasks.named("jar"))
+    classpath(project(":webhdfs").tasks.named("jar"))
     mainClass = "io.github.semyonsinchenko.ladybug4j.main.SupportMatrix"
     args(layout.projectDirectory.file("../support-matrix.json").asFile.absolutePath)
 }
@@ -81,7 +92,8 @@ tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(15)
     // Two test JVMs split the classes; slow suites run in slowTest, allocation budgets serially.
     maxParallelForks = 2
-    // Arrow C Data export wraps C structs as direct buffers; native access comes from the JVM plugin.
+    // Arrow Java, the tests' cross-check consumer, wraps C structs as direct buffers; native access
+    // comes from the JVM plugin.
     jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
     dependsOn(provider {
         rootProject.subprojects
@@ -216,11 +228,7 @@ fun manifestOptions(text: String = jvmOptionsFile.asFile.readText()): Map<String
     fun value(prefix: String): String =
         options.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
             ?: throw GradleException("$jvmOptionsResource lists no option starting with $prefix")
-    // --add-opens=<module>/<package>=<target>: the manifest names <module>/<package>.
-    return mapOf(
-        "Add-Opens" to value("--add-opens=").substringBefore("="),
-        "Enable-Native-Access" to value("--enable-native-access="),
-    )
+    return mapOf("Enable-Native-Access" to value("--enable-native-access="))
 }
 
 val fatJarExcludes = listOf(
@@ -232,9 +240,9 @@ val fatJarExcludes = listOf(
     "META-INF/*.EC",
     "META-INF/MANIFEST.MF",
     "META-INF/INDEX.LIST",
-    // Maven's generated per-artifact listing of transitive dependencies (Arrow jars). It names
-    // artifacts this jar does not bundle; runtime-dependencies.json and THIRD_PARTY_NOTICES.md
-    // record what is bundled and under which license.
+    // Maven's generated per-artifact listing of transitive dependencies. It names artifacts this
+    // jar does not bundle; runtime-dependencies.json and THIRD_PARTY_NOTICES.md record what is
+    // bundled and under which license.
     "META-INF/DEPENDENCIES",
 ) + io.github.semyonsinchenko.buildlogic.JarMetadataMerger.MERGED_PATTERNS
 
@@ -301,11 +309,10 @@ val fatJar = tasks.register<Jar>("fatJar") {
     manifest {
         attributes(
             "Main-Class" to "io.github.semyonsinchenko.ladybug4j.main.Launcher",
-            // Jackson is a multi-release jar; its versioned classes stay under META-INF/versions.
+            // Bundled jars may carry versioned classes under META-INF/versions.
             "Multi-Release" to "true",
-            // The two required JVM options a manifest can carry, from the published options
-            // resource; --add-modules cannot be.
-            "Add-Opens" to manifestOptions().getValue("Add-Opens"),
+            // The required JVM option a manifest can carry, from the published options resource;
+            // --add-modules cannot be.
             "Enable-Native-Access" to manifestOptions().getValue("Enable-Native-Access"),
             "Implementation-Version" to project.version.toString(),
         )
@@ -338,8 +345,8 @@ val checkJvmOptions = tasks.register("checkJvmOptions") {
                 }
             }
             val listed = packed.lines().filter { it.isNotBlank() }
-            if (listed.size != 3 || listed.none { it.startsWith("--add-modules=") }) {
-                throw GradleException("$jvmOptionsResource must list the vector module, native access, and java.nio")
+            if (listed.size != 2 || listed.none { it.startsWith("--add-modules=") }) {
+                throw GradleException("$jvmOptionsResource must list the vector module and native access")
             }
             val limits = zip.getEntry(clientLimitsResource)
                 ?: throw GradleException("${jar.name} has no $clientLimitsResource resource")
@@ -405,6 +412,9 @@ val smoke = sourceSets.create("smoke") {
 
 val smokeFixture = rootProject.layout.projectDirectory.file("fixtures/native-v49/optimizer/benchmark-small-db")
 val committedSupportMatrix = rootProject.layout.projectDirectory.file("support-matrix.json")
+// The support areas of the byte-source plugins: main reads their catalogs statically, the fat jar
+// does not carry them.
+val pluginAreas = listOf("s3", "webhdfs")
 val smokeLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 val smokeJvmBounds = listOf("-Xmx256m", "-XX:+ExitOnOutOfMemoryError")
 val smokeWatchdogSeconds = 120
@@ -459,10 +469,14 @@ val fatJarSmoke = tasks.register("fatJarSmoke") {
             jvmArgs("--add-modules", "jdk.incubator.vector")
             args("--support-matrix")
         }
+        // The committed matrix lists the byte-source plugins too; the fat jar does not carry them,
+        // so their support entries (never the first) are left out of the expected output.
+        val pluginEntry = Regex(""",\n    \{\n      "area": "(${pluginAreas.joinToString("|")})",.*?\n    }""", RegexOption.DOT_MATCHES_ALL)
+        val expectedMatrix = committedSupportMatrix.asFile.readText().replace(pluginEntry, "")
         if (matrixRun.result.get().exitValue != 0 ||
-            matrixRun.standardOutput.asText.get() != committedSupportMatrix.asFile.readText()
+            matrixRun.standardOutput.asText.get() != expectedMatrix
         ) {
-            throw failure(matrix, matrixRun, "expected exit 0 and the committed support-matrix.json")
+            throw failure(matrix, matrixRun, "expected exit 0 and the committed support-matrix.json without the plugin entries")
         }
 
         // The Vector API module is optional: a plain -jar launch passes startup validation.
@@ -485,7 +499,6 @@ val fatJarSmoke = tasks.register("fatJarSmoke") {
             jvmArgs(
                 "--add-modules", "jdk.incubator.vector",
                 "--enable-native-access=ALL-UNNAMED",
-                "--add-opens=java.base/java.nio=ALL-UNNAMED",
             )
             args(smokeFixture.asFile.absolutePath, smokeWatchdogSeconds.toString())
         }
@@ -501,36 +514,53 @@ tasks.named("check") { dependsOn(fatJarSmoke) }
 // The per-module jars on the module path: the engine's own jars keep their module-info, and the
 // third-party jars become named or automatic modules. The driver runs on the class path, reading
 // the exported `api` package and, through --add-exports, the client session.
+// The Arrow Java adapter reads the public API's results as Arrow vectors in the smoke.
+val moduleSmokeAdapter = configurations.create("moduleSmokeAdapter") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+dependencies {
+    moduleSmokeAdapter(project(":arrow"))
+}
 val moduleSmoke = sourceSets.create("moduleSmoke") {
-    compileClasspath = files(tasks.named("jar")) + configurations.named("runtimeClasspath").get()
+    compileClasspath = files(tasks.named("jar")) + configurations.named("runtimeClasspath").get() + moduleSmokeAdapter
 }
 
 val modulePathSmoke = tasks.register("modulePathSmoke") {
     group = "verification"
     description = "Starts a JVM with the per-module jars on the module path and runs a query through the public API and the client session."
     timeout = Duration.ofMinutes(5)
-    // The build excludes two Arrow transitives the engine never loads (see LadybugJvmPlugin), but
+    // The build excludes two Arrow transitives the adapter never loads (see LadybugJvmPlugin), but
     // arrow-vector's module descriptor requires them, so a module path needs them back.
     val arrowModuleRequirements = configurations.detachedConfiguration(
         dependencies.create(libs.arrow.vector.get()),
     ).filter { it.name.startsWith("commons-codec-") || it.name.startsWith("jackson-datatype-jsr310-") }
-    val modulePath = files(tasks.named("jar")) + configurations.named("runtimeClasspath").get() +
-        arrowModuleRequirements
+    // The engine alone: no Arrow library on it.
+    val enginePath = files(tasks.named("jar")) + configurations.named("runtimeClasspath").get()
+    val modulePath = enginePath + moduleSmokeAdapter + arrowModuleRequirements
     dependsOn(moduleSmoke.classesTaskName)
     inputs.files(modulePath).withPropertyName("modulePath")
     inputs.files(moduleSmoke.output).withPropertyName("smokeClasses")
     inputs.file(smokeFixture).withPropertyName("fixture")
     doLast {
         val java = smokeLauncher.get().executablePath.asFile.absolutePath
-        val optional = listOf("codegen", "tools")
-        // The second launch leaves the optional modules off the module path altogether, and does
-        // not add the Vector API module.
-        val withoutOptional = modulePath.filter { jar -> optional.none { jar.name.startsWith("$it-") || jar.name == "$it.jar" } }
+        val optional = listOf("codegen", "tools", "re2j")
+        // The second launch leaves the optional modules (code generation, the inspectors and the
+        // regex engine) off the module path altogether, does not add the Vector API module, and
+        // limits the observable modules so that jdk.jfr is not resolved either.
+        fun withoutOptional(path: FileCollection) =
+            path.filter { jar -> optional.none { jar.name.startsWith("$it-") || jar.name == "$it.jar" } }
+        val withoutOptional = withoutOptional(modulePath)
         val answers = mutableMapOf<String, String>()
         for ((mode, path, roots) in listOf(
-            Triple("generated", modulePath, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,jdk.incubator.vector"),
-            Triple("interpreted", withoutOptional, "io.github.semyonsinchenko.ladybug4j.main"),
+            Triple("generated", modulePath, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,io.github.semyonsinchenko.ladybug4j.re2j,jdk.incubator.vector"),
+            Triple("interpreted", withoutOptional, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow"),
         )) {
+            val limit = if (mode == "interpreted") {
+                listOf("--limit-modules", "java.se,jdk.unsupported,io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow")
+            } else {
+                listOf()
+            }
             val output = providers.javaexec {
                 executable = java
                 isIgnoreExitValue = true
@@ -542,10 +572,12 @@ val modulePathSmoke = tasks.register("modulePathSmoke") {
                     "--add-modules", roots,
                     "--add-exports",
                     "io.github.semyonsinchenko.ladybug4j.main/io.github.semyonsinchenko.ladybug4j.main.client=ALL-UNNAMED",
+                    // The engine's modules, and the Arrow Java adapter's own needs.
                     "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c",
                     "--illegal-native-access=deny",
                     "--add-opens=java.base/java.nio=org.apache.arrow.memory.core",
                 )
+                jvmArgs(limit)
                 args(smokeFixture.asFile.absolutePath, smokeWatchdogSeconds.toString(), mode)
             }
             val exit = output.result.get().exitValue
@@ -562,15 +594,20 @@ val modulePathSmoke = tasks.register("modulePathSmoke") {
         if (answers["generated"] != answers["interpreted"]) {
             throw GradleException("modulePathSmoke: the two launches disagree: $answers")
         }
-        // The launcher without the tools module refuses inspection before opening anything.
+        // The launcher on the engine alone (no Arrow library) and without the tools module refuses
+        // inspection before opening anything.
+        val engineOnly = withoutOptional(enginePath)
+        engineOnly.firstOrNull { it.name.startsWith("arrow-") }?.let {
+            throw GradleException("modulePathSmoke: the engine's runtime classpath carries ${it.name}")
+        }
         val inspect = providers.javaexec {
             executable = java
             isIgnoreExitValue = true
             jvmArgs(smokeJvmBounds)
             jvmArgs(
-                "--module-path", withoutOptional.asPath,
-                "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c",
-                "--add-opens=java.base/java.nio=org.apache.arrow.memory.core",
+                "--module-path", engineOnly.asPath,
+                "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage",
+                "--illegal-native-access=deny",
             )
             mainModule = "io.github.semyonsinchenko.ladybug4j.main"
             mainClass = "io.github.semyonsinchenko.ladybug4j.main.Launcher"
@@ -589,3 +626,147 @@ val modulePathSmoke = tasks.register("modulePathSmoke") {
 }
 
 tasks.named("check") { dependsOn(modulePathSmoke) }
+
+// The published coordinates, resolved back from the build-local repository through the BOM alone
+// (no versions on the module dependencies), with the configuration-wide exclusions only the
+// published metadata carries (detached configurations do not get LadybugJvmPlugin's).
+val publishedGroup = "io.github.semyonsinchenko"
+val publishedModulePath = configurations.detachedConfiguration(
+    dependencies.platform("$publishedGroup:ladybug4j-bom:${project.version}"),
+    dependencies.create("$publishedGroup:ladybug4j-main"),
+    dependencies.create("$publishedGroup:ladybug4j-arrow"),
+).apply {
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+    }
+}
+
+val publicationCheck = tasks.register("publicationCheck") {
+    group = "verification"
+    description = "Publishes every runtime module and the BOM to build/repo, checks the BOM against the published modules and the locked runtime versions, and runs the module-path smoke from the published coordinates."
+    timeout = Duration.ofMinutes(5)
+    val publishingProjects = provider {
+        rootProject.subprojects.filter { it.plugins.hasPlugin("ladybug4j.publish") }
+    }
+    dependsOn(publishingProjects.map { projects -> projects.map { it.tasks.named("publishAllPublicationsToBuildRepository") } })
+    dependsOn(moduleSmoke.classesTaskName)
+    val runtime = configurations.named("runtimeClasspath")
+    // The optional Arrow Java adapter's runtime adds the Arrow pins to the BOM.
+    val adapterRuntime = project(":arrow").configurations.named("runtimeClasspath")
+    val arrowModuleRequirements = configurations.detachedConfiguration(
+        dependencies.create(libs.arrow.vector.get()),
+    ).filter { it.name.startsWith("commons-codec-") || it.name.startsWith("jackson-datatype-jsr310-") }
+    val repository = rootProject.layout.buildDirectory.dir("repo")
+    inputs.files(moduleSmoke.output).withPropertyName("smokeClasses")
+    inputs.file(smokeFixture).withPropertyName("fixture")
+    doLast {
+        fun pom(artifact: String): org.w3c.dom.Document {
+            val file = repository.get().file("${publishedGroup.replace('.', '/')}/$artifact/${project.version}/$artifact-${project.version}.pom").asFile
+            if (!file.isFile) throw GradleException("publicationCheck: $artifact was not published ($file)")
+            return javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        }
+        fun org.w3c.dom.Element.child(name: String): String =
+            getElementsByTagName(name).item(0)?.textContent?.trim() ?: ""
+        fun dependencies(document: org.w3c.dom.Document): List<org.w3c.dom.Element> {
+            val nodes = document.getElementsByTagName("dependency")
+            return (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+        }
+
+        val problems = mutableListOf<String>()
+        // 1. The BOM names exactly the published modules and the locked third-party runtime.
+        val bom = dependencies(pom("ladybug4j-bom")).associate { "${it.child("groupId")}:${it.child("artifactId")}" to it.child("version") }
+        val modules = publishingProjects.get().filter { it.name != "bom" }.map { "$publishedGroup:ladybug4j-${it.name}" }.toSet()
+        val bomModules = bom.keys.filter { it.startsWith("$publishedGroup:") }.toSet()
+        if (bomModules != modules) problems += "BOM modules ${bomModules.sorted()} differ from the published modules ${modules.sorted()}"
+        val locked = (runtime.get().incoming.resolutionResult.allComponents +
+            adapterRuntime.get().incoming.resolutionResult.allComponents)
+            .mapNotNull { it.moduleVersion }
+            .filter { it.group != publishedGroup && it.group != "" }
+            .associate { "${it.group}:${it.name}" to it.version }
+            .filterKeys { !it.endsWith(":jackson-bom") }
+        val bomExternal = bom.filterKeys { !it.startsWith("$publishedGroup:") }
+        if (bomExternal != locked) problems += "BOM third-party pins $bomExternal differ from the locked runtime of main and the Arrow adapter $locked"
+        //    Only the optional adapter depends on Arrow Java.
+        for (module in modules.filter { it != "$publishedGroup:ladybug4j-arrow" }) {
+            for (dependency in dependencies(pom(module.substringAfter(':')))) {
+                if (dependency.child("groupId") == "org.apache.arrow") {
+                    problems += "$module depends on ${dependency.child("artifactId")}; only ladybug4j-arrow may depend on Arrow Java"
+                }
+            }
+        }
+        // 2. Every published dependency keeps the two Arrow exclusions.
+        for (module in modules) {
+            for (dependency in dependencies(pom(module.substringAfter(':')))) {
+                val excluded = dependency.getElementsByTagName("exclusion").let { list ->
+                    (0 until list.length).map { (list.item(it) as org.w3c.dom.Element).child("artifactId") }.toSet()
+                }
+                if (!excluded.containsAll(setOf("commons-codec", "jackson-datatype-jsr310"))) {
+                    problems += "$module: dependency ${dependency.child("artifactId")} lacks the commons-codec and jackson-datatype-jsr310 exclusions"
+                }
+            }
+        }
+        // 3. Every module a published module requires transitively is a compile-scope dependency
+        //    of its POM, so Maven and Gradle consumers compile against what JPMS lets them read.
+        val artifactOfModule = mapOf(
+            "org.apache.arrow.c" to "arrow-c-data",
+            "org.apache.arrow.vector" to "arrow-vector",
+            "org.apache.arrow.memory.core" to "arrow-memory-core",
+        )
+        //    The descriptor is read from module-info.java: the daemon JVM may predate the class files.
+        val transitive = Regex("""requires\s+transitive\s+([\w.]+)\s*;""")
+        for (published in publishingProjects.get().filter { it.name != "bom" }) {
+            val artifact = "ladybug4j-${published.name}"
+            val scopes = dependencies(pom(artifact)).associate { it.child("artifactId") to it.child("scope") }
+            val descriptor = published.file("src/main/java/module-info.java").readText()
+            for (requires in transitive.findAll(descriptor).map { it.groupValues[1] }) {
+                val needed = artifactOfModule[requires]
+                    ?: requires.removePrefix("io.github.semyonsinchenko.ladybug4j.").let { "ladybug4j-$it" }
+                if (scopes[needed] != "compile") {
+                    problems += "$artifact requires transitive $requires, but its POM has $needed with scope '${scopes[needed]}', expected compile"
+                }
+            }
+        }
+        if (problems.isNotEmpty()) throw GradleException("publicationCheck:\n  " + problems.joinToString("\n  "))
+
+        // 4. The published coordinates resolve through the BOM and boot on the module path.
+        val resolved = publishedModulePath.files
+        val names = resolved.map { it.name }
+        for (module in listOf("codegen", "tools", "re2j", "main", "arrow")) {
+            if (names.none { it.startsWith("ladybug4j-$module-") }) throw GradleException("publicationCheck: ladybug4j-$module missing from the resolved module path $names")
+        }
+        if (names.any { it.startsWith("commons-codec-") || it.startsWith("jackson-datatype-jsr310-") }) {
+            throw GradleException("publicationCheck: the published metadata lost the Arrow exclusions: $names")
+        }
+        val output = providers.javaexec {
+            executable = smokeLauncher.get().executablePath.asFile.absolutePath
+            isIgnoreExitValue = true
+            classpath(moduleSmoke.output.classesDirs)
+            mainClass = "io.github.semyonsinchenko.ladybug4j.smoke.ModulePathSmoke"
+            jvmArgs(smokeJvmBounds)
+            jvmArgs(
+                "--module-path", (files(resolved) + arrowModuleRequirements).asPath,
+                "--add-modules", "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,io.github.semyonsinchenko.ladybug4j.re2j,jdk.incubator.vector",
+                "--add-exports",
+                "io.github.semyonsinchenko.ladybug4j.main/io.github.semyonsinchenko.ladybug4j.main.client=ALL-UNNAMED",
+                "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c",
+                "--illegal-native-access=deny",
+                "--add-opens=java.base/java.nio=org.apache.arrow.memory.core",
+            )
+            args(smokeFixture.asFile.absolutePath, smokeWatchdogSeconds.toString(), "generated")
+        }
+        val exit = output.result.get().exitValue
+        if (exit != 0) {
+            throw GradleException(
+                "publicationCheck (module path from the published coordinates) failed (exit $exit)\n" +
+                    "stdout:\n${output.standardOutput.asText.get()}\nstderr:\n${output.standardError.asText.get()}"
+            )
+        }
+        logger.lifecycle("publicationCheck: ${modules.size} modules and the BOM published; ${output.standardOutput.asText.get().trim()}")
+    }
+}
+
+tasks.named("check") { dependsOn(publicationCheck) }

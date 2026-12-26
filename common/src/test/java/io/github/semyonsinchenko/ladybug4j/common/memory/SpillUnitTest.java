@@ -14,7 +14,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -40,7 +39,7 @@ class SpillUnitTest {
 
   @Test
   void membersShareOneArenaAndReturnTheirBytesWhenTheScopeCloses() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -61,7 +60,7 @@ class SpillUnitTest {
         owners.get(i).close();
       }
       assertEquals(bytes, governor.outstandingBytes());
-      assertEquals(bytes, allocator.getAllocatedMemory());
+      assertEquals(bytes, allocator.allocatedBytes());
       assertEquals(10 * 4096 + 10 * 8192, metrics.regionSnapshot().closedUnreleasedBytes());
       assertEquals(0, metrics.snapshot().arenasClosed());
 
@@ -69,7 +68,7 @@ class SpillUnitTest {
 
       // Returned before the execution ends, with one arena close.
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, metrics.regionSnapshot().closedUnreleasedBytes());
       assertEquals(1, metrics.snapshot().arenasClosed());
       assertEquals(40, metrics.snapshot().ownersReleased());
@@ -84,7 +83,7 @@ class SpillUnitTest {
 
   @Test
   void savedSegmentReadsWhileTheUnitIsOpenAndFailsAfterItCloses() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope run = unitScope(query);
@@ -105,14 +104,14 @@ class SpillUnitTest {
       assertThrows(IllegalStateException.class, () -> saved.get(ValueLayout.JAVA_LONG, 0));
       query.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   @Timeout(30)
   void aLeaseInAnotherScopeKeepsTheUnitUntilItClosesOnAnotherThread() throws Exception {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -132,7 +131,7 @@ class SpillUnitTest {
         executor.shutdownNow();
       }
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(1, metrics.snapshot().arenasClosed());
       query.close();
       governor.close();
@@ -154,7 +153,7 @@ class SpillUnitTest {
     // Unit cap 1 MiB under a region cap of 1 GiB: grown members may hold a quarter of it.
     ExecutionRegion.Settings capped =
         new ExecutionRegion.Settings(CHUNK, THRESHOLD, 1L << 30, 1L << 20);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -195,14 +194,14 @@ class SpillUnitTest {
       assertEquals(3, metrics.regionSnapshot().fallbacks(RegionFallback.SPILLABLE));
       query.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(metrics.snapshot().arenasCreated(), metrics.snapshot().arenasClosed());
     }
   }
 
   @Test
   void spillableScopesOutsideAUnitAndGovernorsWithoutARegionKeepAnArenaPerBuffer() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -232,13 +231,13 @@ class SpillUnitTest {
         root.close();
         plain.close();
       }
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void unitMembersCannotBePublishedOrTransferred() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
@@ -252,13 +251,13 @@ class SpillUnitTest {
       query.close();
       result.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void openMembersAtExecutionEndLeaveTheUnitAccountedAsLeaked() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -269,10 +268,10 @@ class SpillUnitTest {
       query.close();
       assertThrows(IllegalStateException.class, governor::close);
       escaped.segment().set(ValueLayout.JAVA_LONG, 0, 5L);
-      assertEquals(4096, allocator.getAllocatedMemory(), "a leaked unit is never freed");
+      assertEquals(4096, allocator.allocatedBytes(), "a leaked unit is never freed");
       assertEquals(4096, governor.outstandingBytes());
       escaped.close();
-      assertEquals(0, allocator.getAllocatedMemory(), "its last release closes the unit");
+      assertEquals(0, allocator.allocatedBytes(), "its last release closes the unit");
       governor.close();
       assertEquals(0, governor.outstandingBytes());
       assertEquals(metrics.snapshot().arenasCreated(), metrics.snapshot().arenasClosed());
@@ -282,25 +281,25 @@ class SpillUnitTest {
 
   @Test
   void aUnitWhoseScopeNeverClosedClosesWithItsRegion() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope run = unitScope(query);
       MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, run).close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(1, metrics.snapshot().arenasClosed());
       assertEquals(0, governor.outstandingBytes());
       query.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   @Timeout(60)
   void racingReleasesAndScopeCloseCloseEachUnitOnce() throws Exception {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -344,7 +343,7 @@ class SpillUnitTest {
       }
       query.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(200, metrics.snapshot().arenasCreated());
       assertEquals(200, metrics.snapshot().arenasClosed());
     }

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.recursive;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntime;
 import io.github.semyonsinchenko.ladybug4j.graph.FrontierView;
 import io.github.semyonsinchenko.ladybug4j.graph.IterationControl;
@@ -211,6 +212,9 @@ public final class LevelRunner implements LevelExecutor, AutoCloseable {
 
   /** Emits the level event of one complete level with {@code entries} frontier entries. */
   public void level(int level, long entries) {
+    if (!PlatformSupport.JFR) {
+      return;
+    }
     RecursiveLevelEvent event = new RecursiveLevelEvent();
     if (event.isEnabled()) {
       event.executionId = execution.executionId();

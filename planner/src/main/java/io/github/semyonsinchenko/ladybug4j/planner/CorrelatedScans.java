@@ -1,8 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ExpressionsScan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import java.util.IdentityHashMap;
 import java.util.Map;
 

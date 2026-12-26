@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor.result;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
@@ -9,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultUnit;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultWriter;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 /**
  * The built-in result format: Arrow-layout {@link ResultBatch}es reserved by the execution's {@link
@@ -18,21 +20,40 @@ import java.util.List;
  * previous batch's capacity, so only a worker's first batch grows its fixed-width columns.
  *
  * <p>It reads the layouts and the holder from the engine's own context, so it opens only on a
- * {@link RootResultContext}.
+ * {@link RootResultContext}. Its batches hold every type the engine executes; what the client
+ * boundary can export is the column check of the instance the database registers ({@link
+ * #checkedBy}), which {@code main} supplies because the export mapping lives there.
  */
 public final class ArrowResultFormat implements ResultFormat {
 
   /** The format's name: the default of every connection. */
   public static final String NAME = "arrow";
 
-  /** The one instance; the format holds no state. */
-  public static final ArrowResultFormat INSTANCE = new ArrowResultFormat();
+  /** The format that accepts every column: what executions without a prepared statement use. */
+  public static final ArrowResultFormat INSTANCE = new ArrowResultFormat((names, types) -> {});
 
-  private ArrowResultFormat() {}
+  private final BiConsumer<List<String>, List<LogicalType>> columnCheck;
+
+  private ArrowResultFormat(BiConsumer<List<String>, List<LogicalType>> columnCheck) {
+    this.columnCheck = columnCheck;
+  }
+
+  /**
+   * The format whose {@link #check} is {@code columnCheck}; it writes exactly as {@link #INSTANCE}.
+   */
+  public static ArrowResultFormat checkedBy(
+      BiConsumer<List<String>, List<LogicalType>> columnCheck) {
+    return new ArrowResultFormat(columnCheck);
+  }
 
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public void check(List<String> columnNames, List<LogicalType> columnTypes) {
+    columnCheck.accept(columnNames, columnTypes);
   }
 
   /**

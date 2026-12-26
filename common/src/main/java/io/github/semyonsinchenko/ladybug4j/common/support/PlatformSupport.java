@@ -8,7 +8,7 @@ import java.nio.ByteOrder;
  * The single platform gate for native-file access: little-endian x86-64 Linux/POSIX. Every stage
  * that opens a native database, WAL, or shadow artifact calls {@link #requireSupported()} before
  * the first file access; no stage re-derives the checks. It also records whether the optional
- * Vector API module is present.
+ * Vector API and JFR modules are present.
  */
 public final class PlatformSupport {
 
@@ -20,6 +20,13 @@ public final class PlatformSupport {
    */
   public static final boolean VECTOR_API =
       ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent();
+
+  /**
+   * Whether the {@code jdk.jfr} module is in the boot layer. Without it no JFR event is created or
+   * committed: every emission site tests this before it touches an event class, so an event class,
+   * whose superclass lives in {@code jdk.jfr}, is never loaded without the module.
+   */
+  public static final boolean JFR = ModuleLayer.boot().findModule("jdk.jfr").isPresent();
 
   private PlatformSupport() {}
 

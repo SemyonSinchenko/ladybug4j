@@ -11,9 +11,10 @@ package io.github.semyonsinchenko.ladybug4j.storage;
  *
  * <p>Lifetime and threading: single writer. Each index slot owns one instance written only under
  * its load lock, while it loads, rebuilds, or is evicted (load pages, rebuild entries/bytes/nanos,
- * rebuild and eviction counts, access mode), and each {@link IndexReadContext} owns one instance
- * for its worker's reads. Counters are therefore never shared between concurrent writers; {@link
- * #snapshot()} returns an immutable value.
+ * rebuild, eviction, denial, and retry counts, access mode), and each {@link IndexReadContext} owns
+ * one instance for its worker's reads (read counters, the denials its lookups met, the lookups a
+ * denied rebuild served by scanning, and {@code SCAN} once one did). Counters are therefore never
+ * shared between concurrent writers; {@link #snapshot()} returns an immutable value.
  */
 public final class IndexMetrics {
 
@@ -30,6 +31,9 @@ public final class IndexMetrics {
   private long rebuildNanos;
   private long rebuilds;
   private long evictions;
+  private long rebuildDenials;
+  private long rebuildRetries;
+  private long scanLookups;
   private volatile IndexAccessMode mode;
 
   /** Zeroes the read counters; rebuild accounting and the access mode are retained. */
@@ -60,6 +64,9 @@ public final class IndexMetrics {
         rebuildNanos,
         rebuilds,
         evictions,
+        rebuildDenials,
+        rebuildRetries,
+        scanLookups,
         mode);
   }
 
@@ -119,6 +126,26 @@ public final class IndexMetrics {
     rebuildBytes = 0;
   }
 
+  /** Records one rebuild the budget or an entry limit denied. */
+  void recordRebuildDenial() {
+    rebuildDenials++;
+  }
+
+  /** The denials recorded so far; read by the single writer. */
+  long rebuildDenialCount() {
+    return rebuildDenials;
+  }
+
+  /** Records one retry of a denied rebuild. */
+  void recordRebuildRetry() {
+    rebuildRetries++;
+  }
+
+  /** Records one lookup answered by scanning the key column of a denied rebuild. */
+  void recordScanLookup() {
+    scanLookups++;
+  }
+
   void setMode(IndexAccessMode mode) {
     this.mode = mode;
   }
@@ -138,5 +165,8 @@ public final class IndexMetrics {
       long rebuildNanos,
       long rebuilds,
       long evictions,
+      long rebuildDenials,
+      long rebuildRetries,
+      long scanLookups,
       IndexAccessMode mode) {}
 }

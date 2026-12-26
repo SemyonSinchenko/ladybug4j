@@ -25,13 +25,17 @@ final class ForkedJvm {
 
   /**
    * Runs {@code mainClass} with {@code systemProperties} ({@code -Dname=value} forms) and {@code
-   * args} in a child JVM and waits at most {@code timeoutSeconds}; a child that does not end in
-   * time is killed and fails the call.
+   * args} in a child JVM with the required options and the java.nio opening of the Arrow Java
+   * consumer, and waits at most {@code timeoutSeconds}; a child that does not end in time is killed
+   * and fails the call.
    */
   static Outcome run(
       Class<?> mainClass, List<String> systemProperties, List<String> args, long timeoutSeconds)
       throws IOException, InterruptedException {
-    return run(mainClass, requiredOptions(), systemProperties, args, timeoutSeconds);
+    List<String> options = new ArrayList<>(requiredOptions());
+    // Arrow Java, the children's consumer of the C Data export, wraps C structs as direct buffers.
+    options.add("--add-opens=java.base/java.nio=ALL-UNNAMED");
+    return run(mainClass, options, systemProperties, args, timeoutSeconds);
   }
 
   /** As {@link #run(Class, List, List, long)}, with {@code jvmOptions} instead of the required. */

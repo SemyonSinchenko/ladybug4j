@@ -4,10 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
@@ -74,16 +74,16 @@ class UnsupportedPlansTest {
     // UNION is a distinct over a union of the planned single queries.
     var plan = Planner.plan(union);
     assertEquals(
-        io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.DISTINCT,
+        io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType.DISTINCT,
         plan.root().type(),
         plan.explain());
     var below = plan.root().children().getFirst();
     while (below.type()
-        == io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.FLATTEN) {
+        == io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType.FLATTEN) {
       below = below.children().getFirst();
     }
     assertEquals(
-        io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.UNION_ALL,
+        io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType.UNION_ALL,
         below.type(),
         plan.explain());
   }

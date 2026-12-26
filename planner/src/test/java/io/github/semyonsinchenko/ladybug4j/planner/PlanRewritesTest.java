@@ -9,11 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlanEstimates;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

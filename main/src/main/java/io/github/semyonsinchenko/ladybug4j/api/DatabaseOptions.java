@@ -28,6 +28,9 @@ import java.util.Map;
  *       <td>the database budget</td></tr>
  *   <tr><td>{@code memory_wait_timeout_ms}</td><td>how long a query waits for memory</td>
  *       <td>30 seconds</td></tr>
+ *   <tr><td>{@code max_running_queries}</td><td>how many queries of all connections may run at
+ *       once; later ones wait their turn as long as for memory, then fail. {@code 0} for no
+ *       limit</td><td>{@code 0}</td></tr>
  *   <tr><td>{@code threads}</td><td>worker threads; {@code 0} for one per processor</td>
  *       <td>{@code 0}</td></tr>
  *   <tr><td>{@code codegen}</td><td>{@code INTERPRETED}, {@code EAGER}, {@code TIERED},
@@ -72,7 +75,8 @@ public final class DatabaseOptions {
     MAX_SPILL_BYTES(Kind.LONG),
     EXCLUSIVE_READS(Kind.BOOLEAN),
     DISCOVER_PLUGINS(Kind.BOOLEAN),
-    STORAGE_PROVIDER(Kind.TEXT);
+    STORAGE_PROVIDER(Kind.TEXT),
+    MAX_RUNNING_QUERIES(Kind.INT);
 
     private final Kind kind;
 
@@ -371,6 +375,9 @@ public final class DatabaseOptions {
       if (settings.containsKey(Key.MEMORY_WAIT_TIMEOUT_MS.text())) {
         engine =
             engine.withMemoryWaitTimeout(Duration.ofMillis(longOr(Key.MEMORY_WAIT_TIMEOUT_MS, 0)));
+      }
+      if (settings.containsKey(Key.MAX_RUNNING_QUERIES.text())) {
+        engine = engine.withMaxRunningQueries((int) longOr(Key.MAX_RUNNING_QUERIES, 0));
       }
       if (settings.containsKey(Key.EXCLUSIVE_READS.text())) {
         engine =

@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -183,7 +182,7 @@ class MemoryGovernorTest {
 
   @Test
   void workerCreditIsReusedWithoutTouchingTheSharedTotal() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
       MemoryScope worker = MemoryScope.create("worker", ScopeRole.WORKER);
       WorkerMemoryCredit credit = worker.createWorkerCredit(governor);
@@ -240,7 +239,7 @@ class MemoryGovernorTest {
     long limit = 64 * 1024;
     MemoryGovernor governor = new MemoryGovernor(limit, new MemoryMetrics());
     ExecutorService executor = Executors.newFixedThreadPool(9);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       CountDownLatch start = new CountDownLatch(1);
       AtomicBoolean done = new AtomicBoolean();
       AtomicInteger violations = new AtomicInteger();
@@ -353,7 +352,7 @@ class MemoryGovernorTest {
 
   @Test
   void resultBytesStayOnTheHolderAfterTheGovernorClosesUntilReleased() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryManager manager = budget(1L << 30, Duration.ofSeconds(10));
       MemoryGovernor governor = child(manager, "query 7", 1L << 30, 4L << 20);
       assertEquals(4L << 20, manager.totalBytes(), "the floor is reserved at creation");

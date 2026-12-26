@@ -31,9 +31,12 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
    */
   record CallerTiming(long threadId, long cpuStartNanos) {
 
-    /** The calling thread's timing, or {@code null} while {@code event} is disabled. */
+    /**
+     * The calling thread's timing, or {@code null} while {@code event} is disabled or absent (null
+     * without {@code jdk.jfr}).
+     */
     static CallerTiming startIfEnabled(QueryEvent event) {
-      if (!event.isEnabled()) {
+      if (event == null || !event.isEnabled()) {
         return null;
       }
       return new CallerTiming(Thread.currentThread().threadId(), THREADS.getCurrentThreadCpuTime());
@@ -172,6 +175,9 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     // Read before the event ends, so neither timing runs past its duration.
     long callerCpu = callerTiming == null ? 0 : callerTiming.cpuNanos();
     long resultWait = callerTiming == null ? 0 : context.resultWaitNanos();
+    if (event == null) {
+      return;
+    }
     event.end();
     if (!event.shouldCommit()) {
       return;

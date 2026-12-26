@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
@@ -26,7 +27,6 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -58,8 +58,8 @@ class PoolConcurrencyRaceTest {
       SegmentLifetimeMode mode) throws Exception {
     int rounds = 10;
     for (int round = 0; round < rounds; round++) {
-      try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-        long baseline = allocator.getAllocatedMemory();
+      try (NativeAllocator allocator = new NativeAllocator()) {
+        long baseline = allocator.allocatedBytes();
         MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
         try (MemoryScope scope = MemoryScope.create("race-a-" + round, ScopeRole.WORKER)) {
           DataChunkPool pool = DataChunkPool.create("chunks", 1, CAPACITY, governor, scope);
@@ -172,7 +172,7 @@ class PoolConcurrencyRaceTest {
           assertEquals(closed.leasesRetained(), closed.leasesReleased(), "round " + round);
           assertEquals(0, closed.leasesOutstanding(), "round " + round);
           assertEquals(0L, closed.currentBytes(), "round " + round);
-          assertEquals(baseline, allocator.getAllocatedMemory(), "round " + round);
+          assertEquals(baseline, allocator.allocatedBytes(), "round " + round);
         }
       }
     }
@@ -183,8 +183,8 @@ class PoolConcurrencyRaceTest {
   @Timeout(120)
   void racingAcquireAndReacquireAwardTheIdleSlotExactlyOnceAndStaleViewsFail(
       SegmentLifetimeMode mode) throws Exception {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-      long baseline = allocator.getAllocatedMemory();
+    try (NativeAllocator allocator = new NativeAllocator()) {
+      long baseline = allocator.allocatedBytes();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       try (MemoryScope scope = MemoryScope.create("race-b", ScopeRole.WORKER)) {
         DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
@@ -286,7 +286,7 @@ class PoolConcurrencyRaceTest {
         assertEquals(snapshot.leasesRetained(), snapshot.leasesReleased());
         assertEquals(0, snapshot.leasesOutstanding());
         assertEquals(0L, snapshot.currentBytes());
-        assertEquals(baseline, allocator.getAllocatedMemory());
+        assertEquals(baseline, allocator.allocatedBytes());
       }
     }
   }
@@ -299,8 +299,8 @@ class PoolConcurrencyRaceTest {
     int rounds = 15;
     int successfulRetains = 0;
     for (int round = 0; round < rounds; round++) {
-      try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-        long baseline = allocator.getAllocatedMemory();
+      try (NativeAllocator allocator = new NativeAllocator()) {
+        long baseline = allocator.allocatedBytes();
         MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
         try (MemoryScope scope = MemoryScope.create("race-c-" + round, ScopeRole.WORKER)) {
           DataChunkPool pool = DataChunkPool.create("chunks", 1, CAPACITY, governor, scope);
@@ -390,7 +390,7 @@ class PoolConcurrencyRaceTest {
           }
           ExecutionEnd.release(governor);
           assertEquals(0L, governor.metrics().snapshot().currentBytes(), "round " + round);
-          assertEquals(baseline, allocator.getAllocatedMemory(), "round " + round);
+          assertEquals(baseline, allocator.allocatedBytes(), "round " + round);
 
           pool.close();
           ExecutionEnd.release(governor);
@@ -400,7 +400,7 @@ class PoolConcurrencyRaceTest {
           assertEquals(closed.leasesRetained(), closed.leasesReleased(), "round " + round);
           assertEquals(0, closed.leasesOutstanding(), "round " + round);
           assertEquals(0L, closed.currentBytes(), "round " + round);
-          assertEquals(baseline, allocator.getAllocatedMemory(), "round " + round);
+          assertEquals(baseline, allocator.allocatedBytes(), "round " + round);
         }
       }
     }

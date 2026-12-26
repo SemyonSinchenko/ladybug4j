@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.spill.SpillFile;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillReader;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillWriter;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableRun;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.OperatorSpill;
@@ -170,8 +171,10 @@ final class SortedRun extends SpillableRun {
 
   @Override
   protected SpillFile writeAndRelease() {
-    SpillRunEvent event = new SpillRunEvent();
-    event.begin();
+    SpillRunEvent event = PlatformSupport.JFR ? new SpillRunEvent() : null;
+    if (event != null) {
+      event.begin();
+    }
     OperatorSpill spill = home.spill;
     SpillDirectory directory = spill.plan().directory();
     SpillFile file;

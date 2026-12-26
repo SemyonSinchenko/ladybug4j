@@ -160,7 +160,7 @@ class StageCompilerTest {
   void aReferenceToAStorageOrAdapterInternalFailsTheConstantPoolCheck() {
     for (String forbidden :
         new String[] {
-          "io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments",
+          "io.github.semyonsinchenko.ladybug4j.common.memory.internal.NativeMemory",
           "io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner",
           "java.lang.reflect.Method",
           "jdk.incubator.vector.LongVector"

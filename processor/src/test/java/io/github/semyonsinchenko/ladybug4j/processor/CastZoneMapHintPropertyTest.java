@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -96,7 +96,7 @@ class CastZoneMapHintPropertyTest {
       for (BigInteger constant : constants(widening, range, factor, random)) {
         for (int operator : OPERATORS) {
           Optional<ColumnPredicate> hint =
-              PhysicalMapper.castColumnPredicate(
+              ColumnPredicateConversion.castColumnPredicate(
                   operator, widening.property(), value(widening.target(), constant));
           if (hint.isEmpty()) {
             continue;

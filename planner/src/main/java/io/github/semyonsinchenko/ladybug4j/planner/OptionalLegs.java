@@ -1,13 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

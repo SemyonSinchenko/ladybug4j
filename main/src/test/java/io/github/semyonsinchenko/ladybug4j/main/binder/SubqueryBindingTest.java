@@ -9,16 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.SubqueryExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -100,7 +100,7 @@ class SubqueryBindingTest {
     assertSame(exists.countStar(), projection.children().get(0));
     assertEquals(
         0L,
-        ((io.github.semyonsinchenko.ladybug4j.binder.BoundValue.IntegerValue)
+        ((io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue.IntegerValue)
                 ((LiteralExpression) projection.children().get(1)).value())
             .value());
     assertEquals(exists.uniqueName(), projection.uniqueName());

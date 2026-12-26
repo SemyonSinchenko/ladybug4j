@@ -29,10 +29,10 @@ The package's runtime, optional and test dependencies SHALL be pinned to exact v
 - **THEN** importing `ladybug4j` and running queries works without Textual, and the call fails with `LBJ-python-optional-dependency` naming the missing package and the extra that installs it, the result staying readable
 
 ### Requirement: Bridge layering
-Only the bridge module SHALL import `jpype`, and the only Java classes it SHALL name are the client session facade and its client exception. The public modules SHALL reach Java only through the bridge, and SHALL hand no Java object to the caller. A pytest architecture check SHALL enforce both rules over the package source.
+Only the bridge module SHALL import `jpype`, and the only Java classes it SHALL name are the client session facade, its client exception, and JPype's own reference queue (`org.jpype.ref.JPypeReferenceQueue`), which it only stops at interpreter exit. The public modules SHALL reach Java only through the bridge, and SHALL hand no Java object to the caller. A pytest architecture check SHALL enforce both rules over the package source.
 
 #### Scenario: Forbidden import or Java class
-- **WHEN** a package module other than the bridge imports `jpype` or a `jpype` submodule, or the bridge names a Java class other than the client session facade and the client exception
+- **WHEN** a package module other than the bridge imports `jpype` or a `jpype` submodule, or the bridge names a Java class other than the client session facade, the client exception and JPype's reference queue
 - **THEN** the architecture check fails naming the module and the import, or the class
 
 #### Scenario: Public values are Python or Arrow
@@ -127,7 +127,7 @@ A start SHALL derive memory sizing from one process memory limit, by default 80 
 - **THEN** the start fails with `LBJ-python-invalid-argument` stating the smallest accepted limit, or the requested and the available bytes, and no JVM starts
 
 ### Requirement: JVM output stays in the log directory
-A failure while starting the JVM SHALL raise `LBJ-python-jvm-start-failed` naming the log file that holds the JVM's own output, and text the JVM writes to the standard streams during start SHALL go to that file, not the terminal. At interpreter exit JPype's exit hook SHALL destroy the JVM; from the package's own exit hook on, which runs first, standard error SHALL point to a file in the per-process log directory, so release warnings of arrays outliving the JVM land there.
+A failure while starting the JVM SHALL raise `LBJ-python-jvm-start-failed` naming the log file that holds the JVM's own output, and text the JVM writes to the standard streams during start SHALL go to that file, not the terminal. At interpreter exit the JVM SHALL NOT be destroyed, because pyarrow may still release exported arrays through upcalls into it: the package starts the JVM with JPype's `destroy_jvm` off, and its exit hook, which runs before JPype's, stops JPype's reference-queue thread so that it no longer takes the interpreter's lock during finalization. Only an explicit shutdown destroys the JVM.
 
 #### Scenario: Invalid extra option
 - **WHEN** a start requests an extra option the JVM rejects, such as `-Xmx-1`

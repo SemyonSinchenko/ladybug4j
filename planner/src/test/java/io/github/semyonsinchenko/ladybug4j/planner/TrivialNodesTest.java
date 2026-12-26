@@ -4,8 +4,8 @@ import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.node;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;

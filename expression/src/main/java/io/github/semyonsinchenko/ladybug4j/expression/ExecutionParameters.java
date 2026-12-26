@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
-import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.function.model.ListConstant;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 
 /**
  * The query parameter values of one execution, indexed by parameter index, in the runtime constant

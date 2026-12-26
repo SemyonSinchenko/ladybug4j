@@ -14,7 +14,8 @@ import java.util.List;
  * store's descriptor to the actual {@link IndexAccessMode}; a native corruption therefore never
  * leaves a {@code NATIVE} claim behind, and an evicted rebuilt index returns to {@code SCAN} until
  * its next use rebuilds it. A declaration-level placeholder is never selectable and rejects lookups
- * with the stable unsupported-feature diagnostic.
+ * with the stable unsupported-feature diagnostic. A denied rebuild ends in an unselectable {@code
+ * SCAN} whose lookups stay answerable by scanning the key column ({@link #scanLookups()}).
  *
  * <p>Lifetime: immutable plan metadata ({@code IMMUTABLE_PLAN}); {@link IndexStore} replaces its
  * map entry when a lazy load changes the effective mode.
@@ -36,6 +37,7 @@ public record IndexDescriptor(
     IndexAccessMode effectiveMode,
     boolean selectable,
     boolean placeholder,
+    boolean scanLookups,
     long estimatedRebuildBytes,
     String unavailableReason,
     IndexAccessPath accessPath) {
@@ -58,6 +60,10 @@ public record IndexDescriptor(
     }
     if (placeholder && effectiveMode != IndexAccessMode.SCAN) {
       throw new IllegalArgumentException("a placeholder index cannot have a loaded access mode");
+    }
+    if (scanLookups && (placeholder || selectable || effectiveMode != IndexAccessMode.SCAN)) {
+      throw new IllegalArgumentException(
+          "only an unselectable SCAN fallback serves its lookups by scanning");
     }
     if (estimatedRebuildBytes < 0) {
       throw new IllegalArgumentException("negative rebuild estimate");
@@ -95,6 +101,7 @@ public record IndexDescriptor(
         mode,
         selectable,
         placeholder,
+        scanLookups && mode == IndexAccessMode.SCAN,
         estimatedRebuildBytes,
         unavailableReason,
         new IndexAccessPath(mode, info.name(), text, estimatedRebuildBytes));
@@ -113,6 +120,18 @@ public record IndexDescriptor(
 
   /** A descriptor that records a disclosed SCAN fallback and removes planner selectability. */
   public IndexDescriptor withScanFallback(String reason) {
+    return withScanFallback(reason, false);
+  }
+
+  /**
+   * A descriptor of a denied rebuild: like {@link #withScanFallback(String)}, but its lookups stay
+   * answerable and are served by scanning the key column ({@link #scanLookups()}).
+   */
+  public IndexDescriptor withDeniedRebuild(String reason) {
+    return withScanFallback(reason, true);
+  }
+
+  private IndexDescriptor withScanFallback(String reason, boolean servedByScan) {
     String text = reason == null ? "" : reason;
     return new IndexDescriptor(
         info,
@@ -131,6 +150,7 @@ public record IndexDescriptor(
         IndexAccessMode.SCAN,
         false,
         false,
+        servedByScan,
         estimatedRebuildBytes,
         text,
         new IndexAccessPath(IndexAccessMode.SCAN, info.name(), text, estimatedRebuildBytes));
@@ -154,6 +174,7 @@ public record IndexDescriptor(
         storageEntries,
         plannedMode,
         IndexAccessMode.SCAN,
+        false,
         false,
         false,
         estimatedRebuildBytes,
@@ -180,6 +201,7 @@ public record IndexDescriptor(
         effectiveMode,
         selectable,
         placeholder,
+        scanLookups,
         estimatedRebuildBytes,
         unavailableReason,
         accessPath);

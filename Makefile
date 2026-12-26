@@ -17,7 +17,7 @@ TIMEOUT := timeout --foreground
 
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test allocation-test gc-test capacity-test integration-test check slow-check format check-format \
-	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
+	compatibility-fixtures differential-test dist fat-jar publish-local inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
 	types-dataset types-queries fanout-dataset fanout-queries scenario-dataset scenario-queries \
@@ -42,6 +42,7 @@ help:
 	@echo "Artifacts"
 	@echo "  dist                    launcher distribution in build/install/ladybug4j"
 	@echo "  fat-jar                 main/build/libs/ladybug4j-<version>-all.jar"
+	@echo "  publish-local           module jars, sources and a BOM in the Maven repository build/repo"
 	@echo "  inspect DB=<file>       offline format and catalog report of a database file"
 	@echo "  support-matrix          regenerate support-matrix.json"
 	@echo "  build-manifest          regenerate build-manifest.json"
@@ -138,6 +139,10 @@ dist: check-jdk
 
 fat-jar: check-jdk
 	$(TIMEOUT) 900s $(GRADLE) :main:fatJar
+
+publish-local: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) publishAllPublicationsToBuildRepository
+	@echo "repository: build/repo (group io.github.semyonsinchenko, BOM ladybug4j-bom)"
 
 inspect: inspect-usage dist
 	$(TIMEOUT) 300s build/install/ladybug4j/bin/ladybug4j inspect "$(DB)"

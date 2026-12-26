@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -20,11 +20,11 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.PrimaryKeyIndex;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import io.github.semyonsinchenko.ladybug4j.processor.scan.QueryPrimaryKeyLookup;
@@ -342,9 +342,9 @@ class QueryPrimaryKeyLookupExecutionTest {
       List<PrimaryKeyIndex> modes =
           List.of(
               PrimaryKeyIndex.of(
-                  io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode.NATIVE),
+                  io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode.NATIVE),
               PrimaryKeyIndex.of(
-                  io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode.REBUILT),
+                  io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode.REBUILT),
               PrimaryKeyIndex.scan("index unavailable"));
       LogicalPlan first = null;
       for (PrimaryKeyIndex mode : modes) {

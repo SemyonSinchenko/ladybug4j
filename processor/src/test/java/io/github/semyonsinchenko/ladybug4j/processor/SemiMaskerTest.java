@@ -141,7 +141,7 @@ class SemiMaskerTest {
         cardinalities,
         targetIds,
         "BUILD_TO_PROBE",
-        io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType.SCAN_NODE,
+        io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType.SCAN_NODE,
         new int[] {0, 1});
   }
 
@@ -271,7 +271,7 @@ class SemiMaskerTest {
             context,
             new long[] {7},
             new long[] {100},
-            io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType.SCAN_NODE);
+            io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType.SCAN_NODE);
     masks.register();
     assertThrows(IllegalStateException.class, () -> masks.merged(7));
     masks.close();

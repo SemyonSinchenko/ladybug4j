@@ -33,11 +33,18 @@ import java.security.MessageDigest;
  */
 public final class PageRangeReader implements AutoCloseable {
 
+  /**
+   * Pages read per request: catalog and metadata ranges are read 64 KiB at a time, so a remote byte
+   * source pays one round trip per window rather than per page.
+   */
+  static final int WINDOW_PAGES = 16;
+
   private final PageFile.Lease lease;
   private final PageRange range;
   private final long rangeBytes;
   private final byte[] window;
-  private int windowPageIndex;
+  // Stream offset of window[0]; -1 when the window holds nothing.
+  private long windowStart;
   private int windowFill;
   private long position;
   private boolean closed;
@@ -46,8 +53,8 @@ public final class PageRangeReader implements AutoCloseable {
     this.lease = lease;
     this.range = range;
     this.rangeBytes = (long) range.numPages() * NativeFormat.PAGE_SIZE;
-    this.window = new byte[NativeFormat.PAGE_SIZE];
-    this.windowPageIndex = -1;
+    this.window = new byte[Math.min(WINDOW_PAGES, range.numPages()) * NativeFormat.PAGE_SIZE];
+    this.windowStart = -1;
     this.windowFill = 0;
     this.position = 0;
   }
@@ -287,9 +294,9 @@ public final class PageRangeReader implements AutoCloseable {
     byte[] bytes = new byte[count];
     int filled = 0;
     while (filled < count) {
-      int inPage = ensureWindow();
-      int chunk = Math.min(windowFill - inPage, count - filled);
-      System.arraycopy(window, inPage, bytes, filled, chunk);
+      int inWindow = ensureWindow();
+      int chunk = Math.min(windowFill - inWindow, count - filled);
+      System.arraycopy(window, inWindow, bytes, filled, chunk);
       filled += chunk;
       position += chunk;
     }
@@ -299,12 +306,8 @@ public final class PageRangeReader implements AutoCloseable {
   /** Consumes {@code count} bytes or fails when the range is truncated. */
   public void skip(long count) {
     requireAvailable(count, "skip");
-    while (count > 0) {
-      int inPage = ensureWindow();
-      int chunk = (int) Math.min(windowFill - inPage, count);
-      position += chunk;
-      count -= chunk;
-    }
+    // Skipped bytes are never read: the window reloads only when a later read leaves it.
+    position += count;
   }
 
   /**
@@ -324,7 +327,7 @@ public final class PageRangeReader implements AutoCloseable {
       digest.update(window, 0, length);
       remainingBytes -= length;
     }
-    windowPageIndex = -1;
+    windowStart = -1;
     windowFill = 0;
   }
 
@@ -338,27 +341,27 @@ public final class PageRangeReader implements AutoCloseable {
   }
 
   private byte readWindowByte() {
-    int inPage = ensureWindow();
+    int inWindow = ensureWindow();
     position++;
-    return window[inPage];
+    return window[inWindow];
   }
 
-  /** The current in-page position with the window loaded to cover it. */
+  /** The position's offset in the window, with the window loaded to cover it. */
   private int ensureWindow() {
-    int inPage = (int) (position % NativeFormat.PAGE_SIZE);
-    if (inPage >= windowFill || windowPageIndex != (int) (position / NativeFormat.PAGE_SIZE)) {
+    if (windowStart < 0 || position < windowStart || position - windowStart >= windowFill) {
       loadWindow();
-      inPage = (int) (position % NativeFormat.PAGE_SIZE);
     }
-    return inPage;
+    return (int) (position - windowStart);
   }
 
+  /** Loads up to {@link #WINDOW_PAGES} pages from the position's page with one read request. */
   private void loadWindow() {
     int indexWithinLease = (int) (position / NativeFormat.PAGE_SIZE);
-    lease.readPage(indexWithinLease, window, 0);
-    windowPageIndex = indexWithinLease;
-    long leftInRange = rangeBytes - (long) indexWithinLease * NativeFormat.PAGE_SIZE;
-    windowFill = (int) Math.min(NativeFormat.PAGE_SIZE, leftInRange);
+    int pages =
+        Math.min(window.length / NativeFormat.PAGE_SIZE, range.numPages() - indexWithinLease);
+    lease.readPages(indexWithinLease, pages, window, 0);
+    windowStart = (long) indexWithinLease * NativeFormat.PAGE_SIZE;
+    windowFill = pages * NativeFormat.PAGE_SIZE;
   }
 
   private void requireAvailable(long count, String what) {

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
 import java.util.List;
 
@@ -84,10 +85,12 @@ public final class MorselTracker {
    */
   static MorselTracker forWorker(
       ExecutionContext execution, Pipeline pipeline, int workerIndex, OperatorProfile profile) {
-    boolean enabled = new MorselEvent().isEnabled() || new OperatorMorselEvent().isEnabled();
+    boolean enabled =
+        (PlatformSupport.JFR && new MorselEvent().isEnabled())
+            || (PlatformSupport.JFR && new OperatorMorselEvent().isEnabled());
     return new MorselTracker(
         enabled,
-        new TaskWorkerEvent().isEnabled(),
+        (PlatformSupport.JFR && new TaskWorkerEvent().isEnabled()),
         execution.executionId(),
         pipeline.id(),
         workerIndex,

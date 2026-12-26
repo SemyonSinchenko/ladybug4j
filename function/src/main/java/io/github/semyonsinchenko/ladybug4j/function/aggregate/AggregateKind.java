@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 
 /**

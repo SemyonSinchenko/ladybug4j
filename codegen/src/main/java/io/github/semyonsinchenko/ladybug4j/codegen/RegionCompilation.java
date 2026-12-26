@@ -160,13 +160,17 @@ final class RegionCompilation {
     if (!eligible() || stage != null || compileFailure != null) {
       return;
     }
-    RegionCompileEvent event = new RegionCompileEvent();
-    event.begin();
+    RegionCompileEvent event = PlatformSupport.JFR ? new RegionCompileEvent() : null;
+    if (event != null) {
+      event.begin();
+    }
     try {
       lookUpAndBind(cache, options);
     } finally {
-      event.end();
-      if (event.shouldCommit()) {
+      if (event != null) {
+        event.end();
+      }
+      if (event != null && event.shouldCommit()) {
         // A region compiled outside a mapped pipeline (CodegenBackend.compile) has none.
         event.pipelineId = pipeline == null ? -1 : pipeline.id();
         event.firstOperatorId = region.operatorIds().getFirst();

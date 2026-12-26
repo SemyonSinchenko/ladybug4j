@@ -1,11 +1,21 @@
 /** Ladybug4j function: scalar, aggregate and table function definitions and kernels. */
 module io.github.semyonsinchenko.ladybug4j.function {
-  requires io.github.semyonsinchenko.ladybug4j.common;
-  requires io.github.semyonsinchenko.ladybug4j.re2j;
+  requires transitive io.github.semyonsinchenko.ladybug4j.common;
+  requires static io.github.semyonsinchenko.ladybug4j.re2j;
   requires static jdk.incubator.vector;
 
+  exports io.github.semyonsinchenko.ladybug4j.function to
+      io.github.semyonsinchenko.ladybug4j.benchmark,
+      io.github.semyonsinchenko.ladybug4j.binder,
+      io.github.semyonsinchenko.ladybug4j.codegen,
+      io.github.semyonsinchenko.ladybug4j.expression,
+      io.github.semyonsinchenko.ladybug4j.main,
+      io.github.semyonsinchenko.ladybug4j.optimizer,
+      io.github.semyonsinchenko.ladybug4j.planner,
+      io.github.semyonsinchenko.ladybug4j.processor;
+
   // Unstable SPI model: the descriptors and overloads a function library supplies.
-  exports io.github.semyonsinchenko.ladybug4j.function;
+  exports io.github.semyonsinchenko.ladybug4j.function.model;
   exports io.github.semyonsinchenko.ladybug4j.function.spi;
   exports io.github.semyonsinchenko.ladybug4j.function.aggregate to
       io.github.semyonsinchenko.ladybug4j.codegen,

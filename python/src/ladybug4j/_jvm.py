@@ -33,8 +33,6 @@ MANAGED_OPTION_PREFIXES = (
     "-XX:ErrorFile",
     "--add-modules",
     "--enable-native-access",
-    "--add-opens",
-    "--sun-misc-unsafe-memory-access",
 )
 
 # Options that size the heap or direct memory, or the physical memory the JVM sizes from; the
@@ -220,9 +218,6 @@ def _start_locked(configuration: StartConfiguration) -> str:
         "-Xlog:disable",
         f'-Xlog:all=warning:file="{directory / "jvm.log"}"',
         f"-XX:ErrorFile={directory / 'hs_err_pid%p.log'}",
-        # Arrow uses sun.misc.Unsafe; JDK 25 allows it but warns on the original standard
-        # error, which System.setErr does not redirect.
-        "--sun-misc-unsafe-memory-access=allow",
         *configuration.jvm_options,
     ]
     try:

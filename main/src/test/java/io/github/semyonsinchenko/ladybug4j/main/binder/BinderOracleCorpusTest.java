@@ -7,16 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderContracts;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -354,9 +354,9 @@ class BinderOracleCorpusTest {
               switch (reading) {
                 case BoundMatchClause match ->
                     match.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
-                case io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause unwind ->
+                case io.github.semyonsinchenko.ladybug4j.binder.bound.BoundUnwindClause unwind ->
                     collectFunctions(unwind.inExpression(), usedFunctions);
-                case io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause call ->
+                case io.github.semyonsinchenko.ladybug4j.binder.bound.BoundCallClause call ->
                     call.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
               }
             }

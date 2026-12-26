@@ -5,11 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedCasts;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedPatterns;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedTypes;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
@@ -25,8 +25,8 @@ import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.WritePath;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer;
@@ -243,7 +243,7 @@ class ProposalPlaceholderAuditTest {
             TestSchemas.benchmark(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator());
-    io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator root =
+    io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator root =
         Planner.plan(statement).root();
     io.github.semyonsinchenko.ladybug4j.optimizer.PassContext context =
         io.github.semyonsinchenko.ladybug4j.optimizer.PassContext.create(

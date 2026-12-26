@@ -1,5 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
+
 /**
  * Statistics-free retention: keeps distinct plans in canonical enumeration order, up to the native
  * cap per root join kind. Native checks {@code plans.size() > MAX_NUM_PLANS} with {@code

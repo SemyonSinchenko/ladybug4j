@@ -1,6 +1,6 @@
 /** Ladybug4j catalog: catalog model and its native decoder. */
 module io.github.semyonsinchenko.ladybug4j.catalog {
-  requires io.github.semyonsinchenko.ladybug4j.common;
+  requires transitive io.github.semyonsinchenko.ladybug4j.common;
 
   // Unstable SPI model: the logical plan optimizer rules rewrite.
   exports io.github.semyonsinchenko.ladybug4j.catalog;

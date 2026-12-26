@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
@@ -20,7 +21,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.TimeUnit;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -43,7 +43,7 @@ class CrossThreadPublicationTest {
   @Timeout(60)
   void publishedLeaseOutlivesTheProducerScopeAndShowsItsWrites(SegmentLifetimeMode mode)
       throws Exception {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope producerScope = MemoryScope.create("producer", ScopeRole.WORKER);
@@ -55,7 +55,7 @@ class CrossThreadPublicationTest {
       for (int i = 0; i < ROWS; i++) {
         vector.setLong(i, 100 + i);
       }
-      long baseline = allocator.getAllocatedMemory();
+      long baseline = allocator.allocatedBytes();
 
       // Retain into the consumer scope BEFORE closing the producer lease, then publish through
       // the queue: the registration and the queue handoff are the happens-before edges.
@@ -109,7 +109,7 @@ class CrossThreadPublicationTest {
       assertEquals(snapshot.leasesRetained(), snapshot.leasesReleased());
       assertEquals(0, snapshot.leasesOutstanding());
       assertEquals(0, snapshot.currentBytes());
-      assertEquals(baseline, allocator.getAllocatedMemory());
+      assertEquals(baseline, allocator.allocatedBytes());
     }
   }
 
@@ -118,7 +118,7 @@ class CrossThreadPublicationTest {
   @Timeout(60)
   void consumerLeaseCloseReturnsTheBytesToBaselineBeforeTheProducerScopeCloses(
       SegmentLifetimeMode mode) throws Exception {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope producerScope = MemoryScope.create("producer", ScopeRole.WORKER);
@@ -128,7 +128,7 @@ class CrossThreadPublicationTest {
           ValueVector.allocate(
               VectorLayout.fixedWidth(8, false), ROWS, state, governor, producerScope);
       vector.setLong(0, 41);
-      long baseline = allocator.getAllocatedMemory();
+      long baseline = allocator.allocatedBytes();
 
       BufferLease consumerLease = vector.valueBufferForPublication().owner().lease(consumerScope);
       SynchronousQueue<BufferLease> queue = new SynchronousQueue<>();
@@ -163,7 +163,7 @@ class CrossThreadPublicationTest {
       assertEquals(snapshot.leasesRetained(), snapshot.leasesReleased());
       assertEquals(0, snapshot.leasesOutstanding());
       assertEquals(0, snapshot.currentBytes());
-      assertEquals(baseline, allocator.getAllocatedMemory());
+      assertEquals(baseline, allocator.allocatedBytes());
     }
   }
 }

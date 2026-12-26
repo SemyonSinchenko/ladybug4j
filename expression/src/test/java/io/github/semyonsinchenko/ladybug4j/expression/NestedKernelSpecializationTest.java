@@ -10,10 +10,10 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

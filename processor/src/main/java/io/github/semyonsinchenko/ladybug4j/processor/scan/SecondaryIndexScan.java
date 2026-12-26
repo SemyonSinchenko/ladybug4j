@@ -33,7 +33,9 @@ import java.util.Map;
  * it. It evaluates the key once, looks up every visible row offset with that key in ascending
  * offset order, and emits the internal IDs and projected properties of exactly those rows, in
  * batches of at most one vector: the offsets mask a node scan of the table, which decodes only the
- * masked rows and skips windows without one. A null key yields no rows.
+ * masked rows and skips windows without one. A null key yields no rows. An index whose rebuild was
+ * denied answers the lookup by scanning its key column, reported as {@code SCAN} with the denial
+ * and scan-lookup counters, instead of failing the query.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each execution's shared state hands
  * out the single morsel once. The offset buffer is a worker-local primitive array sized by the
@@ -238,6 +240,8 @@ public final class SecondaryIndexScan implements PhysicalOperator {
       profile.recordIndexMode(
           operatorId, metrics.mode() == null ? plannedMode : metrics.mode().name());
       profile.add(QueryProfile.Metric.PAGES_READ, operatorId, metrics.pagesRead());
+      profile.add(QueryProfile.Metric.INDEX_REBUILD_DENIALS, operatorId, metrics.rebuildDenials());
+      profile.add(QueryProfile.Metric.INDEX_SCAN_LOOKUPS, operatorId, metrics.scanLookups());
       profile.add(QueryProfile.Metric.LOOKUPS, operatorId, 1);
       profile.add(QueryProfile.Metric.MATCHES, operatorId, found);
       for (int i = 0; i < found; i++) {

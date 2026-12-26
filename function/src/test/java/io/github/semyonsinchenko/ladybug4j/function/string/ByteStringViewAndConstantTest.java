@@ -3,16 +3,18 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.*;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 class ByteStringViewAndConstantTest {
   @Test
   void retainedInteriorAndEmptyViewsStayBoundedAndCloseDeterministically() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("views", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(1024, new MemoryMetrics());
       MemoryOwner owner = MemoryOwner.allocate(allocator, 16, MemoryPurpose.DATA, governor, scope);
@@ -62,7 +64,7 @@ class ByteStringViewAndConstantTest {
   @Test
   void nonNullByteLengthAndNotEqualsMatchNativeByteOracleCases() {
     byte[] bytes = "asciicafé".getBytes(StandardCharsets.UTF_8);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("native-string-scalars", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(1024, new MemoryMetrics());
       MemoryOwner owner =

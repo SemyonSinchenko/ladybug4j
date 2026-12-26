@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -644,8 +645,12 @@ class NestedArrowIpcTest {
           continue;
         }
         byte[] bytes = new byte[Math.toIntExact(buffer.length())];
-        for (int i = 0; i < bytes.length; i++) {
-          bytes[i] = buffer.retain().buffer().getByte(buffer.offset() + i);
+        try (RootAllocator reader = new RootAllocator(Long.MAX_VALUE)) {
+          ArrowBuf view =
+              ArrowForeignViews.view(
+                  buffer.retain(), reader, buffer.offset(), bytes.length, () -> {});
+          view.getBytes(0, bytes);
+          view.close();
         }
         slots.add(bytes);
       }

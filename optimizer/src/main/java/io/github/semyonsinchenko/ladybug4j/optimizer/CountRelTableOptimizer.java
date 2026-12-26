@@ -1,22 +1,22 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
-import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import java.util.Optional;
 
 /**

@@ -1,12 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -19,7 +20,7 @@ import java.util.TreeSet;
  * here; Ladybug4j walks groups in ascending position, so FlattenAllButOne keeps the lowest unflat
  * candidate unflat.
  */
-final class GroupDependencyAnalyzer {
+public final class GroupDependencyAnalyzer {
 
   private GroupDependencyAnalyzer() {}
 
@@ -97,7 +98,8 @@ final class GroupDependencyAnalyzer {
    * Native {@code GroupDependencyAnalyzer} with {@code collectDependentExpr}: the in-scope
    * expressions {@code expression} reads, in visit order, each once.
    */
-  static List<BoundExpression> dependentExpressions(Schema schema, BoundExpression expression) {
+  public static List<BoundExpression> dependentExpressions(
+      Schema schema, BoundExpression expression) {
     List<BoundExpression> result = new ArrayList<>();
     collect(schema, expression, result);
     return result;

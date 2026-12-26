@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
@@ -423,20 +424,22 @@ class AggregateAllocationTest {
             count,
             0,
             List.of(
-                keyValidity
-                    .retain()
-                    .exportView(
-                        allocator,
-                        keyValidity.offset(),
-                        (count + 7) / 8,
-                        releases::incrementAndGet),
-                keyValues
-                    .retain()
-                    .exportView(
-                        allocator, keyValues.offset(), count * 8L, releases::incrementAndGet)));
+                ArrowForeignViews.view(
+                    keyValidity.retain(),
+                    allocator,
+                    keyValidity.offset(),
+                    (count + 7) / 8,
+                    releases::incrementAndGet),
+                ArrowForeignViews.view(
+                    keyValues.retain(),
+                    allocator,
+                    keyValues.offset(),
+                    count * 8L,
+                    releases::incrementAndGet)));
         PublicationRetain region = table.retainEntryRegion(0, 0);
         retains.add(region);
-        ArrowBuf hashView = region.exportView(allocator, 0, count * 8L, releases::incrementAndGet);
+        ArrowBuf hashView =
+            ArrowForeignViews.view(region, allocator, 0, count * 8L, releases::incrementAndGet);
         hashes.loadFieldBuffers(
             new ArrowFieldNode(count, 0), List.of(allocator.getEmpty(), hashView));
         hashView.close();
@@ -448,21 +451,30 @@ class AggregateAllocationTest {
             count,
             nulls(table, sum, count),
             List.of(
-                region.exportView(allocator, sumSeen, (count + 7) / 8, releases::incrementAndGet),
-                region.exportView(allocator, sumValues, count * 16L, releases::incrementAndGet)));
+                ArrowForeignViews.view(
+                    region, allocator, sumSeen, (count + 7) / 8, releases::incrementAndGet),
+                ArrowForeignViews.view(
+                    region, allocator, sumValues, count * 16L, releases::incrementAndGet)));
         // MIN over strings: the Utf8View view column, its seen bitmap, and the store's buffers.
         long views = base + min.columnStart(capacity, 0);
         long minSeen = base + min.columnStart(capacity, 1);
         List<ArrowBuf> minBuffers = new ArrayList<>();
         minBuffers.add(
-            region.exportView(allocator, minSeen, (count + 7) / 8, releases::incrementAndGet));
-        minBuffers.add(region.exportView(allocator, views, count * 16L, releases::incrementAndGet));
+            ArrowForeignViews.view(
+                region, allocator, minSeen, (count + 7) / 8, releases::incrementAndGet));
+        minBuffers.add(
+            ArrowForeignViews.view(
+                region, allocator, views, count * 16L, releases::incrementAndGet));
         for (int b = 0; b < partitionStrings.bufferCount(); b++) {
           PublicationRetain buffer = partitionStrings.retainForPublication(b);
           retains.add(buffer);
           minBuffers.add(
-              buffer.exportView(
-                  allocator, 0, partitionStrings.buffer(b).byteSize(), releases::incrementAndGet));
+              ArrowForeignViews.view(
+                  buffer,
+                  allocator,
+                  0,
+                  partitionStrings.buffer(b).byteSize(),
+                  releases::incrementAndGet));
         }
         load(minVector, count, nulls(table, min, count), minBuffers);
         assertTrue(partitionStrings.bufferCount() > 0, "some minimum is longer than 12 bytes");

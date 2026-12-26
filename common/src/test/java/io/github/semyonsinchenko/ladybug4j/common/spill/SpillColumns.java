@@ -10,12 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.apache.arrow.vector.types.FloatingPointPrecision;
-import org.apache.arrow.vector.types.UnionMode;
-import org.apache.arrow.vector.types.pojo.ArrowType;
-import org.apache.arrow.vector.types.pojo.Field;
-import org.apache.arrow.vector.types.pojo.FieldType;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * Builds spill batches of every physical form spill files use, column by column, into governed
@@ -34,7 +28,7 @@ final class SpillColumns {
   private final MemoryScope scope;
   private final int skew;
   private final List<ScratchBuffers.Allocation> allocations = new ArrayList<>();
-  final List<Field> fields = new ArrayList<>();
+  final List<IpcField> fields = new ArrayList<>();
   final List<SpillBatch.FieldNode> nodes = new ArrayList<>();
   final List<MemorySegment> buffers = new ArrayList<>();
 
@@ -44,8 +38,8 @@ final class SpillColumns {
     this.skew = skew;
   }
 
-  Schema schema() {
-    return new Schema(fields);
+  List<IpcField> schema() {
+    return List.copyOf(fields);
   }
 
   SpillBatch batch(long rows) {
@@ -61,11 +55,9 @@ final class SpillColumns {
     allocations.clear();
   }
 
-  static Field field(String name, ArrowType type, String logicalType, Field... children) {
-    return new Field(
-        name,
-        new FieldType(true, type, null, Map.of("ladybug4j.logicalType", logicalType)),
-        List.of(children));
+  static IpcField field(String name, IpcType type, String logicalType, IpcField... children) {
+    return new IpcField(
+        name, true, type, List.of(children), Map.of("ladybug4j.logicalType", logicalType));
   }
 
   MemorySegment segment(long bytes) {
@@ -108,7 +100,7 @@ final class SpillColumns {
    * A fixed-width column of {@code width} bytes per value, value {@code i} filled from {@code
    * values[i]}.
    */
-  void fixed(Field field, int width, long[] values, boolean[] nulls) {
+  void fixed(IpcField field, int width, long[] values, boolean[] nulls) {
     fields.add(field);
     addFixed(width, values, nulls);
   }
@@ -127,7 +119,7 @@ final class SpillColumns {
   }
 
   void bits(String name, boolean[] values, boolean[] nulls) {
-    fields.add(field(name, ArrowType.Bool.INSTANCE, "BOOL"));
+    fields.add(field(name, new IpcType.Bool(), "BOOL"));
     node(values.length, nulls);
     buffers.add(validity(nulls));
     MemorySegment data = segment((values.length + 7) / 8);
@@ -143,7 +135,7 @@ final class SpillColumns {
   }
 
   void largeUtf8(String name, String[] values) {
-    fields.add(field(name, ArrowType.LargeUtf8.INSTANCE, "STRING"));
+    fields.add(field(name, new IpcType.LargeUtf8(), "STRING"));
     boolean[] nulls = new boolean[values.length];
     for (int i = 0; i < values.length; i++) {
       nulls[i] = values[i] == null;
@@ -175,10 +167,10 @@ final class SpillColumns {
     fields.add(
         field(
             name,
-            ArrowType.Struct.INSTANCE,
+            new IpcType.Struct(),
             "INTERNAL_ID",
-            field("offset", new ArrowType.Int(64, true), "INT64"),
-            field("table", new ArrowType.Int(64, true), "INT64")));
+            field("offset", new IpcType.Int(64, true), "INT64"),
+            field("table", new IpcType.Int(64, true), "INT64")));
     node(offsets.length, nulls);
     buffers.add(validity(nulls));
     addLongs(offsets);
@@ -200,9 +192,9 @@ final class SpillColumns {
     fields.add(
         field(
             name,
-            ArrowType.List.INSTANCE,
+            new IpcType.ListType(),
             "LIST",
-            field("item", new ArrowType.Int(32, true), "INT32")));
+            field("item", new IpcType.Int(32, true), "INT32")));
     boolean[] nulls = new boolean[lists.length];
     for (int i = 0; i < lists.length; i++) {
       nulls[i] = lists[i] == null;
@@ -237,9 +229,9 @@ final class SpillColumns {
     fields.add(
         field(
             name,
-            new ArrowType.FixedSizeList(size),
+            new IpcType.FixedSizeList(size),
             "ARRAY",
-            field("item", new ArrowType.Int(64, true), "INT64")));
+            field("item", new IpcType.Int(64, true), "INT64")));
     int length = flat.length / size;
     nodes.add(new SpillBatch.FieldNode(length, 0));
     buffers.add(MemorySegment.ofArray(new byte[0]));
@@ -251,34 +243,31 @@ final class SpillColumns {
     fields.add(
         field(
             name,
-            ArrowType.Struct.INSTANCE,
+            new IpcType.Struct(),
             "STRUCT",
-            field("a", new ArrowType.Int(64, true), "INT64"),
-            field("b", new ArrowType.FixedSizeBinary(16), "INTERVAL")));
+            field("a", new IpcType.Int(64, true), "INT64"),
+            field("b", new IpcType.FixedSizeBinary(16), "INTERVAL")));
     node(values.length, nulls);
     buffers.add(validity(nulls));
     addLongs(values);
     addFixed(16, values, new boolean[values.length]);
   }
 
-  /** A map of INT64 keys to DOUBLE values: offsets and a struct of entries. */
+  /**
+   * A map of INT64 keys to DOUBLE values as spill writes it: a list of non-null entry structs, the
+   * DOUBLE as its eight bytes.
+   */
   void map(String name, int[] counts) {
-    Field entries =
-        new Field(
+    IpcField entries =
+        new IpcField(
             "entries",
-            FieldType.notNullable(ArrowType.Struct.INSTANCE),
+            false,
+            new IpcType.Struct(),
             List.of(
-                new Field("key", FieldType.notNullable(new ArrowType.Int(64, true)), List.of()),
-                field(
-                    "value",
-                    new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE),
-                    "DOUBLE")));
-    fields.add(
-        new Field(
-            name,
-            new FieldType(
-                true, new ArrowType.Map(false), null, Map.of("ladybug4j.logicalType", "MAP")),
-            List.of(entries)));
+                IpcField.leaf("key", false, new IpcType.Int(64, true)),
+                field("value", new IpcType.Int(64, true), "DOUBLE")),
+            Map.of());
+    fields.add(field(name, new IpcType.ListType(), "MAP", entries));
     node(counts.length, new boolean[counts.length]);
     buffers.add(MemorySegment.ofArray(new byte[0]));
     MemorySegment offsets = segment((counts.length + 1L) * 4);
@@ -302,16 +291,12 @@ final class SpillColumns {
   /** A dense union of an INT64 member and a STRING member; even rows pick the first. */
   void denseUnion(String name, int rows) {
     fields.add(
-        new Field(
+        field(
             name,
-            new FieldType(
-                true,
-                new ArrowType.Union(UnionMode.Dense, new int[] {0, 1}),
-                null,
-                Map.of("ladybug4j.logicalType", "UNION")),
-            List.of(
-                field("i", new ArrowType.Int(64, true), "INT64"),
-                field("s", ArrowType.LargeUtf8.INSTANCE, "STRING"))));
+            new IpcType.DenseUnion(new int[] {0, 1}),
+            "UNION",
+            field("i", new IpcType.Int(64, true), "INT64"),
+            field("s", new IpcType.LargeUtf8(), "STRING")));
     nodes.add(new SpillBatch.FieldNode(rows, 0));
     MemorySegment types = segment(rows);
     MemorySegment offsets = segment(rows * 4L);
@@ -334,7 +319,7 @@ final class SpillColumns {
       strings[i] = "member " + i;
     }
     // The STRING member's field was added with the union; only its node and buffers follow.
-    List<Field> saved = new ArrayList<>(fields);
+    List<IpcField> saved = new ArrayList<>(fields);
     largeUtf8("ignored", strings);
     fields.clear();
     fields.addAll(saved);

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import java.io.IOException;
@@ -38,8 +39,8 @@ class TableExportTest {
   private ClientTable roundTrip(ClientTable table) {
     return ArrowStreams.table(
         address -> {
-          ResultStreamReader reader = TableExport.stream(table, "test", memory);
-          Data.exportArrayStream(ArrowExport.allocator(), reader, ArrowArrayStream.wrap(address));
+          ResultStream reader = TableExport.stream(table, "test", memory);
+          ArrowCData.exportStream(reader, ArrowCData.streamStruct(address));
           reader.export().commit();
           assertTrue(
               memory.status().pool(MemoryPool.CLIENT_RESULTS).currentBytes() > 0
@@ -92,8 +93,8 @@ class TableExportTest {
                 ClientTable.Column.strings("text", strings)));
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
-      ResultStreamReader reader = TableExport.stream(table, "test", memory);
-      Data.exportArrayStream(ArrowExport.allocator(), reader, stream);
+      ResultStream reader = TableExport.stream(table, "test", memory);
+      ArrowCData.exportStream(reader, ArrowCData.streamStruct(stream.memoryAddress()));
       reader.export().commit();
       try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
         assertTrue(imported.loadNextBatch());

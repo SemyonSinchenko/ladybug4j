@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.RetainedBytes;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -68,7 +69,7 @@ class ResultSetPoolNestedTest {
       NestedPublication.Buffer published = publication.nodes().get(3).buffers().get(1);
       assertEquals(
           77,
-          published.retain().buffer().getLong(published.offset()),
+          RetainedBytes.getLong(published.retain(), published.offset()),
           "the published child keeps its bytes");
       next.close();
       publication.close();

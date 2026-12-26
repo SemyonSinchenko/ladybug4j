@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.StatisticsProvider;
 import java.util.Map;
 

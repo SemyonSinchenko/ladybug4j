@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
@@ -141,13 +142,15 @@ class HashTableChunkAllocationTest {
       assertTrue(values.offset() > 0, "the values are a slice after the entry region");
       AtomicInteger views = new AtomicInteger();
       ArrowBuf validityView =
-          validity
-              .retain()
-              .exportView(allocator, validity.offset(), (count + 7) / 8, views::incrementAndGet);
+          ArrowForeignViews.view(
+              validity.retain(),
+              allocator,
+              validity.offset(),
+              (count + 7) / 8,
+              views::incrementAndGet);
       ArrowBuf valueView =
-          values
-              .retain()
-              .exportView(allocator, values.offset(), count * 8L, views::incrementAndGet);
+          ArrowForeignViews.view(
+              values.retain(), allocator, values.offset(), count * 8L, views::incrementAndGet);
       long partitionBytes = fixture.table.partitionBytes(0);
       long outstanding = governor.outstandingBytes();
       fixture.table.releasePartition(0);

@@ -268,6 +268,7 @@ class IndexPlaceholderTest {
             IndexAccessMode.SCAN,
             false,
             true,
+            false,
             0,
             "composite indexes are placeholders",
             new IndexDescriptor.IndexAccessPath(

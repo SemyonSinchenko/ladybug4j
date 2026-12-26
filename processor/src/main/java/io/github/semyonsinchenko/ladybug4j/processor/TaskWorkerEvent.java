@@ -50,17 +50,4 @@ final class TaskWorkerEvent extends jdk.jfr.Event {
           + " for a resumed segment of a streamed worker")
   @Timespan
   long setupNanos;
-
-  /** The submission time a job carries while this event is disabled. */
-  static final long UNTIMED = Long.MIN_VALUE;
-
-  /** The submission time of a job: {@link System#nanoTime()} if {@code timed}. */
-  static long submissionTime(boolean timed) {
-    return timed ? System.nanoTime() : UNTIMED;
-  }
-
-  /** The queue wait of a job submitted at {@code submitted} that started at {@code started}. */
-  static long queuedSince(long submitted, long started) {
-    return submitted == UNTIMED ? 0 : started - submitted;
-  }
 }

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
@@ -52,7 +53,7 @@ class QueryResultExportTest {
   @BeforeEach
   void open() {
     consumer = new RootAllocator();
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
     database =
         Database.open(
             NativeFixtures.benchmarkDatabase(),
@@ -63,7 +64,7 @@ class QueryResultExportTest {
   void everythingReleased() {
     database.close();
     consumer.close();
-    assertEquals(exportAllocatorBaseline, ArrowExport.allocator().getAllocatedMemory());
+    assertEquals(exportAllocatorBaseline, ArrowCData.liveBlockBytes());
   }
 
   private long clientResultBytes() {

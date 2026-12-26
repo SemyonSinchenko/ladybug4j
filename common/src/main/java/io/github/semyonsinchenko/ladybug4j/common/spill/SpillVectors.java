@@ -15,10 +15,6 @@ import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.apache.arrow.vector.types.UnionMode;
-import org.apache.arrow.vector.types.pojo.ArrowType;
-import org.apache.arrow.vector.types.pojo.Field;
-import org.apache.arrow.vector.types.pojo.FieldType;
 
 /**
  * Spill forms of canonical, base-zero value trees: the Arrow field of a {@link VectorLayout}, the
@@ -47,77 +43,71 @@ public final class SpillVectors {
   private SpillVectors() {}
 
   /** The Arrow field of a tree of {@code layout}, named {@code name}, its layout in metadata. */
-  static Field field(String name, VectorLayout layout) {
-    Field field = node(name, layout);
-    return new Field(
-        name,
-        new FieldType(
-            field.isNullable(), field.getType(), null, Map.of(LAYOUT_KEY, layout.toString())),
-        field.getChildren());
+  static IpcField field(String name, VectorLayout layout) {
+    return node(name, layout).withMetadata(Map.of(LAYOUT_KEY, layout.toString()));
   }
 
-  private static Field node(String name, VectorLayout layout) {
+  private static IpcField node(String name, VectorLayout layout) {
     boolean nullable = layout.nullable();
     return switch (layout.form()) {
-      case FIXED_WIDTH -> leaf(name, nullable, fixedType(layout.byteWidth()));
-      case BOOLEAN -> leaf(name, nullable, ArrowType.Bool.INSTANCE);
-      case UTF8 -> leaf(name, nullable, ArrowType.Utf8.INSTANCE);
+      case FIXED_WIDTH -> IpcField.leaf(name, nullable, fixedType(layout.byteWidth()));
+      case BOOLEAN -> IpcField.leaf(name, nullable, new IpcType.Bool());
+      case UTF8 -> IpcField.leaf(name, nullable, new IpcType.Utf8());
       case INTERNAL_ID -> internalIdField(name, nullable);
       case LIST ->
-          new Field(
+          new IpcField(
               name,
-              new FieldType(nullable, ArrowType.List.INSTANCE, null),
-              List.of(node("item", layout.child(0))));
+              nullable,
+              new IpcType.ListType(),
+              List.of(node("item", layout.child(0))),
+              Map.of());
       case FIXED_LIST ->
-          new Field(
+          new IpcField(
               name,
-              new FieldType(nullable, new ArrowType.FixedSizeList(layout.listSize()), null),
-              List.of(node("item", layout.child(0))));
+              nullable,
+              new IpcType.FixedSizeList(layout.listSize()),
+              List.of(node("item", layout.child(0))),
+              Map.of());
       case STRUCT -> {
-        List<Field> children = new ArrayList<>();
+        List<IpcField> children = new ArrayList<>();
         for (int c = 0; c < layout.childCount(); c++) {
           children.add(node(layout.names().get(c), layout.child(c)));
         }
-        yield new Field(name, new FieldType(nullable, ArrowType.Struct.INSTANCE, null), children);
+        yield new IpcField(name, nullable, new IpcType.Struct(), children, Map.of());
       }
       case DENSE_UNION -> {
-        List<Field> members = new ArrayList<>();
+        List<IpcField> members = new ArrayList<>();
         int[] typeIds = new int[layout.childCount()];
         for (int c = 0; c < layout.childCount(); c++) {
           members.add(node(layout.names().get(c), layout.child(c)));
           typeIds[c] = c;
         }
-        Field union =
-            new Field(
-                "union",
-                new FieldType(false, new ArrowType.Union(UnionMode.Dense, typeIds), null),
-                members);
-        yield new Field(name, new FieldType(true, ArrowType.Struct.INSTANCE, null), List.of(union));
+        IpcField union =
+            new IpcField("union", false, new IpcType.DenseUnion(typeIds), members, Map.of());
+        yield new IpcField(name, true, new IpcType.Struct(), List.of(union), Map.of());
       }
       case UNSUPPORTED -> throw new IllegalArgumentException("unsupported layout " + layout);
     };
   }
 
   /** The Arrow type of a fixed width: a signed integer of 1, 2, 4 or 8 bytes, else binary. */
-  static ArrowType fixedType(int width) {
+  static IpcType fixedType(int width) {
     return switch (width) {
-      case 1, 2, 4, 8 -> new ArrowType.Int(8 * width, true);
-      default -> new ArrowType.FixedSizeBinary(width);
+      case 1, 2, 4, 8 -> new IpcType.Int(8 * width, true);
+      default -> new IpcType.FixedSizeBinary(width);
     };
   }
 
   /** The Arrow field of an internal ID: a struct of {@code table} and {@code offset}. */
-  static Field internalIdField(String name, boolean nullable) {
-    return new Field(
+  static IpcField internalIdField(String name, boolean nullable) {
+    return new IpcField(
         name,
-        new FieldType(nullable, ArrowType.Struct.INSTANCE, null),
+        nullable,
+        new IpcType.Struct(),
         List.of(
-            leaf("table", false, new ArrowType.Int(64, true)),
-            leaf("offset", false, new ArrowType.Int(64, true))));
-  }
-
-  private static Field leaf(String name, boolean nullable, ArrowType type) {
-    return new Field(name, new FieldType(nullable, type, null), List.of());
+            IpcField.leaf("table", false, new IpcType.Int(64, true)),
+            IpcField.leaf("offset", false, new IpcType.Int(64, true))),
+        Map.of());
   }
 
   /**

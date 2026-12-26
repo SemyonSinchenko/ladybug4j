@@ -66,11 +66,11 @@ The contract graph SHALL keep the order parser, binder, logical planner, optimiz
 - **THEN** `EXPLAIN` shows that operator, the operator owns the state and buffers the kernel reads and writes, and the kernel retains none of them after its call
 
 ### Requirement: Support status metadata
-Every public contract SHALL have exactly one support entry with status `IMPLEMENTED` (all declared behaviour supported for its listed scope), `PARTIAL` (a named supported subset; the rest rejected deterministically), or `PLACEHOLDER` (metadata and deterministic unsupported behaviour only), its supported versions and types where applicable, a globally unique stable diagnostic identifier, and its ownership classes. Unsupported paths SHALL use one stable unsupported-feature error type.
+Every public contract, a public top-level type of an unqualified-exported package, SHALL have exactly one support entry under its module's area (`api` for the user API) with status `IMPLEMENTED` (all declared behaviour supported for its listed scope), `PARTIAL` (a named supported subset; the rest rejected deterministically), or `PLACEHOLDER` (metadata and deterministic unsupported behaviour only), its supported versions and types where applicable, a globally unique stable diagnostic identifier, and its ownership classes. Entries for internal types and entries that name a capability rather than a type are capability claims: allowed, with the same fields, but not required. Unsupported paths SHALL use one stable unsupported-feature error type.
 
 #### Scenario: Metadata is complete and unambiguous
-- **WHEN** the complete support registry is validated
-- **THEN** every public contract appears exactly once, diagnostic identifiers are unique, required fields are complete, and unregistered or multiply registered contracts fail the check
+- **WHEN** the complete support registry is validated against the compiled module descriptors
+- **THEN** every public top-level type of every unqualified export appears exactly once under its area, no contract is registered twice, diagnostic identifiers are unique, required fields are complete, and an unregistered public contract fails the check
 
 #### Scenario: Status agrees with callable behavior
 - **WHEN** a contract's support status and callable paths are compared
@@ -133,7 +133,7 @@ The contract SHALL contain one limits file with every engine-wide default limit 
 - **THEN** there is one share for each of `PAGE_CACHE`, `EXECUTION`, `CLIENT_RESULTS`, and `DERIVED`, each between 1 and 100 percent, summing to 100
 
 ### Requirement: Plugin registration
-Every extension point (storage providers, functions, optimizer rules, result sinks, byte sources) SHALL register into one per-database registry, explicitly through the database options, in the order given. A database SHALL also load `ServiceLoader` providers of the same interfaces into that registry when, and only when, an option enables discovery; discovery SHALL be off by default, so the class path never changes a plan silently. Built-in implementations SHALL register explicitly through the same registry and SHALL NOT be declared with `provides`. An extension interface SHALL live in an unqualified-exported `spi` package whose public signatures name only API, `spi`, JDK and Arrow types and the types of its model packages: existing packages exported unqualified as unstable because the extension exchanges their types (for optimizer rules: `optimizer`, `planner`, `binder`, `catalog`, `common.types` and `common.contract`). The set of unqualified exports SHALL be pinned by an architecture test, and a change that adds an SPI names the model packages it exports.
+Every extension point (storage providers, functions, optimizer rules, result sinks, byte sources) SHALL register into one per-database registry, explicitly through the database options, in the order given. A database SHALL also load `ServiceLoader` providers of the same interfaces into that registry when, and only when, an option enables discovery; discovery SHALL be off by default, so the class path never changes a plan silently. Built-in implementations SHALL register explicitly through the same registry and SHALL NOT be declared with `provides`. An extension interface SHALL live in an unqualified-exported `spi` package whose public signatures name only API, `spi`, JDK and Arrow types and the types of its model packages: packages exported unqualified as unstable because extensions exchange their types. The model packages SHALL hold the model, not the engine that produces it: `planner.plan` (the logical plan), `binder.bound` (the bound statement), `function.model` (function descriptors and overloads), `optimizer.estimate` (statistics and the cardinality estimator), `catalog`, `storage`, and `common.types`, `common.contract`, `common.vector` and `common.memory`; the `planner`, `binder`, `optimizer` and `function` packages SHALL be exported only to named modules. Every engine type reachable from a public `spi` type, through supertypes, permitted subclasses, public nested types and public or protected member signatures and declared exceptions, SHALL lie in an unqualified export, apart from a pinned list of known leaks, each with its reason, that may only shrink. The set of unqualified exports SHALL be pinned by an architecture test, and a change that adds an SPI names the model packages it exports. A module SHALL require transitively every other project module and every Arrow module whose types the public signatures of its unqualified exports name, so a consumer that requires one module reads every type its exported signatures name.
 
 #### Scenario: Discovery is off by default
 - **WHEN** a provider jar for an extension interface is on the class or module path and a database opens with default options
@@ -146,3 +146,11 @@ Every extension point (storage providers, functions, optimizer rules, result sin
 #### Scenario: SPI signatures stay inside the public surface
 - **WHEN** the public signatures of every type in an unqualified-exported `spi` package are read from the compiled classes
 - **THEN** each names only types of unqualified-exported packages, Arrow or the JDK, and the unqualified exports equal the pinned set
+
+#### Scenario: The SPI closure stays inside the public surface
+- **WHEN** the engine types reachable from every public `spi` type are collected transitively from the compiled classes of all modules
+- **THEN** each lies in an unqualified-exported package or in a package of the pinned known-leak list, and every package of that list is still reached
+
+#### Scenario: A consumer reads every type an exported signature names
+- **WHEN** the public signatures of every public type in an unqualified-exported package are read from the compiled classes
+- **THEN** every other project module or Arrow module they name is required transitively by the declaring module's descriptor

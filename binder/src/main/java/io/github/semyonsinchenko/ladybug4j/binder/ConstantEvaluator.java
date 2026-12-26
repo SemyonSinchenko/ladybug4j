@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 
 /**
  * Bind-time evaluation of a constant expression that involves list values, as native {@code

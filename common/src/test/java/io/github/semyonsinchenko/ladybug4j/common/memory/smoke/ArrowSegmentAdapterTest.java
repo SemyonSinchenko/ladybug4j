@@ -10,13 +10,13 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -29,7 +29,7 @@ class ArrowSegmentAdapterTest {
 
   @Test
   void oneAddressFromAllocationThroughVectorLoadStore() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("smoke", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryOwner owner =
@@ -57,7 +57,7 @@ class ArrowSegmentAdapterTest {
 
   @Test
   void ownerCloseRejectsNewLeasesButExistingLeaseKeepsMemoryAlive() {
-    RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    NativeAllocator allocator = new NativeAllocator();
     try {
       MemoryScope scope = MemoryScope.create("smoke-close", ScopeRole.WORKER);
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -68,7 +68,7 @@ class ArrowSegmentAdapterTest {
       owner.close();
       owner.close();
       assertThrows(IllegalStateException.class, owner::lease);
-      assertEquals(256, allocator.getAllocatedMemory());
+      assertEquals(256, allocator.allocatedBytes());
 
       handedOut.set(ValueLayout.JAVA_BYTE, 0, (byte) 42);
       assertEquals(42, handedOut.get(ValueLayout.JAVA_BYTE, 0));
@@ -77,7 +77,7 @@ class ArrowSegmentAdapterTest {
       lease.close();
       assertThrows(IllegalStateException.class, lease::segment);
       assertThrows(IllegalStateException.class, () -> handedOut.get(ValueLayout.JAVA_BYTE, 0));
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       scope.close();
     } finally {
       allocator.close();
@@ -86,7 +86,7 @@ class ArrowSegmentAdapterTest {
 
   @Test
   void arrowMemoryIsReleasedOnlyWhenFinalLeaseCloses() {
-    RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    NativeAllocator allocator = new NativeAllocator();
     try {
       MemoryScope scope = MemoryScope.create("smoke-release", ScopeRole.WORKER);
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -96,11 +96,11 @@ class ArrowSegmentAdapterTest {
       assertTrue(first.segment().isNative());
 
       owner.close();
-      assertEquals(512, allocator.getAllocatedMemory());
+      assertEquals(512, allocator.allocatedBytes());
       first.close();
-      assertEquals(512, allocator.getAllocatedMemory());
+      assertEquals(512, allocator.allocatedBytes());
       second.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       scope.close();
     } finally {
       allocator.close();
@@ -109,7 +109,7 @@ class ArrowSegmentAdapterTest {
 
   @Test
   void leaseBoundsAreChecked() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("smoke-bounds", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);

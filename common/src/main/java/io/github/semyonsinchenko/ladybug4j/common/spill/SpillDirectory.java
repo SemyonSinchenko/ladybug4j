@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * The spill files of one execution, in its own subdirectory of the database's owner directory. File
@@ -48,14 +47,14 @@ public final class SpillDirectory implements AutoCloseable {
    *     (nothing is created then), if the file cannot be created, or if the space is exhausted
    */
   public SpillWriter newFile(String label, SpillSchema schema, MemoryMetrics metrics) {
-    return newArrowFile(label, schema.arrow(), metrics);
+    return newArrowFile(label, schema.fields(), metrics);
   }
 
   /**
-   * Creates a new spill file labelled {@code label} with an Arrow schema; see {@link
+   * Creates a new spill file labelled {@code label} with the IPC fields of its schema; see {@link
    * #newFile(String, SpillSchema, MemoryMetrics)}.
    */
-  SpillWriter newArrowFile(String label, Schema schema, MemoryMetrics metrics) {
+  SpillWriter newArrowFile(String label, List<IpcField> schema, MemoryMetrics metrics) {
     if (label == null || !LABEL.matcher(label).matches()) {
       throw new SpillException("invalid spill file label: " + label);
     }

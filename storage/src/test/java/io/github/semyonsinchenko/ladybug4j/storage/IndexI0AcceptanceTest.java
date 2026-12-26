@@ -191,30 +191,111 @@ class IndexI0AcceptanceTest {
     }
   }
 
+  /**
+   * A rebuild denied during a lookup degrades to a scan of the key column instead of failing; every
+   * benchmark equality case returns its native-captured offsets, disclosed as {@code SCAN}, while a
+   * range scan on the denied index still fails with the stable diagnostic.
+   */
   @Test
-  void deniedRebuildDisclosesScanAndServesNoIndexResult() {
+  void deniedRebuildServesEqualityLookupsByScanningTheKeyColumn() {
+    Map<String, Object> manifest = IndexFixtures.manifest();
     try (MemoryScope scope = MemoryScope.create("index-i0-scan", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(1, new MemoryMetrics());
+      MemoryGovernor keyGovernor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
         NodeTable person = opened.table("Person");
         assertEquals(null, person.storageIndex("personFirstName"));
-        IndexDescriptor descriptor = person.indexDescriptor("personFirstName");
-        assertFalse(descriptor.selectable());
-        assertEquals(IndexAccessMode.SCAN, descriptor.effectiveMode());
-        assertTrue(descriptor.accessPath().reason().contains("rebuild denied"));
-        MemoryGovernor keyGovernor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
-        try (ValueVector key = keyVector("Alice", "STRING", keyGovernor, scope);
-            IndexReadContext context = new IndexReadContext(keyGovernor)) {
+        IndexDescriptor denied = person.indexDescriptor("personFirstName");
+        assertFalse(denied.selectable());
+        assertTrue(denied.scanLookups());
+        assertEquals(IndexAccessMode.SCAN, denied.effectiveMode());
+        assertTrue(denied.accessPath().reason().contains("rebuild denied"));
+        int cases = 0;
+        for (Object raw : IndexFixtures.asList(manifest.get("indexes"))) {
+          Map<String, Object> facts = IndexFixtures.asMap(raw);
+          String name = String.valueOf(facts.get("name"));
+          if (!BENCHMARK_INDEXES.contains(name)) {
+            continue;
+          }
+          String keyType = String.valueOf(facts.get("keyType"));
+          NodeTable table = opened.table(String.valueOf(facts.get("table")));
+          for (Object lookupRaw : IndexFixtures.asList(facts.get("lookupCases"))) {
+            Map<String, Object> lookup = IndexFixtures.asMap(lookupRaw);
+            long[] expected = offsets(IndexFixtures.asList(lookup.get("expectedOffsets")));
+            try (ValueVector key = keyVector(lookup.get("key"), keyType, keyGovernor, scope);
+                IndexReadContext context = table.newIndexReadContext(keyGovernor)) {
+              long[] out = new long[expected.length + 4];
+              assertEquals(
+                  expected.length,
+                  table.lookupSecondary(name, key, 0, out, out.length, context),
+                  name + " " + lookup.get("key"));
+              assertArrayEquals(expected, Arrays.copyOf(out, expected.length), name);
+              IndexMetrics.Snapshot read = context.metrics().snapshot();
+              assertEquals(IndexAccessMode.SCAN, read.mode(), name);
+              assertEquals(1, read.scanLookups(), name);
+              assertEquals(expected.length, read.entriesReturned(), name);
+              if (expected.length > 1) {
+                assertEquals(
+                    1, table.lookupSecondary(name, key, 0, out, 1, context), name + " capped");
+                assertEquals(expected[0], out[0], name + " capped");
+                assertTrue(context.truncated(), name + " capped");
+              }
+              cases++;
+            }
+            assertEquals(IndexAccessMode.SCAN, table.indexDescriptor(name).effectiveMode());
+            assertTrue(table.indexDescriptor(name).scanLookups(), name);
+          }
+        }
+        assertTrue(cases >= BENCHMARK_INDEXES.size(), "every benchmark index has a lookup case");
+        try (ValueVector key = IndexStoreSmokeTest.longVector(keyGovernor, scope, 42);
+            ValueVector missing = IndexStoreSmokeTest.longVector(keyGovernor, scope, -7);
+            ValueVector lower = keyVector("A", "STRING", keyGovernor, scope);
+            ValueVector upper = keyVector("C", "STRING", keyGovernor, scope);
+            IndexReadContext context = person.newIndexReadContext(keyGovernor)) {
+          assertEquals(41, person.lookupPrimaryKey(key, 0, context));
+          assertEquals(-1, person.lookupPrimaryKey(missing, 0, context));
+          assertTrue(person.indexDescriptor("_PK").scanLookups());
           long[] out = new long[4];
-          UnsupportedFeatureException failure =
+          UnsupportedFeatureException range =
               assertThrows(
                   UnsupportedFeatureException.class,
                   () ->
-                      person.lookupSecondary("personFirstName", key, 0, out, out.length, context));
-          assertEquals("LBJ-storage-index", failure.diagnosticId());
-          assertTrue(failure.getMessage().contains("SCAN"), failure.getMessage());
+                      person.scanSecondaryRange(
+                          "personFirstName", lower, 0, true, upper, 0, false, out, 4, context));
+          assertEquals("LBJ-storage-index", range.diagnosticId());
+          assertTrue(range.getMessage().contains("SCAN"), range.getMessage());
         }
+        assertEquals(0, governor.outstandingBytes(), "no denied rebuild byte stays reserved");
+      }
+    }
+  }
+
+  @Test
+  void aNullKeyEqualsNothingOnADeniedRebuild() {
+    try (MemoryScope scope = MemoryScope.create("index-i0-scan-null", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(1, new MemoryMetrics());
+      MemoryGovernor keyGovernor = new MemoryGovernor(64L << 20, new MemoryMetrics());
+      try (IndexFixtures.Opened opened =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED);
+          ValueVector key =
+              ValueVector.allocate(
+                  VectorLayout.utf8(true),
+                  1,
+                  DataChunkState.create(1, keyGovernor, scope),
+                  keyGovernor,
+                  scope);
+          IndexReadContext context = opened.table("Person").newIndexReadContext(keyGovernor)) {
+        key.setNull(0);
+        key.setBaseAndCount(0, 1);
+        long[] out = new long[4];
+        assertEquals(
+            0,
+            opened
+                .table("Person")
+                .lookupSecondary("personFirstName", key, 0, out, out.length, context));
+        assertEquals(IndexAccessMode.SCAN, context.metrics().snapshot().mode());
+        assertEquals(1, context.metrics().snapshot().rebuildDenials());
       }
     }
   }

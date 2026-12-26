@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -20,7 +18,7 @@ class MemoryTransactionTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void roundedOverheadCannotExceedTheHardLimit(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(3, metrics, mode);
       // A 3-byte request rounds to a 4-byte target; admission reserves the rounded target, so the
@@ -38,14 +36,14 @@ class MemoryTransactionTest {
       assertTrue(denied.getMessage().contains("memory limit denied"));
       assertEquals(0, metrics.snapshot().currentBytes());
       assertEquals(0, metrics.snapshot().reservedBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void allocationIntoAClosedScopeRollsEverythingBack(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope scope = MemoryScope.create("closed", ScopeRole.WORKER);
@@ -54,7 +52,7 @@ class MemoryTransactionTest {
           IllegalStateException.class,
           () -> MemoryOwner.allocate(allocator, 8, MemoryPurpose.DATA, governor, scope));
       ExecutionEnd.release(governor);
-      assertEquals(0, allocator.getAllocatedMemory(), "the buffer rolled back");
+      assertEquals(0, allocator.allocatedBytes(), "the buffer rolled back");
       assertEquals(0, metrics.snapshot().currentBytes(), "the reservation rolled back");
       assertEquals(0, metrics.snapshot().ownersAllocated());
     }
@@ -63,16 +61,16 @@ class MemoryTransactionTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void adoptionIntoAClosedScopeClosesTheCallerBufferAndRollsBack(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope scope = MemoryScope.create("closed", ScopeRole.WORKER);
       scope.close();
-      ArrowBuf adopted = allocator.buffer(16);
+      NativeBuffer adopted = allocator.buffer(16);
       assertThrows(
           IllegalStateException.class,
           () -> MemoryOwner.adopt(adopted, MemoryPurpose.DATA, governor, scope));
-      assertEquals(0, allocator.getAllocatedMemory(), "the adopted buffer closed transactionally");
+      assertEquals(0, allocator.allocatedBytes(), "the adopted buffer closed transactionally");
       assertEquals(0, metrics.snapshot().currentBytes());
       assertEquals(0, metrics.snapshot().ownersAllocated());
     }
@@ -81,7 +79,7 @@ class MemoryTransactionTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void leaseRegistrationFailureRollsTheRetainBack(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope ownerScope = MemoryScope.create("owner", ScopeRole.WORKER);
@@ -93,7 +91,7 @@ class MemoryTransactionTest {
       assertEquals(0, owner.activeLeases(), "the retain rolled back");
       owner.close();
       ExecutionEnd.release(governor);
-      assertEquals(0, allocator.getAllocatedMemory(), "no reference outlives the owner");
+      assertEquals(0, allocator.allocatedBytes(), "no reference outlives the owner");
       assertEquals(0, metrics.snapshot().currentBytes());
       assertEquals(metrics.snapshot().leasesRetained(), metrics.snapshot().leasesReleased());
     }

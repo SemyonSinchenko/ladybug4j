@@ -2,13 +2,14 @@ import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
     id("ladybug4j.incubator-vector")
     id("ladybug4j.jmh")
     `java-test-fixtures`
 }
 
 dependencies {
-    implementation(project(":common"))
+    api(project(":common"))
     implementation(project(":re2j"))
     testImplementation(testFixtures(project(":common")))
     testFixturesImplementation(project(":common"))

@@ -102,6 +102,14 @@ public final class QueryResult implements AutoCloseable {
     }
   }
 
+  /**
+   * Whether every unit was handed out and the query ended successfully, so {@link #nextUnit()}
+   * returns {@code null} without waiting; never waits.
+   */
+  public boolean exhausted() {
+    return stream.exhausted();
+  }
+
   /** The name of the result format the execution writes. */
   public String format() {
     return stream.format();

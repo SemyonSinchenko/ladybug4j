@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer.spi;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import java.util.Optional;
 
 /**

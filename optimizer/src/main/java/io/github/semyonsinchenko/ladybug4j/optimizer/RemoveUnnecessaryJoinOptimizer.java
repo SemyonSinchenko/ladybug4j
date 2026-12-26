@@ -1,18 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
-import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 
 /**
  * Native {@code RemoveUnnecessaryJoinOptimizer}: an inner node-ID join whose build side, then whose

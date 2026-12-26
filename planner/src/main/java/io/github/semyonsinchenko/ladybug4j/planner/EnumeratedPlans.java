@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import java.util.List;
 import java.util.Objects;
 

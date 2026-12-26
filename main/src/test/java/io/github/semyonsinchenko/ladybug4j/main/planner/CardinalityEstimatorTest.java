@@ -4,33 +4,33 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
-import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator.Mode;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator.Mode;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlanEstimates;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
@@ -110,7 +110,7 @@ class CardinalityEstimatorTest {
         tags.heuristics().first().contains("selectivity 0.01"), tags.heuristics().toString());
   }
 
-  private static io.github.semyonsinchenko.ladybug4j.binder.BoundExpression conjunct(
+  private static io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression conjunct(
       LogicalOperator root, String property) {
     for (LogicalOperator current = root; ; current = current.children().getFirst()) {
       if (current instanceof Filter filter && filter.predicate().render().contains(property)) {

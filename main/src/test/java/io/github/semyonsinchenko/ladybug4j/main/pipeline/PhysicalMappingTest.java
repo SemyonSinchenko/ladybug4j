@@ -7,21 +7,21 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
-import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
-import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
-import io.github.semyonsinchenko.ladybug4j.planner.Schema;
-import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.FactorizationGroup;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
@@ -168,7 +168,7 @@ class PhysicalMappingTest {
    * {@code UniqueKeysByMultiplicity} marked them unique, and the SIP direction.
    */
   static String hashJoinVariant(LogicalOperator.HashJoin join) {
-    if (join.joinType() != io.github.semyonsinchenko.ladybug4j.planner.JoinType.INNER) {
+    if (join.joinType() != io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType.INNER) {
       return "HASH_JOIN(" + join.joinType() + ")";
     }
     BoundExpression key = join.joinNodeIds().getFirst();

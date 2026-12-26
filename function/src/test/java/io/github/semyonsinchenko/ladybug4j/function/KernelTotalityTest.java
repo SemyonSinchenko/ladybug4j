@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBody;
+import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
 import java.lang.reflect.Method;
 import java.util.List;
 import org.junit.jupiter.api.Test;

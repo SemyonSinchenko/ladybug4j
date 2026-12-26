@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.processor.join.ProbePasses;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
@@ -69,7 +70,7 @@ public final class StreamingTask {
   private volatile boolean succeeded;
   // A test seam run between the consumer seeing the end of the stream and production done.
   private volatile Runnable beforeProductionDone;
-  private final PipelineTaskEvent event = new PipelineTaskEvent();
+  private final PipelineTaskEvent event = PlatformSupport.JFR ? new PipelineTaskEvent() : null;
   private long wallStart;
   private boolean timed;
 
@@ -127,11 +128,13 @@ public final class StreamingTask {
    */
   void start() {
     context.pipelineStarting(pipeline.id());
-    event.begin();
+    if (event != null) {
+      event.begin();
+    }
     wallStart = System.nanoTime();
     context.governor().metrics().startHighWaterWindow();
     int count = pipeline.workerCount(context.options());
-    timed = new TaskWorkerEvent().isEnabled();
+    timed = (PlatformSupport.JFR && new TaskWorkerEvent().isEnabled());
     handOff.workersStarting(count);
     context.installCancelHook(this::cancelled);
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
@@ -188,7 +191,7 @@ public final class StreamingTask {
     }
     for (int index = 0; index < count; index++) {
       try {
-        scheduler.execute(new Segment(started.get(index), TaskWorkerEvent.submissionTime(timed)));
+        scheduler.execute(new Segment(started.get(index), QueueTiming.submissionTime(timed)));
       } catch (RejectedExecutionException rejected) {
         // The scheduler is closing, which cancels the execution: this worker and every later one
         // never start.
@@ -259,7 +262,7 @@ public final class StreamingTask {
   /** Resubmits {@code worker}, taken from the parked ones by a consumer. */
   public void resume(Worker worker) {
     try {
-      scheduler.execute(new Segment(worker, TaskWorkerEvent.submissionTime(timed)));
+      scheduler.execute(new Segment(worker, QueueTiming.submissionTime(timed)));
     } catch (RejectedExecutionException rejected) {
       context.recordFailure(
           QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
@@ -325,8 +328,10 @@ public final class StreamingTask {
               cpu,
               workers.size(),
               context.governor().metrics().windowHighWaterBytes());
-      event.end();
-      if (event.shouldCommit()) {
+      if (event != null) {
+        event.end();
+      }
+      if (event != null && event.shouldCommit()) {
         event.executionId = context.executionId();
         event.pipelineId = pipeline.id();
         event.workers = workers.size();
@@ -444,11 +449,13 @@ public final class StreamingTask {
     void runSegment(long submitted) {
       while (true) {
         long cpuStart = THREADS.getCurrentThreadCpuTime();
-        TaskWorkerEvent segmentEvent = new TaskWorkerEvent();
-        boolean timed = segmentEvent.isEnabled();
+        TaskWorkerEvent segmentEvent = PlatformSupport.JFR ? new TaskWorkerEvent() : null;
+        boolean timed = segmentEvent != null && segmentEvent.isEnabled();
         long allocatedStart = timed ? THREADS.getCurrentThreadAllocatedBytes() : 0;
         long started = timed ? System.nanoTime() : 0;
-        segmentEvent.begin();
+        if (segmentEvent != null) {
+          segmentEvent.begin();
+        }
         boolean parkRequested = false;
         boolean builds = sink == null;
         int creating = QueryExecutionException.NO_OPERATOR;
@@ -468,7 +475,7 @@ public final class StreamingTask {
         }
         endSegment(segmentEvent, cpuStart, allocatedStart, timed, submitted, started, builds);
         // A retry runs at once, without a queue wait.
-        submitted = TaskWorkerEvent.UNTIMED;
+        submitted = QueueTiming.UNTIMED;
         if (parkRequested) {
           switch (handOff.park(this)) {
             case PARKED -> {
@@ -600,6 +607,9 @@ public final class StreamingTask {
         long started,
         boolean builds) {
       cpuNanos += THREADS.getCurrentThreadCpuTime() - cpuStart;
+      if (segmentEvent == null) {
+        return;
+      }
       segmentEvent.end();
       if (segmentEvent.shouldCommit()) {
         segmentEvent.executionId = context.executionId();
@@ -612,7 +622,7 @@ public final class StreamingTask {
         segmentEvent.allocatedBytes = THREADS.getCurrentThreadAllocatedBytes() - allocatedStart;
         if (timed) {
           long ended = System.nanoTime();
-          segmentEvent.queuedNanos = TaskWorkerEvent.queuedSince(submitted, started);
+          segmentEvent.queuedNanos = QueueTiming.queuedSince(submitted, started);
           if (builds) {
             long firstClaim =
                 workerContext == null ? ended : workerContext.morsels().firstClaimNanos(ended);

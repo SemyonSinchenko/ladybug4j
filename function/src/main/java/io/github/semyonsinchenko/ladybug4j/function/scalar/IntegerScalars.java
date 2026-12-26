@@ -2,11 +2,11 @@ package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 
 /**
  * Per-value integer operations over any integer width, for bind-time constant folding: each call

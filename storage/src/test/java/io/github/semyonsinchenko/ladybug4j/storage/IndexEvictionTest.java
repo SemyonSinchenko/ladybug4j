@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -17,6 +18,8 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -39,12 +42,27 @@ class IndexEvictionTest {
     }
 
     static Derived open(long budget, IndexCapabilities capabilities, Duration memoryWait) {
+      return open(
+          budget,
+          capabilities,
+          memoryWait,
+          IndexStore.DEFAULT_REBUILD_RETRY_BACKOFF,
+          System::nanoTime);
+    }
+
+    static Derived open(
+        long budget,
+        IndexCapabilities capabilities,
+        Duration memoryWait,
+        Duration retryBackoff,
+        LongSupplier clock) {
       MemoryManager manager = new MemoryManager(budget, budget, memoryWait);
       MemoryGovernor governor =
           MemoryGovernor.child(
               manager, MemoryPool.DERIVED, "rebuilt indexes", budget, 0, new MemoryMetrics());
       MemoryScope scope = MemoryScope.create("index-eviction", ScopeRole.QUERY);
-      IndexFixtures.Opened opened = IndexFixtures.open("index-db", governor, scope, capabilities);
+      IndexFixtures.Opened opened =
+          IndexFixtures.open("index-db", governor, scope, capabilities, retryBackoff, clock);
       MemoryGovernor keys = new MemoryGovernor(64L << 20, new MemoryMetrics());
       return new Derived(manager, governor, keys, scope, opened);
     }
@@ -285,6 +303,124 @@ class IndexEvictionTest {
           IndexAccessMode.REBUILT, person.indexDescriptor("personFirstName").effectiveMode());
       assertEquals(
           49, person.lookupSecondary("personFirstName", first, 0, out, out.length, context));
+    }
+  }
+
+  /**
+   * A budget-denied rebuild is retried by the planner's access-path read only after its back-off
+   * and once its pool has the denied bytes free; the reason states the remaining back-off, and the
+   * slot counts denials and retries.
+   */
+  @Test
+  void aDeniedRebuildIsRetriedAfterItsBackOffOnceTheBytesAreFree() {
+    long[] sizes = standaloneRebuildPeaks();
+    long share = Math.max(sizes[2], sizes[1]) + 1024;
+    AtomicLong clock = new AtomicLong();
+    Duration backoff = Duration.ofMillis(1000);
+    try (Derived db =
+            Derived.open(share * 10, IndexCapabilities.CLOSED, WAIT, backoff, clock::get);
+        ValueVector first = db.stringKey("Alice");
+        ValueVector second = db.stringKey("Smith");
+        IndexReadContext context = db.store().newReadContext(db.keys())) {
+      NodeTable person = db.person();
+      long[] out = new long[128];
+      assertEquals(
+          49, person.lookupSecondary("personFirstName", first, 0, out, out.length, context));
+      // Denied beside the pinned index: the lookup degrades to a scan of the key column.
+      int expected = person.lookupSecondary("personLastName", second, 0, out, out.length, context);
+      assertTrue(expected > 0);
+      long[] scanned = java.util.Arrays.copyOf(out, expected);
+      IndexMetrics.Snapshot read = context.metrics().snapshot();
+      assertEquals(1, read.rebuildDenials());
+      assertEquals(1, read.scanLookups());
+      assertEquals(IndexAccessMode.SCAN, read.mode());
+      context.endWindow();
+      IndexSlot slot = db.slot("personLastName");
+      assertEquals(1, slot.metrics().rebuildDenials());
+      assertTrue(
+          person
+              .indexDescriptor("personLastName")
+              .accessPath()
+              .reason()
+              .startsWith("rebuild denied; retry after 1000 ms"),
+          person.indexDescriptor("personLastName").accessPath().reason());
+
+      clock.addAndGet(Duration.ofMillis(400).toNanos());
+      assertEquals(0, person.retryDeniedIndexRebuilds(), "the back-off has not passed");
+      assertTrue(
+          person
+              .indexDescriptor("personLastName")
+              .accessPath()
+              .reason()
+              .startsWith("rebuild denied; retry after 600 ms"));
+
+      clock.addAndGet(Duration.ofMillis(600).toNanos());
+      MemoryManager.Holder hog = fillBudget(db.manager());
+      assertEquals(0, person.retryDeniedIndexRebuilds(), "the pool lacks the denied bytes");
+      assertEquals(0, slot.metrics().rebuildRetries());
+      assertTrue(
+          person
+              .indexDescriptor("personLastName")
+              .accessPath()
+              .reason()
+              .startsWith("rebuild denied; retry after 0 ms"));
+      db.manager().release(hog, hog.bytes());
+      hog.close();
+      db.store().evict(MemoryPool.DERIVED, Long.MAX_VALUE);
+
+      assertEquals(1, person.retryDeniedIndexRebuilds());
+      IndexDescriptor retried = person.indexDescriptor("personLastName");
+      assertEquals(IndexAccessMode.REBUILT, retried.effectiveMode());
+      assertTrue(retried.selectable());
+      assertFalse(retried.scanLookups());
+      assertEquals("rebuilt on retry after a denied rebuild", retried.accessPath().reason());
+      assertEquals(1, slot.metrics().rebuildRetries());
+      assertEquals(1, slot.metrics().rebuildDenials());
+      assertEquals(0, person.retryDeniedIndexRebuilds(), "nothing left to retry");
+      try (IndexReadContext after = db.store().newReadContext(db.keys())) {
+        assertEquals(
+            expected,
+            person.lookupSecondary("personLastName", second, 0, out, out.length, after),
+            "the rebuilt index returns the offsets the scan returned");
+        assertEquals(0, after.metrics().snapshot().scanLookups());
+        assertArrayEquals(scanned, java.util.Arrays.copyOf(out, expected));
+      }
+    }
+  }
+
+  @Test
+  void aRetryDeniedAgainStartsANewBackOff() {
+    long[] sizes = standaloneRebuildPeaks();
+    long share = Math.max(sizes[2], sizes[1]) + 1024;
+    AtomicLong clock = new AtomicLong();
+    try (Derived db =
+            Derived.open(
+                share * 10, IndexCapabilities.CLOSED, WAIT, Duration.ofSeconds(1), clock::get);
+        ValueVector first = db.stringKey("Alice");
+        IndexReadContext context = db.store().newReadContext(db.keys())) {
+      NodeTable person = db.person();
+      long[] out = new long[128];
+      assertEquals(
+          49, person.lookupSecondary("personFirstName", first, 0, out, out.length, context));
+      assertNull(person.storageIndex("personLastName"));
+      IndexSlot slot = db.slot("personLastName");
+      assertEquals(1, slot.metrics().rebuildDenials());
+      clock.addAndGet(Duration.ofSeconds(1).toNanos());
+      // The first index stays pinned: the denied reservation's bytes are free once the partial
+      // rebuild released its own, so the retry runs, and the whole rebuild is denied again.
+      assertEquals(1, person.retryDeniedIndexRebuilds());
+      assertEquals(1, slot.metrics().rebuildRetries());
+      assertEquals(2, slot.metrics().rebuildDenials());
+      assertTrue(
+          person
+              .indexDescriptor("personLastName")
+              .accessPath()
+              .reason()
+              .startsWith("rebuild denied; retry after 1000 ms"));
+      assertTrue(person.indexDescriptor("personLastName").scanLookups());
+      assertEquals(0, person.retryDeniedIndexRebuilds(), "a new back-off runs");
+      assertEquals(
+          IndexAccessMode.REBUILT, person.indexDescriptor("personFirstName").effectiveMode());
     }
   }
 

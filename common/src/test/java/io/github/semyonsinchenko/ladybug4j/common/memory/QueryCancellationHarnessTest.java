@@ -17,7 +17,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -37,8 +36,8 @@ class QueryCancellationHarnessTest {
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
   void failingResultHolderPublishesNoResultAndReturnsToBaseline(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-      long baseline = allocator.getAllocatedMemory();
+    try (NativeAllocator allocator = new NativeAllocator()) {
+      long baseline = allocator.allocatedBytes();
       MemoryMetrics metrics = new MemoryMetrics();
       QueryCancellationHarness harness =
           new QueryCancellationHarness(allocator, metrics, "query", 4, INPUT_ROWS, mode);
@@ -90,8 +89,8 @@ class QueryCancellationHarnessTest {
    * the transfer rolled back.
    */
   private static boolean transferRace(SegmentLifetimeMode mode, int round, boolean forced) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-      long baseline = allocator.getAllocatedMemory();
+    try (NativeAllocator allocator = new NativeAllocator()) {
+      long baseline = allocator.allocatedBytes();
       MemoryMetrics metrics = new MemoryMetrics();
       QueryCancellationHarness harness =
           new QueryCancellationHarness(allocator, metrics, "query-" + round, 2, INPUT_ROWS, mode);
@@ -164,7 +163,7 @@ class QueryCancellationHarnessTest {
 
   private static void assertFailedQueryIsClean(
       QueryCancellationHarness harness,
-      RootAllocator allocator,
+      NativeAllocator allocator,
       MemoryMetrics metrics,
       long baseline,
       Throwable injected) {
@@ -183,7 +182,7 @@ class QueryCancellationHarnessTest {
     assertEquals(0, snapshot.reservedBytes());
     assertEquals(0, snapshot.creditBytes(), "worker credit must return to the governor");
     assertEquals(0, harness.governor().outstandingBytes());
-    assertEquals(baseline, allocator.getAllocatedMemory(), "native bytes must return to baseline");
+    assertEquals(baseline, allocator.allocatedBytes(), "native bytes must return to baseline");
   }
 
   @ParameterizedTest
@@ -191,8 +190,8 @@ class QueryCancellationHarnessTest {
   @Timeout(60)
   void normalRunReturnsCreditAndBytesToBaseline(SegmentLifetimeMode mode) {
     assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-      long baseline = allocator.getAllocatedMemory();
+    try (NativeAllocator allocator = new NativeAllocator()) {
+      long baseline = allocator.allocatedBytes();
       MemoryMetrics metrics = new MemoryMetrics();
       QueryCancellationHarness harness =
           new QueryCancellationHarness(allocator, metrics, "query", 2, INPUT_ROWS, mode);
@@ -212,7 +211,7 @@ class QueryCancellationHarnessTest {
       assertEquals(0, snapshot.leasesOutstanding());
       assertEquals(0, snapshot.arenasOutstanding());
       assertEquals(0, harness.governor().outstandingBytes());
-      assertEquals(baseline, allocator.getAllocatedMemory());
+      assertEquals(baseline, allocator.allocatedBytes());
     }
   }
 

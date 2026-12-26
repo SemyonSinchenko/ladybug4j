@@ -9,7 +9,6 @@ import java.lang.reflect.RecordComponent;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -63,7 +62,7 @@ class SegmentLifetimeModeEquivalenceTest {
    * transfer that outlives the query scope.
    */
   private static Outcome run(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryGovernor results =
@@ -170,7 +169,7 @@ class SegmentLifetimeModeEquivalenceTest {
       }
       resultScope.close();
       results.close();
-      assertEquals(0, allocator.getAllocatedMemory(), "native bytes must return to baseline");
+      assertEquals(0, allocator.allocatedBytes(), "native bytes must return to baseline");
       return new Outcome(checksum, metrics.snapshot());
     }
   }

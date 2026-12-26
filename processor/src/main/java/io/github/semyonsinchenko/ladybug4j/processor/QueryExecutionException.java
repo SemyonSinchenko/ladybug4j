@@ -35,6 +35,12 @@ public class QueryExecutionException extends RuntimeException {
    */
   public static final String SPILL_FAILED = "LBJ-processor-spill-failed";
 
+  /**
+   * The stable diagnostic of an execution that waited in the database's admission queue for the
+   * memory wait timeout without getting a slot among the running executions.
+   */
+  public static final String ADMISSION_TIMEOUT = "LBJ-processor-admission-timeout";
+
   /** The stable diagnostic of an external cancellation or interrupt. */
   public static final String CANCELLED = "LBJ-processor-execution-cancelled";
 
@@ -150,6 +156,15 @@ public class QueryExecutionException extends RuntimeException {
         operatorId,
         pipelineId,
         null);
+  }
+
+  /**
+   * An execution refused before it started because no admission slot freed within the wait; {@code
+   * detail} names the limit and the wait.
+   */
+  public static QueryExecutionException admissionTimedOut(String detail) {
+    return new QueryExecutionException(
+        ADMISSION_TIMEOUT, ADMISSION_TIMEOUT + ": " + detail, NO_OPERATOR, NO_PIPELINE, null);
   }
 
   /** A deterministic rejection with its own stable diagnostic; {@code detail} names the cause. */

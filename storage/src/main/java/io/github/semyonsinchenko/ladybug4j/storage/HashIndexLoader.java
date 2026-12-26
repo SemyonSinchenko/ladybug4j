@@ -41,16 +41,19 @@ final class HashIndexLoader {
     HashIndexLayout.requirePage("hash index header", first + 1, file.filePageCount());
 
     Header[] headers = new Header[HashIndexLayout.SUB_INDEXES];
+    IndexCancellation.check(scope);
+    // The header pages are consecutive: one request reads them all.
+    byte[] headerPages =
+        IndexPageReader.readPages(file, first, HashIndexLayout.HEADER_PAGES, metrics);
     for (int pageOffset = 0; pageOffset < HashIndexLayout.HEADER_PAGES; pageOffset++) {
-      IndexCancellation.check(scope);
-      byte[] page = IndexPageReader.readPage(file, first + pageOffset, metrics);
+      int pageStart = pageOffset * NativeFormat.PAGE_SIZE;
       for (int i = 0; i < HashIndexLayout.HEADERS_PER_PAGE; i++) {
         int subIndex = pageOffset * HashIndexLayout.HEADERS_PER_PAGE + i;
-        int offset = i * 32;
-        long nextSplit = readLong(page, offset);
-        long numEntries = readLong(page, offset + 8);
-        long firstFree = readLong(page, offset + 16);
-        int level = page[offset + 24] & 0xFF;
+        int offset = pageStart + i * 32;
+        long nextSplit = readLong(headerPages, offset);
+        long numEntries = readLong(headerPages, offset + 8);
+        long firstFree = readLong(headerPages, offset + 16);
+        int level = headerPages[offset + 24] & 0xFF;
         if (level > 63) {
           throw new FormatException(
               "hash sub-index "

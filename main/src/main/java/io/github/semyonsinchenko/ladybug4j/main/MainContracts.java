@@ -94,6 +94,19 @@ public final class MainContracts {
           "the result formats a database registers: the built-in arrow format first, then the"
               + " formats the options add, then discovered ones; names unique and case-sensitive");
 
+  /** The database's bound on executions running at once. */
+  public static final SupportEntry QUERY_ADMISSION =
+      implemented(
+          "main",
+          "QueryAdmission",
+          "LBJ-main-query-admission",
+          Set.of(),
+          "at most max_running_queries executions of all connections produce at once, from"
+              + " admission to the end of production; later ones wait in arrival order for the"
+              + " memory wait timeout, then fail with LBJ-processor-admission-timeout; a connection"
+              + " interrupt or close and the database close cancel a waiter; 0 admits every"
+              + " execution");
+
   /** Whether a database builds temporal adjacencies. */
   public static final SupportEntry TEMPORAL_ADJACENCY_OPTIONS =
       implemented(
@@ -355,16 +368,62 @@ public final class MainContracts {
               + " buffers");
 
   /**
-   * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for
-   * example because {@code java.io.tmpdir} is missing or not writable.
-   */
-  public static final String ARROW_JNI_LOAD = "LBJ-main-arrow-jni-load";
-
-  /**
    * The stable diagnostic of a visible {@code INTERVAL} value whose microseconds do not fit {@code
    * month_day_nano} nanoseconds.
    */
   public static final String ARROW_INTERVAL_RANGE = "LBJ-main-arrow-export-interval-range";
+
+  /**
+   * The optional Arrow Java adapter module ({@code arrow}): it depends on {@code main}, so its
+   * entry lives here, like the Python package's.
+   */
+  public static final SupportEntry ARROW_RESULTS =
+      implemented(
+          "arrow",
+          "ArrowResults",
+          "LBJ-arrow-results",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "an Arrow Java reader over a public-API query result, importing the engine's Arrow C"
+              + " stream export into a caller's allocator; the engine never depends on Arrow Java");
+
+  /**
+   * The optional Bolt plugin module ({@code bolt}): it depends on {@code main}, so its entries live
+   * here, like the Arrow adapter's.
+   */
+  public static final SupportEntry BOLT_RESULT_FORMAT =
+      implemented(
+          "bolt",
+          "BoltResultFormat",
+          "LBJ-bolt-result-format",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "the bolt result format: units of framed Bolt RECORD messages encoded from the engine's"
+              + " vectors, copied once into a leased unit buffer");
+
+  public static final SupportEntry BOLT_CONNECTION =
+      implemented(
+          "bolt",
+          "BoltConnection",
+          "LBJ-bolt-connection",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one Bolt 5.0-5.4 session over host-provided streams: handshake, authentication,"
+              + " RUN/PULL/DISCARD paging, no-op read-only transactions, RESET, ROUTE and"
+              + " connect-time statements; failures map to Neo4j status codes");
+
+  public static final SupportEntry BOLT_AUTHENTICATOR =
+      implemented(
+          "bolt",
+          "BoltAuthenticator",
+          "LBJ-bolt-authenticator",
+          Set.of(),
+          "the host's check of a Bolt authentication token");
+
+  /**
+   * Column types the Bolt plugin cannot encode: unsigned 64-bit and 128-bit integers, decimals,
+   * maps with non-string keys and internal types. A statement with such a column fails before it
+   * runs.
+   */
+  public static final SupportEntry BOLT_COLUMN_TYPE =
+      placeholder("bolt", "BoltColumnType", "LBJ-bolt-column-type");
 
   /** Query parameters through the client facade. */
   public static final SupportEntry CLIENT_PARAMETERS =
@@ -468,6 +527,7 @@ public final class MainContracts {
         DATABASE,
         DATABASE_OPTIONS,
         RESULT_FORMATS,
+        QUERY_ADMISSION,
         NATIVE_STORAGE_PROVIDER,
         STORAGE_PROVIDERS,
         BYTE_SOURCES,
@@ -486,6 +546,11 @@ public final class MainContracts {
         PLANNER_STATISTICS_COLLECTOR,
         CLIENT_SESSION,
         ARROW_EXPORT,
+        ARROW_RESULTS,
+        BOLT_RESULT_FORMAT,
+        BOLT_CONNECTION,
+        BOLT_AUTHENTICATOR,
+        BOLT_COLUMN_TYPE,
         API_DATABASE,
         API_DATABASE_OPTIONS,
         API_CONNECTION,

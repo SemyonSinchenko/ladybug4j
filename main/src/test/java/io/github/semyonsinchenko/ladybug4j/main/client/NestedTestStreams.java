@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
 import io.github.semyonsinchenko.ladybug4j.api.ClientException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -17,8 +18,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
-import org.apache.arrow.c.ArrowArrayStream;
-import org.apache.arrow.c.Data;
 
 /**
  * Test support: exports a deterministic stream of internally constructed nested result batches, so
@@ -98,7 +97,7 @@ public final class NestedTestStreams {
       int[] next = {0};
       Supplier<ResultBatch> source =
           () -> next[0] < batches ? batch(holder, (long) next[0]++ * rows, rows) : null;
-      ResultStreamReader reader;
+      ResultStream reader;
       try {
         reader = ArrowExport.resultStream(NAMES, TYPES, source, release, holder, memory);
       } catch (RuntimeException | Error failure) {
@@ -106,8 +105,7 @@ public final class NestedTestStreams {
         throw failure;
       }
       try {
-        Data.exportArrayStream(
-            ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+        ArrowCData.exportStream(reader, ArrowCData.streamStruct(arrowArrayStreamAddress));
       } catch (Throwable failure) {
         ArrowExport.abandon(reader);
         release.run();

@@ -1,5 +1,6 @@
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
 }
 
 dependencies {

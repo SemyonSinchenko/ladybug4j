@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 /** Opens the committed index fixtures through the production read path. */
 final class IndexFixtures {
@@ -158,6 +159,49 @@ final class IndexFixtures {
       IndexCapabilities capabilities,
       Duration loadWait,
       Runnable afterLoadReads) {
+    return openAt(
+        path,
+        governor,
+        scope,
+        capabilities,
+        loadWait,
+        afterLoadReads,
+        IndexStore.DEFAULT_REBUILD_RETRY_BACKOFF,
+        System::nanoTime);
+  }
+
+  /**
+   * The fixture database whose denied rebuilds back off by {@code retryBackoff} on {@code clock}.
+   */
+  static Opened open(
+      String databaseName,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration retryBackoff,
+      LongSupplier clock) {
+    verifyManifest();
+    return openAt(
+        ROOT.resolve(databaseName),
+        governor,
+        scope,
+        capabilities,
+        IndexStore.DEFAULT_LOAD_WAIT,
+        () -> {},
+        retryBackoff,
+        clock);
+  }
+
+  /** {@link #openAt} with an explicit denied-rebuild back-off and clock. */
+  static Opened openAt(
+      Path path,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait,
+      Runnable afterLoadReads,
+      Duration retryBackoff,
+      LongSupplier clock) {
     PageFile file = PageFile.open(path);
     BufferManager cache = null;
     try {
@@ -194,7 +238,9 @@ final class IndexFixtures {
               scope,
               capabilities,
               loadWait,
-              afterLoadReads);
+              afterLoadReads,
+              retryBackoff,
+              clock);
       return new Opened(path, file, cache, catalog, metadata, tables, store);
     } catch (RuntimeException failure) {
       if (cache != null) {

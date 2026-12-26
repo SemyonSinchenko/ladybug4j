@@ -108,13 +108,9 @@ def test_without_the_vector_module_the_jvm_starts_without_it(tmp_path):
     with zipfile.ZipFile(jar, "w") as archive:
         archive.writestr(
             _jvm.JVM_OPTIONS_RESOURCE,
-            "--add-modules=jdk.incubator.vector\n--enable-native-access=ALL-UNNAMED\n"
-            "--add-opens=java.base/java.nio=ALL-UNNAMED\n",
+            "--add-modules=jdk.incubator.vector\n--enable-native-access=ALL-UNNAMED\n",
         )
     full = _java_home.JavaRuntime(tmp_path, tmp_path / "libjvm.so", jar, vector_module=True)
     plain = _java_home.JavaRuntime(tmp_path, tmp_path / "libjvm.so", jar, vector_module=False)
     assert _jvm.launch_jvm_options(full) == _jvm.required_jvm_options(jar)
-    assert _jvm.launch_jvm_options(plain) == [
-        "--enable-native-access=ALL-UNNAMED",
-        "--add-opens=java.base/java.nio=ALL-UNNAMED",
-    ]
+    assert _jvm.launch_jvm_options(plain) == ["--enable-native-access=ALL-UNNAMED"]

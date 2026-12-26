@@ -1,26 +1,26 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
-import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
-import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
-import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition.Comparison;
-import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition.IntervalBound;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundCallClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LambdaExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PathExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.VariableExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundUnwindClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition.Comparison;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition.IntervalBound;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import java.util.ArrayList;
@@ -279,7 +279,7 @@ final class TimeRespectingRewrite {
 
   private static String declineReason(
       TimeRespectingCondition condition, RelExpression rel, RecursiveInfo info) {
-    if (info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK) {
+    if (info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic.WALK) {
       return info.semantic().name() + " keeps path enumeration";
     }
     if (info.nodePredicate().isPresent()) {

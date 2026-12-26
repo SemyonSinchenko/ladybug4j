@@ -1,0 +1,96 @@
+package io.github.semyonsinchenko.ladybug4j.planner.plan;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
+
+/**
+ * Native {@code planner::LogicalOperatorType} of Ladybug {@code v0.22.1}: every constant with its
+ * implicit native ordinal as stable code and the {@code logicalOperatorTypeToString} print name.
+ */
+public enum LogicalOperatorType implements StableCode {
+  ACCUMULATE(0, "ACCUMULATE"),
+  AGGREGATE(1, "AGGREGATE"),
+  ALTER(2, "ALTER"),
+  ANALYZE(3, "ANALYZE"),
+  ATTACH_DATABASE(4, "ATTACH_DATABASE"),
+  COPY_FROM(5, "COPY_FROM"),
+  COPY_TO(6, "COPY_TO"),
+  COUNT_ANTI_EDGE_CHAIN(7, "COUNT_ANTI_EDGE_CHAIN"),
+  COUNT_EXTEND_CHAIN(8, "COUNT_EXTEND_CHAIN"),
+  COUNT_REL_TABLE(9, "COUNT_REL_TABLE"),
+  CREATE_GRAPH(10, "CREATE_GRAPH"),
+  CREATE_INDEX(11, "CREATE_INDEX"),
+  CREATE_MACRO(12, "CREATE_MACRO"),
+  CREATE_SEQUENCE(13, "CREATE_SEQUENCE"),
+  CREATE_TABLE(14, "CREATE_TABLE"),
+  CREATE_TYPE(15, "CREATE_TYPE"),
+  CROSS_PRODUCT(16, "CROSS_PRODUCT"),
+  DELETE(17, "DELETE_NODE"),
+  DETACH_DATABASE(18, "DETACH_DATABASE"),
+  DISTINCT(19, "DISTINCT"),
+  DROP(20, "DROP"),
+  DUMMY_SCAN(21, "DUMMY_SCAN"),
+  DUMMY_SINK(22, "DUMMY_SINK"),
+  EMPTY_RESULT(23, "EMPTY_RESULT"),
+  EXPLAIN(24, "EXPLAIN"),
+  EXPRESSIONS_SCAN(25, "EXPRESSIONS_SCAN"),
+  EXTEND(26, "EXTEND"),
+  EXTENSION(27, "LOAD"),
+  EXPORT_DATABASE(28, "EXPORT_DATABASE"),
+  FILTER(29, "FILTER"),
+  FLATTEN(30, "FLATTEN"),
+  GROUPED_REACHABLE_COUNT(31, "GROUPED_REACHABLE_COUNT"),
+  HASH_JOIN(32, "HASH_JOIN"),
+  IMPORT_DATABASE(33, "IMPORT_DATABASE"),
+  INDEX_LOOK_UP(34, "INDEX_LOOK_UP"),
+  INTERSECT(35, "INTERSECT"),
+  INSERT(36, "INSERT"),
+  LIMIT(37, "LIMIT"),
+  MERGE(38, "MERGE"),
+  MULTIPLICITY_REDUCER(39, "MULTIPLICITY_REDUCER"),
+  NODE_LABEL_FILTER(40, "NODE_LABEL_FILTER"),
+  NOOP(41, "NOOP"),
+  ORDER_BY(42, "ORDER_BY"),
+  PARTITIONER(43, "PARTITIONER"),
+  PACKED_EXTEND(44, "PACKED_EXTEND"),
+  PATH_PROPERTY_PROBE(45, "PATH_PROPERTY_PROBE"),
+  PROJECTION(46, "PROJECTION"),
+  QUERY_PRIMARY_KEY_LOOKUP(47, "QUERY_PRIMARY_KEY_LOOKUP"),
+  REACHABLE_COUNT(48, "REACHABLE_COUNT"),
+  RECURSIVE_EXTEND(49, "RECURSIVE_EXTEND"),
+  REL_DEGREE_TABLE(50, "REL_DEGREE_TABLE"),
+  SCAN_NODE_TABLE(51, "SCAN_NODE_TABLE"),
+  SEMI_MASKER(52, "SEMI_MASKER"),
+  SET_PROPERTY(53, "SET_PROPERTY"),
+  STANDALONE_CALL(54, "STANDALONE_CALL"),
+  TABLE_FUNCTION_CALL(55, "TABLE_FUNCTION_CALL"),
+  TRANSACTION(56, "TRANSACTION"),
+  UNION_ALL(57, "UNION_ALL"),
+  UNWIND(58, "UNWIND"),
+  USE_DATABASE(59, "USE_DATABASE"),
+  USE_GRAPH(60, "USE_GRAPH"),
+  EXTENSION_CLAUSE(61, "EXTENSION_CLAUSE"),
+  UNWIND_DEDUPLICATE(62, "UNWIND_DEDUPLICATE");
+
+  private final int nativeCode;
+  private final String printName;
+
+  LogicalOperatorType(int nativeCode, String printName) {
+    this.nativeCode = nativeCode;
+    this.printName = printName;
+  }
+
+  @Override
+  public int stableCode() {
+    return nativeCode;
+  }
+
+  @Override
+  public String stableName() {
+    return name();
+  }
+
+  /** Native {@code LogicalOperatorUtils::logicalOperatorTypeToString}. */
+  public String printName() {
+    return printName;
+  }
+}

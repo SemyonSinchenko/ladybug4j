@@ -6,8 +6,6 @@ import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.arrow.c.ArrowArrayStream;
-import org.apache.arrow.memory.BufferAllocator;
 
 /**
  * Fails startup with a named-requirement diagnostic when a required JVM option or platform
@@ -40,28 +38,25 @@ public final class StartupValidator {
   /**
    * Fails when any {@link LaunchJvmOptions#required() required JVM option} is absent, naming every
    * missing option in list order in one diagnostic. The vector module is not required. Native
-   * access is probed on the modules that call restricted methods ({@code common}, {@code storage}
-   * and Arrow's C Data module) and the {@code java.nio} opening on Arrow's memory module; on the
-   * class path all of them are the unnamed module, and on the module path the diagnostic names the
-   * module-path forms of the options.
+   * access is probed on the modules that call restricted methods ({@code common} and {@code
+   * storage}); on the class path both are the unnamed module, and on the module path the diagnostic
+   * names the module-path form of the option.
    */
   public static void validateJvmOptions() {
     validateJvmOptions(
         PlatformSupport.class.getModule().isNativeAccessEnabled()
-            && PageFile.class.getModule().isNativeAccessEnabled()
-            && ArrowArrayStream.class.getModule().isNativeAccessEnabled(),
-        Object.class.getModule().isOpen("java.nio", BufferAllocator.class.getModule()),
+            && PageFile.class.getModule().isNativeAccessEnabled(),
         StartupValidator.class.getModule().isNamed());
   }
 
   /** Decision half of {@link #validateJvmOptions()} on the class path, taking the probed facts. */
-  static void validateJvmOptions(boolean nativeAccess, boolean nioOpened) {
-    validateJvmOptions(nativeAccess, nioOpened, false);
+  static void validateJvmOptions(boolean nativeAccess) {
+    validateJvmOptions(nativeAccess, false);
   }
 
   /** Decision half of {@link #validateJvmOptions()}, taking the probed facts. */
-  static void validateJvmOptions(boolean nativeAccess, boolean nioOpened, boolean modulePath) {
-    List<String> missing = missingJvmOptions(nativeAccess, nioOpened);
+  static void validateJvmOptions(boolean nativeAccess, boolean modulePath) {
+    List<String> missing = missingJvmOptions(nativeAccess);
     if (modulePath) {
       missing.replaceAll(LaunchJvmOptions::modulePathForm);
     }
@@ -75,13 +70,10 @@ public final class StartupValidator {
   }
 
   /** Missing options in {@link LaunchJvmOptions#required()} order. */
-  static List<String> missingJvmOptions(boolean nativeAccess, boolean nioOpened) {
+  static List<String> missingJvmOptions(boolean nativeAccess) {
     List<String> missing = new ArrayList<>();
     if (!nativeAccess) {
       missing.add(LaunchJvmOptions.NATIVE_ACCESS);
-    }
-    if (!nioOpened) {
-      missing.add(LaunchJvmOptions.NIO_OPENING);
     }
     return missing;
   }

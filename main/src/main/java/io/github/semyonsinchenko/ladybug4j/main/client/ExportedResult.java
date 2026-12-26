@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
@@ -13,8 +14,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
 
 /**
  * The lifetime of one Arrow stream export: its batch source (a query's live result, or a fixed
@@ -24,19 +23,20 @@ import org.apache.arrow.memory.BufferAllocator;
  * closes when its own count drops to zero: one token for the stream, one per live {@link Batch},
  * and one held by the exporting thread until {@link #commit} or {@link #abandon}. A batch is one
  * exported Arrow array: it holds the publication retains of its result batch and the buffers the
- * export allocated for it, such as a packed Boolean bitmap, and one token per live view; its last
- * view's release closes them, whatever the stream does. Under a result-stream region that marks the
- * array's slices closed; their bytes return when their region epoch closes (at the retention cap,
- * or when the holder's last token goes). Releasing the stream lets go of the source: a running
- * query is cancelled without waiting, and its untaken batches are released.
+ * export allocated for it, such as a packed Boolean bitmap, one token while it is built and one
+ * while the consumer holds its array; the array's release closes them, whatever the stream does.
+ * Under a result-stream region that marks the array's slices closed; their bytes return when their
+ * region epoch closes (at the retention cap, or when the holder's last token goes). Releasing the
+ * stream lets go of the source: a running query is cancelled without waiting, and its untaken
+ * batches are released.
  *
  * <p>The thread that drops a last token may be an Arrow release callback on any thread, so closing
  * never waits on a lock held across execution or I/O, never calls back into the consumer, and never
  * throws: a failure is counted as a release failure of the database's memory budget and logged
  * once.
  *
- * <p>Threading: {@link #begin} and {@link Batch#view} run on the thread producing batches; token
- * releases come from any thread.
+ * <p>Threading: {@link #begin} and {@link Batch#exported} run on the thread producing batches;
+ * token releases come from any thread.
  */
 final class ExportedResult {
 
@@ -45,7 +45,6 @@ final class ExportedResult {
   private final MemoryManager memory;
   private final BatchSource source;
   private final ResultHolder holder;
-  private final BufferAllocator allocator;
   private final AtomicLong tokens = new AtomicLong(2);
   private final AtomicBoolean streamReleased = new AtomicBoolean();
   private final AtomicBoolean sourceReleased = new AtomicBoolean();
@@ -67,12 +66,10 @@ final class ExportedResult {
    * An export of {@code source} whose bytes {@code holder} reserves; the export holds one holder
    * token, which the caller took for it, until it closes.
    */
-  ExportedResult(
-      MemoryManager memory, BatchSource source, ResultHolder holder, BufferAllocator allocator) {
+  ExportedResult(MemoryManager memory, BatchSource source, ResultHolder holder) {
     this.memory = memory;
     this.source = source;
     this.holder = holder;
-    this.allocator = allocator;
   }
 
   /** The holder whose governor reserves the export's bytes. */
@@ -238,16 +235,16 @@ final class ExportedResult {
 
   /**
    * One exported array: the publication retains of its result batch, the buffers allocated for it,
-   * and one token per live view plus one held while it is built. Its last token closes them and
-   * releases its export token.
+   * one token held while it is built, and one held by its exported array until the consumer
+   * releases it. Its last token closes them and releases its export token.
    */
   final class Batch {
 
-    private final AtomicInteger viewTokens = new AtomicInteger(1);
+    private final AtomicInteger arrayTokens = new AtomicInteger(1);
     private final List<PublicationRetain> batchRetains = new ArrayList<>();
     private final List<MemoryOwner> batchOwners = new ArrayList<>(2);
     private final List<BufferLease> batchLeases = new ArrayList<>(2);
-    private final Runnable releaseView = this::releaseView;
+    private final Runnable releaseArray = this::releaseArray;
     private long intervalNanosBytes;
     private long uuidBytes;
 
@@ -326,32 +323,26 @@ final class ExportedResult {
     }
 
     /**
-     * A view of {@code [offset, offset + length)} of {@code retain}'s buffer that holds one token
-     * of this array until its last Arrow reference drops.
+     * {@code array} as the batch the stream hands out: it holds one token of this array until the
+     * consumer releases the exported tree, or until writing it failed.
      */
-    ArrowBuf view(PublicationRetain retain, long offset, long length) {
-      viewTokens.incrementAndGet();
-      try {
-        return retain.exportView(allocator, offset, length, releaseView);
-      } catch (RuntimeException | Error failure) {
-        // exportView never runs onRelease when it throws.
-        releaseView();
-        throw failure;
-      }
+    ArrowCData.Batch exported(ArrowCData.Array array) {
+      arrayTokens.incrementAndGet();
+      return new ArrowCData.Batch(array, releaseArray);
     }
 
-    /** The array was built, or its build failed: its views alone keep it alive from now on. */
+    /** The array was built, or its build failed: its exported tree alone keeps it alive now. */
     void built() {
-      releaseView();
+      releaseArray();
     }
 
-    private void releaseView() {
-      int left = viewTokens.decrementAndGet();
+    private void releaseArray() {
+      int left = arrayTokens.decrementAndGet();
       if (left > 0) {
         return;
       }
       if (left < 0) {
-        recordFailure(new IllegalStateException("view token released more often than taken"));
+        recordFailure(new IllegalStateException("array token released more often than taken"));
         return;
       }
       for (BufferLease lease : batchLeases) {

@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.util.Objects;
 
 /**

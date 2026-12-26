@@ -372,7 +372,7 @@ Each index SHALL expose planning metadata: target table and column, uniqueness, 
 - **THEN** the metadata exposes the planned `REBUILT` mode and a rebuild memory estimate, and no rebuild memory is reserved
 
 ### Requirement: Honest access-path disclosure
-An index's effective mode SHALL become `NATIVE` or `REBUILT` only after its load or rebuild completes, and be `SCAN` with the reason before first use, after eviction, and after a denied rebuild (entry limit included); a lookup on an index ended in `SCAN` MUST fail with the unsupported-feature error, never a miss. Every reported index or temporal-adjacency use SHALL name its mode, structure, and fallback reason; temporal adjacency is never `NATIVE`, which requires validated native pages.
+An index's effective mode SHALL become `NATIVE` or `REBUILT` only after its load or rebuild completes, and be `SCAN` with the reason before first use, after eviction, and after a denied rebuild (entry limit included). A lookup on an index ended in `SCAN` MUST fail with the unsupported-feature error, never a miss, with one exception: an equality lookup (primary key or secondary) on an index whose rebuild was denied SHALL be answered by scanning the key column (requirement "Denied index rebuild run-time fallback"); a range scan on such an index still fails with the unsupported-feature error. A denied rebuild's descriptor SHALL be unselectable for planning and SHALL state that its lookups scan; the reason of a budget denial SHALL start with `rebuild denied; retry after N ms`, N being the remaining retry back-off in milliseconds rounded up (0 once it passed), and name the free bytes the retry waits for and the denial; an entry-limit denial SHALL state that it is not retried. Every reported index or temporal-adjacency use SHALL name its mode, structure, and fallback reason; temporal adjacency is never `NATIVE`, which requires validated native pages.
 
 #### Scenario: Before first use and after eviction
 - **WHEN** a descriptor is read before any lookup, and after its rebuilt index was evicted and before the next lookup
@@ -385,6 +385,10 @@ An index's effective mode SHALL become `NATIVE` or `REBUILT` only after its load
 #### Scenario: No silent path switch
 - **WHEN** a native index fails or is unavailable
 - **THEN** the report discloses the resulting path rather than continuing to claim `NATIVE`, and query results agree across paths
+
+#### Scenario: Remaining back-off in the reason
+- **WHEN** a rebuild is denied by the `DERIVED` share with a back-off of 1000 ms, and its descriptor is read at once and again 400 ms later on the store's clock
+- **THEN** the reasons start with `rebuild denied; retry after 1000 ms` and `rebuild denied; retry after 600 ms`, the descriptor is not selectable, and it reports that its lookups scan
 
 ### Requirement: Temporal adjacency run-time fallback
 An extend or time-respecting search planned to use a temporal adjacency SHALL read every edge through the plain extend when the structure cannot be used at run time (memory denied, evicted between plan and use, or a build wait that timed out), with unchanged rows, and its operator profile SHALL report `SCAN` with the reason.
@@ -559,7 +563,7 @@ The native Ladybug v49 reader SHALL be a storage provider named `native`, regist
 - **THEN** the list is `native` and `native` is selected, and adding a provider keeps `native` selected
 
 ### Requirement: Byte sources
-A storage provider SHALL read the bytes of its location through a byte source: a public extension interface, selected by the location's URI scheme (`scheme://rest`) or, for a plain path, the built-in `file` source over local files. A byte source SHALL report an object's version (identity, size, modification time) without opening it, test whether an object exists, and open an object read-only for positioned reads into caller memory, and MUST NOT retain the caller's memory. The native provider SHALL take its fingerprint baseline, test its pending artifacts (the location plus `.wal`, `.wal.checkpoint`, `.shadow`) and read its pages through the byte source, and SHALL close the source it opened exactly once.
+A storage provider SHALL read the bytes of its location through a byte source: a public extension interface, selected by the location's URI scheme (`scheme://rest`) or, for a plain path, the built-in `file` source over local files. A byte source SHALL report an object's version (identity, size, modification time) without opening it, test whether an object exists, and open an object read-only for positioned reads into caller memory, and MUST NOT retain the caller's memory. The native provider SHALL take its fingerprint baseline, test its pending artifacts (the location plus `.wal`, `.wal.checkpoint`, `.shadow`) and read its pages through the byte source, and SHALL close the source it opened exactly once. A contiguous page range the native provider reads outside the page cache (the catalog and storage-metadata ranges, the hash-index header pages) SHALL cost one read request per window of at most 16 pages, not one per page, and bytes a reader skips SHALL NOT be read. WAL inspection SHALL read its artifact through the byte source of its location.
 
 #### Scenario: A native database through a plugin byte source
 - **WHEN** the native benchmark fixture is served from memory by a test byte source of scheme `mem` and opened at `mem://bucket/benchmark-small`, and the same queries run over the local fixture file
@@ -568,3 +572,26 @@ A storage provider SHALL read the bytes of its location through a byte source: a
 #### Scenario: Native rules hold over a plugin byte source
 - **WHEN** a `.wal` object exists beside a `mem://` location, or the object is replaced while the database opens
 - **THEN** the open fails with the pending-artifact diagnostic naming the `.wal` location without opening the source, or with `LBJ-storage-database-changed` naming the location and the identity, and no memory holder leaks
+
+#### Scenario: A contiguous range costs one request per window
+- **WHEN** a 20-page range is read to its end through a range reader over a counting byte source, and a second reader skips to the last page and reads one byte
+- **THEN** the first issues two read requests (16 pages, then 4) and returns the file's bytes, the second issues one, and every source opened is closed
+
+#### Scenario: WAL inspection through a byte source
+- **WHEN** a WAL artifact is inspected at a location served by a counting byte source, and a location without a WAL suffix is inspected
+- **THEN** the report equals the local inspection's, the source is opened and closed once, and the second inspection fails before opening anything
+
+### Requirement: Denied index rebuild run-time fallback
+An equality lookup through an index whose rebuild was denied SHALL return exactly the offsets the index would return, read by scanning the index's key column in the index store's snapshot: keys equal under the index's key encoding, a null probe key or stored key equal to nothing, only rows the caller's visibility admits, in ascending offset order, and truncation at the result cap reported as for an index; two visible rows with one primary key SHALL fail as corrupt, as the rebuild would. The scan's memory SHALL be the caller's read-context governor (never `DERIVED`) and SHALL be released before the lookup returns, and the scan SHALL allocate no heap object per row. The read context SHALL report mode `SCAN`, the lookups it answered by scanning, and the rebuild denials its lookups met.
+
+#### Scenario: Benchmark equality cases on a denied rebuild
+- **WHEN** every benchmark index of the index fixture is looked up with its manifest's equality cases while its rebuild is denied by a one-byte governor, including a capped lookup of a key with several rows
+- **THEN** each lookup returns the native-captured offsets in ascending order, the capped lookup returns the first offset and reports truncation, the read context reports `SCAN` and one scan lookup, a primary-key lookup returns its offset or a miss, a range scan on the denied index fails with `LBJ-storage-index`, and nothing stays reserved on the denied governor
+
+#### Scenario: Null key on a denied rebuild
+- **WHEN** a null key is looked up on an index whose rebuild is denied
+- **THEN** no offset is returned and the read context reports `SCAN` and one rebuild denial
+
+#### Scenario: No object per scanned row
+- **WHEN** a scan lookup runs over a table of one batch and over a table of twenty batches
+- **THEN** its heap allocation per lookup differs by at most the scan state's per-batch shell budget for the extra batches

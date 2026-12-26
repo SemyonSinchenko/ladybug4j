@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
-import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
@@ -358,8 +358,8 @@ class TimestampQueriesTest {
    */
   @Test
   void theConstantEvaluatorFoldsTimestampCasts() {
-    io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool pool =
-        new io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool();
+    io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool pool =
+        new io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool();
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
     try (ConstantExpressionEvaluator evaluator = new ConstantExpressionEvaluator(() -> governor)) {
       assertEquals(

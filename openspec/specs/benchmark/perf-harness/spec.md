@@ -6,11 +6,11 @@ Defines the bounded, reproducible measurement harness: the JMH command with pres
 ## Requirements
 
 ### Requirement: Separate benchmark jar
-The build SHALL produce, through its own task `fatJarWithBenchmark`, a jar `ladybug4j-<version>-bench.jar` holding everything the fat jar holds plus the benchmark runner classes, with the runner as `Main-Class` and the fat jar's `Add-Opens`, `Enable-Native-Access` and `Multi-Release` attributes. The fat jar `ladybug4j-<version>-all.jar` SHALL NOT contain benchmark classes, and building it SHALL NOT build the benchmark jar.
+The build SHALL produce, through its own task `fatJarWithBenchmark`, a jar `ladybug4j-<version>-bench.jar` holding everything the fat jar holds plus the benchmark runner classes and the Arrow Java consumer the runner reads results with (Arrow Java, Jackson and SLF4J, with their license and notice files under `META-INF/consumer-licenses/`), with the runner as `Main-Class`, the fat jar's `Enable-Native-Access` and `Multi-Release` attributes, and `Add-Opens: java.base/java.nio`, which the Arrow Java consumer needs and the engine does not. The fat jar `ladybug4j-<version>-all.jar` SHALL NOT contain benchmark classes or Arrow Java, and building it SHALL NOT build the benchmark jar.
 
 #### Scenario: Fat jar stays free of the runner
 - **WHEN** the fat jar is built
-- **THEN** it contains no class of the benchmark subproject, its `Main-Class` is still the launcher, and the benchmark jar was not built
+- **THEN** it contains no class of the benchmark subproject and no Arrow Java class, its `Main-Class` is still the launcher, and the benchmark jar was not built
 
 #### Scenario: Benchmark jar starts the runner reproducibly
 - **WHEN** the benchmark jar is built twice from the same tree and started as `java --add-modules jdk.incubator.vector -jar ladybug4j-<version>-bench.jar --help` on the pinned JDK

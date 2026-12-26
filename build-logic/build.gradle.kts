@@ -26,6 +26,10 @@ gradlePlugin {
             id = "ladybug4j.jmh-root"
             implementationClass = "io.github.semyonsinchenko.buildlogic.JmhRootPlugin"
         }
+        create("ladybug4jPublish") {
+            id = "ladybug4j.publish"
+            implementationClass = "io.github.semyonsinchenko.buildlogic.PublishPlugin"
+        }
         create("ladybug4jIncubatorVector") {
             id = "ladybug4j.incubator-vector"
             implementationClass = "io.github.semyonsinchenko.buildlogic.IncubatorVectorPlugin"

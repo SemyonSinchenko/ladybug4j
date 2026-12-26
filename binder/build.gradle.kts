@@ -1,10 +1,11 @@
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
 }
 
 dependencies {
-    implementation(project(":common"))
-    implementation(project(":parser"))
-    implementation(project(":catalog"))
-    implementation(project(":function"))
+    api(project(":common"))
+    api(project(":parser"))
+    api(project(":catalog"))
+    api(project(":function"))
 }

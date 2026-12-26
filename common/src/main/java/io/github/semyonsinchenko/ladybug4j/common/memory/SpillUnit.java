@@ -1,23 +1,21 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.arrow.memory.ArrowBuf;
 
 /**
  * The spillable state of one {@link MemoryScope#markSpillUnit() spill-unit scope} in an {@link
- * ExecutionRegion}: its members are Arrow buffers of their own, reserved and sized exactly as owner
- * allocations, whose segments share one shared arena. A spill unit is the state a consumer spills
- * or drops at once (an accumulate run, a hash-table partition's run), so the unit can return its
- * bytes before the execution ends with one arena close instead of one per buffer.
+ * ExecutionRegion}: its members are native buffers of their own, reserved and sized exactly as
+ * owner allocations, whose segments share one shared arena. A spill unit is the state a consumer
+ * spills or drops at once (an accumulate run, a hash-table partition's run), so the unit can return
+ * its bytes before the execution ends with one arena close instead of one per buffer.
  *
  * <p>Closing a member's last authority only marks its bytes closed-but-unreleased: they stay
  * reserved and allocated until the unit closes. The unit closes when its scope has closed and its
  * last member is released, on the releasing thread, or when its region ends with no member open: it
- * closes the arena (one handshake), then drops every buffer's Arrow reference, then returns the
+ * closes the arena (one handshake), then drops every buffer's native reference, then returns the
  * bytes to the governor, so a saved member segment fails after the unit closed and never reads
  * released memory.
  *
@@ -31,7 +29,7 @@ final class SpillUnit {
   private final Arena arena;
 
   // Guarded by this.
-  private final List<ArrowBuf> buffers = new ArrayList<>();
+  private final List<NativeBuffer> buffers = new ArrayList<>();
   private long reservedBytes;
   private long grownBytes;
   private long openBytes;
@@ -58,11 +56,11 @@ final class SpillUnit {
    *
    * @throws IllegalStateException if the unit has closed; the caller keeps the buffer
    */
-  synchronized MemorySegment add(ArrowBuf buffer, boolean grown) {
+  synchronized MemorySegment add(NativeBuffer buffer, boolean grown) {
     if (closed) {
       throw new IllegalStateException("spill unit is closed");
     }
-    MemorySegment segment = ArrowSegments.boundedSegment(buffer, arena);
+    MemorySegment segment = buffer.segment(arena);
     buffers.add(buffer);
     long bytes = buffer.capacity();
     reservedBytes += bytes;

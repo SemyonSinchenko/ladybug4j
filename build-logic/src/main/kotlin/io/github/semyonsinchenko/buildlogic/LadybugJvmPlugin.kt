@@ -31,7 +31,9 @@ import org.gradle.kotlin.dsl.withType
  */
 class LadybugJvmPlugin : Plugin<Project> {
     override fun apply(project: Project) {
-        project.plugins.apply("java")
+        // java-library: a dependency whose module the module-info `requires transitive` is declared
+        // `api`, so the published metadata puts it on consumers' compile classpath too.
+        project.plugins.apply("java-library")
 
         project.extensions.configure<JavaPluginExtension> {
             toolchain.languageVersion.set(JavaLanguageVersion.of(25))

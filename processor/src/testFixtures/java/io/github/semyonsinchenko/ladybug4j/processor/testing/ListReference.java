@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -16,7 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.NestedFields;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
@@ -28,6 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;

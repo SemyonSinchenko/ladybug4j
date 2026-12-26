@@ -1,5 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.processor.spi;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import java.util.List;
+
 /**
  * An output format of query results: the root result collector expands every result row through one
  * writer per worker and hands the writers' units to the result's consumer.
@@ -15,6 +18,16 @@ public interface ResultFormat {
 
   /** The format's name, unique in a database: what a connection selects it by. */
   String name();
+
+  /**
+   * Checks, before anything runs, that this format can write every result column: called when a
+   * statement is prepared under the format, and again when an execution writes in it, so a column
+   * the format cannot write fails before the query starts rather than from a writer.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException with the
+   *     format's stable diagnostic, naming the first column it cannot write
+   */
+  void check(List<String> columnNames, List<LogicalType> columnTypes);
 
   /**
    * One worker's writer of one execution, over the result's columns and memory in {@code context}.

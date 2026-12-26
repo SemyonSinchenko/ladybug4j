@@ -3,9 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.*;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.vector.*;
 import java.nio.charset.StandardCharsets;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 class DictionaryStringFilterTest {
@@ -146,7 +146,7 @@ class DictionaryStringFilterTest {
   }
 
   private static final class DictionaryFixture implements AutoCloseable {
-    final RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    final NativeAllocator allocator = new NativeAllocator();
     final MemoryScope scope = MemoryScope.create("dictionary", ScopeRole.QUERY);
     final MemoryGovernor governor = new MemoryGovernor(1 << 20, new MemoryMetrics());
     final MemoryOwner owner =

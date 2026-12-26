@@ -4,9 +4,6 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.List;
-import org.apache.arrow.vector.types.pojo.ArrowType;
-import org.apache.arrow.vector.types.pojo.Field;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * The checks a read-back record batch passes before any of its bytes is used: a spill file is
@@ -44,12 +41,12 @@ final class SpillValidation {
   /** Checks a batch of {@code rows} rows against {@code schema}. */
   static void validate(
       String file,
-      Schema schema,
+      List<IpcField> schema,
       long rows,
       List<SpillBatch.FieldNode> nodes,
       List<MemorySegment> buffers) {
     SpillValidation validation = new SpillValidation(file, nodes, buffers);
-    for (Field field : schema.getFields()) {
+    for (IpcField field : schema) {
       validation.field(field, rows);
     }
     if (validation.nextNode != nodes.size() || validation.nextBuffer != buffers.size()) {
@@ -67,80 +64,63 @@ final class SpillValidation {
   }
 
   /** Checks one field whose node must have {@code length} entries; returns that length. */
-  private long field(Field field, long length) {
+  private long field(IpcField field, long length) {
     SpillBatch.FieldNode node = node(field);
     if (node.length() != length) {
       throw failure(field, "has length " + node.length() + ", expected " + length);
     }
-    ArrowType type = field.getType();
-    switch (type) {
-      case ArrowType.Int ignored -> fixedField(field, node, length, type);
-      case ArrowType.FloatingPoint ignored -> fixedField(field, node, length, type);
-      case ArrowType.Decimal ignored -> fixedField(field, node, length, type);
-      case ArrowType.Date ignored -> fixedField(field, node, length, type);
-      case ArrowType.Time ignored -> fixedField(field, node, length, type);
-      case ArrowType.Timestamp ignored -> fixedField(field, node, length, type);
-      case ArrowType.Duration ignored -> fixedField(field, node, length, type);
-      case ArrowType.FixedSizeBinary ignored -> fixedField(field, node, length, type);
-      case ArrowType.Bool ignored -> {
+    switch (field.type()) {
+      case IpcType.Int integer -> fixedField(field, node, length, integer.bitWidth() >>> 3);
+      case IpcType.FixedSizeBinary binary -> fixedField(field, node, length, binary.byteWidth());
+      case IpcType.Bool ignored -> {
         validity(field, node);
         need(field, buffer(field), bitmapBytes(length), "values");
       }
-      case ArrowType.Utf8 ignored -> variable(field, node, length, 4);
-      case ArrowType.Binary ignored -> variable(field, node, length, 4);
-      case ArrowType.LargeUtf8 ignored -> variable(field, node, length, 8);
-      case ArrowType.LargeBinary ignored -> variable(field, node, length, 8);
-      case ArrowType.List ignored -> {
+      case IpcType.Utf8 ignored -> variable(field, node, length, 4);
+      case IpcType.LargeUtf8 ignored -> variable(field, node, length, 8);
+      case IpcType.ListType ignored -> {
         validity(field, node);
         field(single(field), offsets(field, buffer(field), length, 4));
       }
-      case ArrowType.Map ignored -> {
-        validity(field, node);
-        field(single(field), offsets(field, buffer(field), length, 4));
-      }
-      case ArrowType.LargeList ignored -> {
+      case IpcType.LargeList ignored -> {
         validity(field, node);
         field(single(field), offsets(field, buffer(field), length, 8));
       }
-      case ArrowType.FixedSizeList list -> {
+      case IpcType.FixedSizeList list -> {
         validity(field, node);
-        field(single(field), Math.multiplyExact(length, (long) list.getListSize()));
+        field(single(field), Math.multiplyExact(length, (long) list.listSize()));
       }
-      case ArrowType.Struct ignored -> {
+      case IpcType.Struct ignored -> {
         validity(field, node);
-        for (Field child : field.getChildren()) {
+        for (IpcField child : field.children()) {
           field(child, length);
         }
       }
-      case ArrowType.Union union -> union(field, union, length);
-      default -> throw failure(field, "has a type spill files never use: " + type);
+      case IpcType.DenseUnion union -> union(field, union, length);
     }
     return length;
   }
 
-  private void fixedField(Field field, SpillBatch.FieldNode node, long length, ArrowType type) {
+  private void fixedField(IpcField field, SpillBatch.FieldNode node, long length, int width) {
     validity(field, node);
-    fixed(field, length, byteWidth(field, type));
+    fixed(field, length, width);
   }
 
   /** A string or binary field with {@code width}-byte offsets. */
-  private void variable(Field field, SpillBatch.FieldNode node, long length, int width) {
+  private void variable(IpcField field, SpillBatch.FieldNode node, long length, int width) {
     validity(field, node);
     long end = offsets(field, buffer(field), length, width);
     need(field, buffer(field), end, "data");
   }
 
   /** A dense union: type IDs and offsets, then children whose lengths bound the offsets. */
-  private void union(Field field, ArrowType.Union type, long length) {
-    if (!type.getMode().equals(org.apache.arrow.vector.types.UnionMode.Dense)) {
-      throw failure(field, "is a sparse union; spill files use dense unions");
-    }
+  private void union(IpcField field, IpcType.DenseUnion type, long length) {
     MemorySegment typeIds = buffer(field);
     MemorySegment offsets = buffer(field);
     need(field, typeIds, length, "type IDs");
     need(field, offsets, length * 4, "offsets");
-    List<Field> children = field.getChildren();
-    int[] ids = type.getTypeIds();
+    List<IpcField> children = field.children();
+    int[] ids = type.typeIds();
     long[] childLengths = new long[children.size()];
     for (int c = 0; c < children.size(); c++) {
       SpillBatch.FieldNode child = peekNode(field);
@@ -185,7 +165,7 @@ final class SpillValidation {
    * The validity slot: empty only without nulls; otherwise long enough, its tail bits zero and its
    * set bits equal to the non-null count.
    */
-  private void validity(Field field, SpillBatch.FieldNode node) {
+  private void validity(IpcField field, SpillBatch.FieldNode node) {
     MemorySegment validity = buffer(field);
     long length = node.length();
     if (validity.byteSize() == 0) {
@@ -221,7 +201,7 @@ final class SpillValidation {
     }
   }
 
-  private void fixed(Field field, long length, int width) {
+  private void fixed(IpcField field, long length, int width) {
     need(field, buffer(field), Math.multiplyExact(length, (long) width), "values");
   }
 
@@ -229,7 +209,7 @@ final class SpillValidation {
    * Checks {@code length + 1} offsets of {@code width} bytes: an empty buffer only for zero
    * entries, a first offset at or above zero, and no decrease; returns the last offset.
    */
-  private long offsets(Field field, MemorySegment offsets, long length, int width) {
+  private long offsets(IpcField field, MemorySegment offsets, long length, int width) {
     if (length == 0 && offsets.byteSize() == 0) {
       return 0;
     }
@@ -252,60 +232,35 @@ final class SpillValidation {
     return width == 8 ? offsets.get(LE_LONG, index << 3) : offsets.get(LE_INT, index << 2);
   }
 
-  private void need(Field field, MemorySegment buffer, long bytes, String what) {
+  private void need(IpcField field, MemorySegment buffer, long bytes, String what) {
     if (buffer.byteSize() < bytes) {
       throw failure(
           field, "has a " + what + " buffer of " + buffer.byteSize() + " bytes, needs " + bytes);
     }
   }
 
-  private int byteWidth(Field field, ArrowType type) {
-    int bits =
-        switch (type) {
-          case ArrowType.Int integer -> integer.getBitWidth();
-          case ArrowType.FloatingPoint floating ->
-              switch (floating.getPrecision()) {
-                case HALF -> 16;
-                case SINGLE -> 32;
-                case DOUBLE -> 64;
-              };
-          case ArrowType.Decimal decimal -> decimal.getBitWidth();
-          case ArrowType.Date date ->
-              switch (date.getUnit()) {
-                case DAY -> 32;
-                case MILLISECOND -> 64;
-              };
-          case ArrowType.Time time -> time.getBitWidth();
-          case ArrowType.Timestamp ignored -> 64;
-          case ArrowType.Duration ignored -> 64;
-          case ArrowType.FixedSizeBinary binary -> binary.getByteWidth() * 8;
-          default -> throw failure(field, "has no fixed width: " + type);
-        };
-    return bits >>> 3;
-  }
-
-  private Field single(Field field) {
-    if (field.getChildren().size() != 1) {
-      throw failure(field, "has " + field.getChildren().size() + " children, expected 1");
+  private IpcField single(IpcField field) {
+    if (field.children().size() != 1) {
+      throw failure(field, "has " + field.children().size() + " children, expected 1");
     }
-    return field.getChildren().get(0);
+    return field.children().get(0);
   }
 
-  private SpillBatch.FieldNode node(Field field) {
+  private SpillBatch.FieldNode node(IpcField field) {
     if (nextNode >= nodes.size()) {
       throw failure(field, "has no field node; the batch has " + nodes.size());
     }
     return nodes.get(nextNode++);
   }
 
-  private SpillBatch.FieldNode peekNode(Field field) {
+  private SpillBatch.FieldNode peekNode(IpcField field) {
     if (nextNode >= nodes.size()) {
       throw failure(field, "has no child field node; the batch has " + nodes.size());
     }
     return nodes.get(nextNode);
   }
 
-  private MemorySegment buffer(Field field) {
+  private MemorySegment buffer(IpcField field) {
     if (nextBuffer >= buffers.size()) {
       throw failure(field, "has no buffer; the batch has " + buffers.size());
     }
@@ -316,8 +271,8 @@ final class SpillValidation {
     return (length + 7) >>> 3;
   }
 
-  private SpillException failure(Field field, String problem) {
-    return failure("field '" + field.getName() + "'", problem);
+  private SpillException failure(IpcField field, String problem) {
+    return failure("field '" + field.name() + "'", problem);
   }
 
   private SpillException failure(String where, String problem) {

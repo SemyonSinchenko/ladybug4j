@@ -3,19 +3,16 @@ package io.github.semyonsinchenko.ladybug4j.api;
 import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientErrors;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultUnit;
+import java.lang.foreign.MemorySegment;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.apache.arrow.c.ArrowArrayStream;
-import org.apache.arrow.c.Data;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.vector.ipc.ArrowReader;
 
 /**
- * The rows of one query run, read once: as Arrow batches through {@link #arrowReader}, or, in any
- * result format, unit by unit through {@link #nextUnit}. The query runs while the rows are read, so
- * reading at your own pace bounds the memory it holds.
+ * The rows of one query run, read once: as an Arrow C stream through {@link #exportArrowStream},
+ * or, in any result format, unit by unit through {@link #nextUnit}. The query runs while the rows
+ * are read, so reading at your own pace bounds the memory it holds.
  *
- * <p>Close it when done; a result handed to an {@link ArrowReader} is closed by closing the reader
- * instead. {@link #cancel()} and {@link #close()} may come from any thread.
+ * <p>Close it when done; a result exported as a stream is closed by releasing the stream instead.
+ * {@link #cancel()} and {@link #close()} may come from any thread.
  */
 public final class QueryResult implements AutoCloseable {
 
@@ -46,33 +43,30 @@ public final class QueryResult implements AutoCloseable {
   }
 
   /**
-   * Hands the rows to an Arrow reader allocated from {@code allocator}; each batch shares the
-   * engine's buffers without copying them. Call it at most once; the reader then owns the rows, and
-   * closing it ends the query.
+   * Hands the rows to an Arrow C stream: fills {@code stream}, an {@code ArrowArrayStream} struct
+   * you allocated (40 bytes), as the Arrow C stream interface describes. Each batch shares the
+   * engine's buffers without copying them. Call it at most once; the stream then owns the rows, and
+   * releasing it ends the query.
    *
-   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} for a second call, a closed
-   *     result, a result in another format, or one whose units were taken; the code of a column
-   *     type Arrow cannot represent. A failed call closes the result
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a struct smaller than 40
+   *     bytes; {@link ClientErrorCodes#INVALID_STATE} for a second call, a closed result, a result
+   *     in another format, or one whose units were taken; the code of a column type Arrow cannot
+   *     represent. A failed call closes the result and leaves {@code stream} untouched
    */
-  public ArrowReader arrowReader(BufferAllocator allocator) {
-    if (allocator == null) {
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "allocator is null");
+  public void exportArrowStream(MemorySegment stream) {
+    if (stream == null || stream.byteSize() < 40) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "stream must be an ArrowArrayStream of 40 bytes");
     }
     if (!handedOff.compareAndSet(false, true)) {
       throw new ClientException(
-          ClientErrorCodes.INVALID_STATE, "the result was already handed to a reader");
+          ClientErrorCodes.INVALID_STATE, "the result was already handed to a stream");
     }
-    try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator)) {
+    try {
       try {
         ArrowExport.exportStream(engine, database, stream);
       } catch (IllegalStateException closed) {
         throw new ClientException(ClientErrorCodes.INVALID_STATE, closed.getMessage());
-      }
-      try {
-        return Data.importArrayStream(allocator, stream);
-      } catch (Throwable importFailure) {
-        stream.release();
-        throw importFailure;
       }
     } catch (Throwable failure) {
       engine.detach();
@@ -85,13 +79,13 @@ public final class QueryResult implements AutoCloseable {
    * You own each unit until you close it; it stays valid after this result, its connection and its
    * database closed.
    *
-   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} once the result was handed to an
-   *     Arrow reader or closed; the query's failure, also on every later call
+   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} once the result was handed to a
+   *     stream or closed; the query's failure, also on every later call
    */
   public ResultUnit nextUnit() {
     if (handedOff.get()) {
       throw new ClientException(
-          ClientErrorCodes.INVALID_STATE, "the result was already handed to a reader");
+          ClientErrorCodes.INVALID_STATE, "the result was already handed to a stream");
     }
     try {
       return engine.nextUnit();
@@ -102,6 +96,14 @@ public final class QueryResult implements AutoCloseable {
     }
   }
 
+  /**
+   * Whether every row was handed out and the query ended without failure, so {@link #nextUnit()}
+   * would return {@code null} at once. Never waits; {@code false} while rows may still come.
+   */
+  public boolean isExhausted() {
+    return engine.exhausted();
+  }
+
   /** Cancels the query if it still runs, without waiting; rows already read stay valid. */
   public void cancel() {
     engine.cancel();
@@ -109,7 +111,7 @@ public final class QueryResult implements AutoCloseable {
 
   /**
    * Cancels the query if it still runs and releases the rows not read yet. Does nothing once the
-   * rows were handed to a reader. Idempotent.
+   * rows were handed to a stream. Idempotent.
    */
   @Override
   public void close() {

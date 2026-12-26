@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;

@@ -1,11 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PathExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import java.util.List;
 import java.util.Set;
 
@@ -20,7 +21,7 @@ import java.util.Set;
  *
  * <p>Lifetime: stateless utility.
  */
-final class PathTracking {
+public final class PathTracking {
 
   /** The intermediate node IDs column of a tracking extend. */
   static final String NODE_IDS = "_PATH_NODE_IDS";
@@ -30,11 +31,11 @@ final class PathTracking {
 
   private PathTracking() {}
 
-  static PropertyExpression nodeIds(RelExpression rel) {
+  public static PropertyExpression nodeIds(RelExpression rel) {
     return column(rel, NODE_IDS);
   }
 
-  static PropertyExpression relIds(RelExpression rel) {
+  public static PropertyExpression relIds(RelExpression rel) {
     return column(rel, REL_IDS);
   }
 
@@ -53,7 +54,7 @@ final class PathTracking {
    * Native {@code RecursiveInfo::nodeCopy}: a second intermediate node over the same tables, the
    * far endpoint of the relationship build side's extension. It binds nothing else.
    */
-  static NodeExpression nodeCopy(NodeExpression node) {
+  public static NodeExpression nodeCopy(NodeExpression node) {
     String uniqueName = node.uniqueName() + "_COPY";
     PropertyExpression internalId =
         new PropertyExpression(
@@ -80,7 +81,7 @@ final class PathTracking {
    * The comprehension's relationship with endpoints: a forward extension goes from {@code node},
    * the source, to {@code copy}; a backward one from {@code node}, the destination.
    */
-  static RelExpression endpointRel(
+  public static RelExpression endpointRel(
       RelExpression rel, NodeExpression node, NodeExpression copy, ExtendDirection direction) {
     String src = direction == ExtendDirection.BWD ? copy.uniqueName() : node.uniqueName();
     String dst = direction == ExtendDirection.BWD ? node.uniqueName() : copy.uniqueName();
@@ -107,7 +108,7 @@ final class PathTracking {
    * Adds to {@code out} the unique name of every recursive relationship whose value {@code
    * expression} uses, directly or through a named path.
    */
-  static void collectTracked(BoundExpression expression, Set<String> out) {
+  public static void collectTracked(BoundExpression expression, Set<String> out) {
     if (expression instanceof RelExpression rel && rel.isRecursive()) {
       out.add(rel.uniqueName());
       return;

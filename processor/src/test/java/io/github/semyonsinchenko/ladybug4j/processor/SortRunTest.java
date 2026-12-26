@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -277,7 +278,7 @@ class SortRunTest {
         PublicationRetain weights = run.retainWeights();
         retains.add(weights);
         ArrowBuf weightView =
-            weights.exportView(allocator, 0, count * 8L, releases::incrementAndGet);
+            ArrowForeignViews.view(weights, allocator, 0, count * 8L, releases::incrementAndGet);
         weightVector.loadFieldBuffers(
             new ArrowFieldNode(count, 0), List.of(allocator.getEmpty(), weightView));
         weightView.close();
@@ -328,13 +329,15 @@ class SortRunTest {
       nulls += buffer.isNull(row, column) ? 1 : 0;
     }
     ArrowBuf validityView =
-        validity
-            .retain()
-            .exportView(allocator, validity.offset(), (count + 7) / 8, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            validity.retain(),
+            allocator,
+            validity.offset(),
+            (count + 7) / 8,
+            releases::incrementAndGet);
     ArrowBuf valueView =
-        values
-            .retain()
-            .exportView(allocator, values.offset(), count * 8L, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            values.retain(), allocator, values.offset(), count * 8L, releases::incrementAndGet);
     vector.loadFieldBuffers(new ArrowFieldNode(count, nulls), List.of(validityView, valueView));
     validityView.close();
     valueView.close();
@@ -359,18 +362,26 @@ class SortRunTest {
       nulls += buffer.isNull(row, column) ? 1 : 0;
     }
     ArrowBuf validityView =
-        validity
-            .retain()
-            .exportView(allocator, validity.offset(), (count + 7) / 8, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            validity.retain(),
+            allocator,
+            validity.offset(),
+            (count + 7) / 8,
+            releases::incrementAndGet);
     ArrowBuf offsetView =
-        offsets
-            .retain()
-            .exportView(allocator, offsets.offset(), (count + 1) * 8L, releases::incrementAndGet);
+        ArrowForeignViews.view(
+            offsets.retain(),
+            allocator,
+            offsets.offset(),
+            (count + 1) * 8L,
+            releases::incrementAndGet);
     ArrowBuf byteView =
-        bytes
-            .retain()
-            .exportView(
-                allocator, bytes.offset(), buffer.stringBytes(column), releases::incrementAndGet);
+        ArrowForeignViews.view(
+            bytes.retain(),
+            allocator,
+            bytes.offset(),
+            buffer.stringBytes(column),
+            releases::incrementAndGet);
     vector.loadFieldBuffers(
         new ArrowFieldNode(count, nulls), List.of(validityView, offsetView, byteView));
     validityView.close();

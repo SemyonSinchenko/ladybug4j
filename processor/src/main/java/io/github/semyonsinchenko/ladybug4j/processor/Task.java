@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.processor.join.BoundedJobJoin;
 import io.github.semyonsinchenko.ladybug4j.processor.join.ProbePasses;
@@ -68,8 +69,10 @@ public final class Task {
 
   void run(TaskScheduler scheduler) {
     context.pipelineStarting(pipeline.id());
-    PipelineTaskEvent event = new PipelineTaskEvent();
-    event.begin();
+    PipelineTaskEvent event = PlatformSupport.JFR ? new PipelineTaskEvent() : null;
+    if (event != null) {
+      event.begin();
+    }
     context.governor().metrics().startHighWaterWindow();
     boolean iterativeSink = pipeline.sink() instanceof IterativeSink;
     int passes = planJoinPasses(iterativeSink);
@@ -98,7 +101,7 @@ public final class Task {
     // is a scheduler thread, which must not hold its thread for a whole pipeline.
     boolean inline =
         workers == 1 && !iterativeSink && !scheduler.isWorkerThread(Thread.currentThread());
-    boolean timed = new TaskWorkerEvent().isEnabled();
+    boolean timed = (PlatformSupport.JFR && new TaskWorkerEvent().isEnabled());
     long wallStart = System.nanoTime();
     BoundedJobJoin join = new BoundedJobJoin(context, pipeline);
     List<Future<WorkerOutcome>> futures = new ArrayList<>(workers);
@@ -141,13 +144,13 @@ public final class Task {
         }
         int base = pass * maxThreads;
         if (inline) {
-          WorkerOutcome outcome = runWorker(base, TaskWorkerEvent.submissionTime(timed), join);
+          WorkerOutcome outcome = runWorker(base, QueueTiming.submissionTime(timed), join);
           context.profile().merge(outcome.profile());
           cpu += outcome.cpuNanos();
         }
         for (int worker = 0; !iterativeSink && !inline && worker < workers; worker++) {
           int index = base + worker;
-          long submitted = TaskWorkerEvent.submissionTime(timed);
+          long submitted = QueueTiming.submissionTime(timed);
           try {
             futures.add(scheduler.submit(() -> runWorker(index, submitted, null)));
           } catch (RejectedExecutionException rejected) {
@@ -194,8 +197,10 @@ public final class Task {
             cpu,
             workers,
             context.governor().metrics().windowHighWaterBytes());
-    event.end();
-    if (event.shouldCommit()) {
+    if (event != null) {
+      event.end();
+    }
+    if (event != null && event.shouldCommit()) {
       event.executionId = context.executionId();
       event.pipelineId = pipeline.id();
       event.workers = workers;
@@ -310,11 +315,13 @@ public final class Task {
    */
   private WorkerOutcome runWorker(int index, long submitted, BoundedJobJoin inline) {
     long cpuStart = THREADS.getCurrentThreadCpuTime();
-    TaskWorkerEvent event = new TaskWorkerEvent();
-    boolean timed = event.isEnabled();
+    TaskWorkerEvent event = PlatformSupport.JFR ? new TaskWorkerEvent() : null;
+    boolean timed = event != null && event.isEnabled();
     long allocatedStart = timed ? THREADS.getCurrentThreadAllocatedBytes() : 0;
     long started = timed ? System.nanoTime() : 0;
-    event.begin();
+    if (event != null) {
+      event.begin();
+    }
     WorkerContext worker = null;
     OperatorProfile profile = new OperatorProfile(plan.operatorCount());
     MemoryScope scope = null;
@@ -398,15 +405,17 @@ public final class Task {
                 cleanup, QueryExecutionException.NO_OPERATOR, pipeline.id()));
       }
     }
-    event.end();
-    if (event.shouldCommit()) {
+    if (event != null) {
+      event.end();
+    }
+    if (event != null && event.shouldCommit()) {
       event.executionId = context.executionId();
       event.pipelineId = pipeline.id();
       event.workerIndex = index;
       if (timed) {
         long ended = System.nanoTime();
         long firstClaim = worker == null ? ended : worker.morsels().firstClaimNanos(ended);
-        event.queuedNanos = TaskWorkerEvent.queuedSince(submitted, started);
+        event.queuedNanos = QueueTiming.queuedSince(submitted, started);
         event.setupNanos = firstClaim - started;
       }
       event.morsels =

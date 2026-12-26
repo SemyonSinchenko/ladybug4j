@@ -1,14 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.RecursiveExtend;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;

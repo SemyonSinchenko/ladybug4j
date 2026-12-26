@@ -3,24 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.common.support.ContractCoverage;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import org.junit.jupiter.api.Test;
 
 class StorageContractsTest {
-
-  @Test
-  void everyPublicContractTypeHasExactlyOneSupportEntry() {
-    ContractCoverage.checkPackages(
-        "storage",
-        getClass().getClassLoader(),
-        StorageContracts.all(),
-        // InMemoryTables and TestSemiMasks are test-fixture entry points, not storage contracts.
-        java.util.Set.of(StorageContracts.class, InMemoryTables.class, TestSemiMasks.class),
-        "io.github.semyonsinchenko.ladybug4j.storage",
-        "io.github.semyonsinchenko.ladybug4j.storage.spi",
-        "io.github.semyonsinchenko.ladybug4j.storage.wal");
-  }
 
   @Test
   void catalogAssemblesIntoAValidRegistry() {

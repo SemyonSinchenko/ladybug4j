@@ -262,7 +262,7 @@ Before allocating a buffer, admission SHALL reserve exactly the capacity the ser
 - **THEN** each reservation equals its buffer's capacity (4, 2^24, 2^24, 2^24+1, and 24,250,000), every allocation succeeds, and the governor's current bytes return to zero
 
 ### Requirement: Owner-level segment lifetime
-In the owner lifetime mode each owner SHALL create at most one segment scope, shared by its leases, closed at physical release before the final Arrow reference is dropped. Region members SHALL share their region's scope instead: one per execution, one per result-stream epoch, or one per spill unit, closed before the Arrow references of its chunks or buffers are dropped. Creating or closing a lease MUST NOT create or close a segment scope.
+In the owner lifetime mode each owner SHALL create at most one segment scope, shared by its leases, closed at physical release before the final native reference is dropped. Region members SHALL share their region's scope instead: one per execution, one per result-stream epoch, or one per spill unit, closed before the native references of its chunks or buffers are dropped. Creating or closing a lease MUST NOT create or close a segment scope.
 
 #### Scenario: Leases share one segment scope
 - **WHEN** an owner hands out, retains, and closes many leases in the owner mode
@@ -402,7 +402,7 @@ When an epoch's closed bytes reach the retention cap (default: a quarter of the 
 - **THEN** the first uses an owner arena counted with the size reason, the second is a region member, and the third uses an owner arena counted with the limit reason and opens no epoch
 
 ### Requirement: Result-stream region close and release
-Closing an epoch SHALL close its segment scope, then drop its chunks' Arrow references, then return its bytes. Chunks SHALL be drawn outside the region's monitor, so a release never waits behind a budget wait. A release SHALL be thread-safe, SHALL NOT wait on a lock held across execution or I/O, SHALL close an epoch it empties on the releasing thread, and SHALL NOT call into the consumer. A holder closing with open members SHALL keep the region allocated and report a leak.
+Closing an epoch SHALL close its segment scope, then drop its chunks' native references, then return its bytes. Chunks SHALL be drawn outside the region's monitor, so a release never waits behind a budget wait. A release SHALL be thread-safe, SHALL NOT wait on a lock held across execution or I/O, SHALL close an epoch it empties on the releasing thread, and SHALL NOT call into the consumer. A holder closing with open members SHALL keep the region allocated and report a leak.
 
 #### Scenario: Releases from foreign threads
 - **WHEN** publication retains of many members are closed from several threads while the producer still allocates
@@ -463,3 +463,14 @@ A closed member's bytes SHALL stay reserved until its unit closes. The unit SHAL
 #### Scenario: Leaked unit at execution end
 - **WHEN** a member is still leased when its execution ends
 - **THEN** ending the execution fails, the unit's bytes stay allocated and reserved, and they return when the last lease closes
+
+### Requirement: Engine-owned native memory
+Every native buffer of the engine (owners, region chunks, spill-unit buffers, page frames, export structures) SHALL be allocated by the engine's own allocator: C library `aligned_alloc` with 64-byte alignment and `free`, both FFM downcalls bound once per process, with no bundled native code. A buffer SHALL carry an atomic reference count and be freed exactly once, by its last reference. Allocation sizes SHALL keep the rounding policy of the reservation rules (powers of two below 16 MiB, whole requests above). No production module other than the optional Arrow Java adapter SHALL depend on Arrow Java; Arrow Java MAY wrap engine bytes in tests, and never owns or frees them.
+
+#### Scenario: Allocation and release
+- **WHEN** buffers of 1 byte, 64 bytes, 2^24 − 1 and 2^24 + 1 bytes are allocated, retained twice, and released in any order
+- **THEN** each address is a multiple of 64, its capacity follows the rounding policy, it is freed once at the last release, and the allocator's outstanding bytes return to zero
+
+#### Scenario: No Arrow Java in the engine
+- **WHEN** the module descriptors and the runtime classpath of the engine modules are inspected
+- **THEN** no engine module requires an `org.apache.arrow` module, and only the `arrow` adapter's runtime classpath holds an Arrow artifact

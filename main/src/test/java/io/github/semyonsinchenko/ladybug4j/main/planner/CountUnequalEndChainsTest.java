@@ -10,8 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.Multiplic
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.StoredDirections;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.Random;

@@ -9,7 +9,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.arrow.memory.BufferAllocator;
 
 /**
  * Test-side, query-shaped cancellation harness over the memory primitives: sibling workers hold
@@ -24,7 +23,7 @@ final class QueryCancellationHarness {
   /** Finite join bound for the executor; the harness has no other unbounded wait. */
   static final int JOIN_TIMEOUT_SECONDS = 5;
 
-  private final BufferAllocator allocator;
+  private final NativeAllocator allocator;
   private final MemoryGovernor governor;
   private final MemoryScope queryScope;
   private final MemoryScope resultScope;
@@ -37,7 +36,7 @@ final class QueryCancellationHarness {
   private List<BufferLease> resultRetains;
 
   QueryCancellationHarness(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       MemoryMetrics metrics,
       String name,
       int workerCount,

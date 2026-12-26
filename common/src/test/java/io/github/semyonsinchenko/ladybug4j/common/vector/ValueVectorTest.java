@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
@@ -20,7 +21,6 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
 import java.util.List;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -31,7 +31,7 @@ class ValueVectorTest {
 
   @Test
   void fixedWidthTypedAccessRoundTrips() {
-    long allocatorBaseline = VectorAllocators.allocator().getAllocatedMemory();
+    long allocatorBaseline = VectorAllocators.allocator().allocatedBytes();
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -75,7 +75,7 @@ class ValueVectorTest {
     // The factory path allocates from the shared vector allocator; return-to-baseline is asserted
     // against that allocator after the scope released the owners, not a test-local allocator the
     // factory path never uses.
-    assertEquals(allocatorBaseline, VectorAllocators.allocator().getAllocatedMemory());
+    assertEquals(allocatorBaseline, VectorAllocators.allocator().allocatedBytes());
   }
 
   @Test
@@ -127,7 +127,7 @@ class ValueVectorTest {
 
   @Test
   void typedAccessIsExplicitLittleEndian() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -166,7 +166,7 @@ class ValueVectorTest {
 
   @Test
   void booleanValuesAreBitPackedLsbFirst() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(20, governor, scope);
@@ -193,7 +193,7 @@ class ValueVectorTest {
 
   @Test
   void nullSemanticsFollowArrowPolarity() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(9, governor, scope);
@@ -230,7 +230,7 @@ class ValueVectorTest {
 
   @Test
   void logicalBaseAndCountAreCheckedAndTranslated() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -254,7 +254,7 @@ class ValueVectorTest {
 
   @Test
   void slicesAreZeroCopyAndComposeTheirOffsets() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -305,7 +305,7 @@ class ValueVectorTest {
 
   @Test
   void aSliceOutlivesItsVectorThroughItsOwnLeases() {
-    RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    NativeAllocator allocator = new NativeAllocator();
     try {
       MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -321,7 +321,7 @@ class ValueVectorTest {
       slice.close();
       // The scope owns the buffers; physical release waits for scope close.
       scope.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertThrows(IllegalStateException.class, () -> vector.getInt(0));
       assertThrows(IllegalStateException.class, () -> slice.getInt(0));
     } finally {
@@ -331,7 +331,7 @@ class ValueVectorTest {
 
   @Test
   void rowLoopsAllocateNoOwnerOrSegmentView() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -358,7 +358,7 @@ class ValueVectorTest {
 
   @Test
   void adoptBuffersTakesOwnershipOfMatchingBuffers() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -376,13 +376,13 @@ class ValueVectorTest {
       data.close();
       validity.close();
       scope.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void adoptBuffersRejectsWrongCountsAndSizesBeforeExposure() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -433,13 +433,13 @@ class ValueVectorTest {
       validity.close();
       wrongSize.close();
       scope.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void adoptBuffersRejectsMalformedUtf8OffsetsBeforeExposure() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -486,12 +486,12 @@ class ValueVectorTest {
       offsetsOwner.close();
       dataOwner.close();
       scope.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   private static void adoptUtf8Case(
-      RootAllocator allocator,
+      NativeAllocator allocator,
       MemoryGovernor governor,
       MemoryScope scope,
       DataChunkState state,
@@ -509,7 +509,7 @@ class ValueVectorTest {
                 utf8, 4, state, List.of(offsetsOwner, dataOwner), governor, scope));
     offsetsOwner.close();
     dataOwner.close();
-    assertEquals(0, allocator.getAllocatedMemory());
+    assertEquals(0, allocator.allocatedBytes());
   }
 
   private static void fillOffsets(MemoryOwner owner, int[] offsets) {
@@ -523,7 +523,7 @@ class ValueVectorTest {
 
   @Test
   void utf8VectorsAppendReadAndDistinguishEmptyFromNull() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -572,7 +572,7 @@ class ValueVectorTest {
 
   @Test
   void utf8GrowthIsGeometricRecordedAsResizeAndAttributedToGrowth() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -603,7 +603,7 @@ class ValueVectorTest {
 
   @Test
   void governorDenialDuringGrowthLeavesTheOldVectorUsable() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       // Offsets (20 bytes) plus up to 44 bytes of data fit; the next geometric step does not.
       MemoryGovernor governor = new MemoryGovernor(64, new MemoryMetrics());
@@ -627,7 +627,7 @@ class ValueVectorTest {
 
   @Test
   void resetForReuseClearsStaleLogicalState() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -672,7 +672,7 @@ class ValueVectorTest {
   @Test
   void clearPublicationTailIsWindowAware() {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       DataChunkState state = DataChunkState.create(16, governor, scope);
       ValueVector vector =
@@ -749,7 +749,7 @@ class ValueVectorTest {
 
   @Test
   void internalIdVectorsRoundTripThroughNamedComponents() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -779,7 +779,7 @@ class ValueVectorTest {
 
   @Test
   void nativeAosImportReadsOffsetThenTableId() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -815,7 +815,7 @@ class ValueVectorTest {
 
   @Test
   void wrongLayoutAccessorsAreRejected() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -837,7 +837,7 @@ class ValueVectorTest {
 
   @Test
   void useAfterCloseFailsDeterministically() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -861,7 +861,7 @@ class ValueVectorTest {
 
   @Test
   void defaultAndNonDefaultCapacitiesEnforceTheSameBounds() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState defaultState =
@@ -894,7 +894,7 @@ class ValueVectorTest {
 
   @Test
   void utf8SlicesReadThroughTheTranslatedBase() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -919,7 +919,7 @@ class ValueVectorTest {
 
   @Test
   void allocationRoundingAssumptionIsPinned() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       // VectorAllocators requests the size the Arrow allocator actually hands out; if Arrow's
@@ -942,7 +942,7 @@ class ValueVectorTest {
 
   @Test
   void nestedAndExtensionLayoutsAreRejectedWithoutSideEffects() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryMetrics metrics = governor.metrics();
@@ -965,7 +965,7 @@ class ValueVectorTest {
       assertEquals(before, metrics.snapshot());
       assertEquals(0, metrics.snapshot().currentBytes());
       assertEquals(0, metrics.snapshot().reservedBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, scope.registeredOwners());
       assertFalse(list.isSupported());
       assertEquals("LIST", list.unsupportedKind());

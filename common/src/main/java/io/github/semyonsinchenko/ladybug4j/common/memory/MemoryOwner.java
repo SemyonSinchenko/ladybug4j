@@ -1,14 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.concurrent.atomic.AtomicLong;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
 
 /**
- * The one owning abstraction for every production native buffer. An owner holds the root Arrow
+ * The one owning abstraction for every production native buffer. An owner holds the root native
  * reference of exactly one allocation and hands out independently retainable {@link BufferLease}
  * handles; it never accepts an arbitrary public deallocator, so two libraries can never both
  * believe they own the same bytes. Additional backing kinds enter through audited factories in the
@@ -24,30 +21,30 @@ import org.apache.arrow.memory.BufferAllocator;
  * <p>Segment scoping follows the governor's {@link SegmentLifetimeMode}. In {@code OWNER} mode the
  * owner creates one shared arena and one bounded segment at allocation or adoption, and every lease
  * shares that segment; in {@code CHECKED_LEASE} mode every lease gets its own arena. In both modes
- * the arena that scopes a segment closes before the last Arrow reference keeping the bytes alive is
- * dropped, so no saved segment can read released memory, and leases take their own Arrow reference,
- * so Arrow reference counts stay authoritative.
+ * the arena that scopes a segment closes before the last native reference keeping the bytes alive
+ * is dropped, so no saved segment can read released memory, and leases take their own native
+ * reference, so native reference counts stay authoritative.
  *
  * <p>In {@code EXECUTION_REGION} mode most allocations become region members: the owner holds no
- * Arrow buffer, its segment is a slice of an {@link ExecutionRegion} chunk scoped to the execution
- * arena, and its leases take no Arrow reference, because the region's chunk keeps the bytes alive
- * until the execution ends. The owner's state machine, lease counts, leak reports and counters are
- * unchanged; "physical release" of a member only marks its bytes closed-but-unreleased, and the
- * region releases them after its arena closes. An execution-region member cannot be published or
- * transferred to a result. Allocations the region excludes ({@link RegionFallback}) are ordinary
- * owners with an arena of their own.
+ * buffer of its own, its segment is a slice of an {@link ExecutionRegion} chunk scoped to the
+ * execution arena, and its leases take no native reference, because the region's chunk keeps the
+ * bytes alive until the execution ends. The owner's state machine, lease counts, leak reports and
+ * counters are unchanged; "physical release" of a member only marks its bytes
+ * closed-but-unreleased, and the region releases them after its arena closes. An execution-region
+ * member cannot be published or transferred to a result. Allocations the region excludes ({@link
+ * RegionFallback}) are ordinary owners with an arena of their own.
  *
  * <p>Spillable state allocated in a {@link MemoryScope#markSpillUnit() spill-unit scope} of an
- * execution-region governor is a member of the scope's {@link SpillUnit}: the owner holds no Arrow
+ * execution-region governor is a member of the scope's {@link SpillUnit}: the owner holds no native
  * buffer, the unit holds the member's buffer of its own, its segment is scoped to the unit's arena,
- * and its leases take no Arrow reference. Its physical release marks its bytes closed in the unit,
+ * and its leases take no native reference. Its physical release marks its bytes closed in the unit,
  * which returns them when it closes. A spill-unit member cannot be published or transferred.
  *
  * <p>In {@code RESULT_STREAM_REGION} mode members are slices of a {@link ResultStreamRegion} epoch
- * in the same way, and they can be published: a publication retain takes an Arrow reference on the
- * member's chunk restricted to the member's range, so Arrow reference counts stay authoritative and
- * the export views exactly the member's bytes. Their physical release marks the slice closed in its
- * epoch, which returns the bytes when it closes.
+ * in the same way, and they can be published: a publication retain takes an native reference on the
+ * member's chunk restricted to the member's range, so native reference counts stay authoritative
+ * and the export views exactly the member's bytes. Their physical release marks the slice closed in
+ * its epoch, which returns the bytes when it closes.
  *
  * <p>Lifetime: owners live inside exactly one {@link MemoryScope}, for query, worker, batch, pool,
  * sink, page-pin, or result lifetimes.
@@ -59,7 +56,7 @@ public final class MemoryOwner implements AutoCloseable {
   /**
    * One member of a buffer group: the range {@code [offset, offset + bytes)} of {@code owner}'s
    * allocation, laid out by {@link MemorySizes#groupOffsets}. A group is an ordinary owner whose
-   * members are allocated, scoped, and released together; the owner's lease count and Arrow's
+   * members are allocated, scoped, and released together; the owner's lease count and the native
    * reference count stay the only authorities. In an execution region the group's allocation is one
    * region slice. A member's user holds a lease on the group owner and reads and writes only
    * through {@link #segment}, so a saved member segment fails like any other segment of the owner:
@@ -102,25 +99,6 @@ public final class MemoryOwner implements AutoCloseable {
       }
       return lease.slice(offset, bytes);
     }
-
-    /**
-     * A read-only Arrow view of exactly this member's range through {@code retain}, a publication
-     * retain of this member's owner; see {@link PublicationRetain#exportView}. The group stays
-     * alive and accounted until the retain closes.
-     *
-     * @throws IllegalArgumentException if {@code retain} belongs to another allocation
-     */
-    public ArrowBuf exportView(
-        PublicationRetain retain, BufferAllocator allocator, Runnable onRelease) {
-      if (retain.allocationId() != owner.allocationId()) {
-        throw new IllegalArgumentException(
-            "publication retain of allocation "
-                + retain.allocationId()
-                + " is not a retain on group allocation "
-                + owner.allocationId());
-      }
-      return retain.exportView(allocator, offset, bytes, onRelease);
-    }
   }
 
   private final long allocationId = NEXT_ALLOCATION_ID.getAndIncrement();
@@ -128,8 +106,8 @@ public final class MemoryOwner implements AutoCloseable {
   private final long size;
   private final MemoryGovernor governor;
 
-  /** The root Arrow reference; {@code null} for an execution-region member. */
-  private final ArrowBuf buffer;
+  /** The root native reference; {@code null} for an execution-region member. */
+  private final NativeBuffer buffer;
 
   /** The execution region this owner is a member of; {@code null} otherwise. */
   private final ExecutionRegion region;
@@ -144,7 +122,7 @@ public final class MemoryOwner implements AutoCloseable {
    * The chunk backing a result-stream member, kept alive by its epoch, and the member's offset in
    * it; {@code null} and 0 otherwise.
    */
-  private final ArrowBuf streamChunk;
+  private final NativeBuffer streamChunk;
 
   private final long streamChunkOffset;
 
@@ -171,7 +149,7 @@ public final class MemoryOwner implements AutoCloseable {
   int scopeSlot = -1;
 
   private MemoryOwner(
-      ArrowBuf buffer,
+      NativeBuffer buffer,
       ExecutionRegion region,
       ResultStreamRegion.Slice streamSlice,
       SpillUnit spillUnit,
@@ -205,7 +183,7 @@ public final class MemoryOwner implements AutoCloseable {
    * still-open arena would let a segment read released memory.
    */
   private static MemoryOwner open(
-      ArrowBuf buffer,
+      NativeBuffer buffer,
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope,
@@ -215,12 +193,12 @@ public final class MemoryOwner implements AutoCloseable {
     try {
       MemorySegment sharedSegment = null;
       if (buffer.capacity() == 0) {
-        sharedSegment = ArrowSegments.boundedSegment(buffer, null);
+        sharedSegment = buffer.segment(null);
       } else if (governor.segmentLifetimeMode() != SegmentLifetimeMode.CHECKED_LEASE) {
         arena = Arena.ofShared();
         governor.metrics().recordArenaCreated();
         governor.arenaCensus().opened(reason, purpose);
-        sharedSegment = ArrowSegments.boundedSegment(buffer, arena);
+        sharedSegment = buffer.segment(arena);
       }
       MemoryOwner owner =
           new MemoryOwner(
@@ -259,15 +237,15 @@ public final class MemoryOwner implements AutoCloseable {
 
   /**
    * Allocates {@code size} bytes from {@code allocator}, reserving the complete rounded target from
-   * the governor first, so Arrow's rounding overhead can never push live bytes past the hard limit.
-   * The target is the capacity {@code allocator}'s own rounding policy returns for {@code size}: a
+   * the governor first, so rounding overhead can never push live bytes past the hard limit. The
+   * target is the capacity {@code allocator}'s own rounding policy returns for {@code size}: a
    * power of two below its chunk size, the request itself at or above it. A buffer whose capacity
    * differs from the target fails deterministically with {@link IllegalStateException}. A failed
    * allocation or a scope registration failure rolls the reservation, the accounting, and the
    * buffer back and rethrows; the caller keeps no bytes and no reservation.
    */
   public static MemoryOwner allocate(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -276,13 +254,13 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   /**
-   * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
+   * Allocates like {@link #allocate(NativeAllocator, long, MemoryPurpose, MemoryGovernor,
    * MemoryScope)}, admitting the reservation through the calling worker's {@code credit} instead of
    * the governor's shared total when {@code credit} is not {@code null}. The credit must draw on
    * {@code governor}. Rollback and physical release return bytes to the governor directly.
    */
   public static MemoryOwner allocate(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -292,7 +270,7 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   /**
-   * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
+   * Allocates like {@link #allocate(NativeAllocator, long, MemoryPurpose, MemoryGovernor,
    * MemoryScope)} the replacement of a buffer that grew. Under an {@code EXECUTION_REGION} governor
    * a replacement is a region member at any size while the execution's closed-but-unreleased bytes
    * plus the replacement stay within the region's cap, and an owner arena of its own ({@link
@@ -301,7 +279,7 @@ public final class MemoryOwner implements AutoCloseable {
    * replaced bytes count toward the stream's retention cap.
    */
   public static MemoryOwner allocateGrown(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -310,14 +288,14 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   /**
-   * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
+   * Allocates like {@link #allocate(NativeAllocator, long, MemoryPurpose, MemoryGovernor,
    * MemoryScope)} a buffer of spillable operator state: never a region or spill-unit member, so
    * spilling its run returns its bytes to the budget at once. Under an {@code EXECUTION_REGION}
    * governor the owner arena is counted with {@link RegionFallback#SPILLABLE}; under a {@code
    * RESULT_STREAM_REGION} governor spillable state is a defect.
    */
   public static MemoryOwner allocateSpillable(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -337,7 +315,7 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   private static MemoryOwner allocate(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -350,7 +328,7 @@ public final class MemoryOwner implements AutoCloseable {
     if (credit != null && credit.governor() != governor) {
       throw new IllegalArgumentException("worker credit draws on a different governor");
     }
-    long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
+    long target = size == 0 ? 0 : allocator.roundedSize(size);
     ExecutionRegion region = governor.region();
     if (credit == null && scope != null && scope.isSpillable() && governor.resultRegion() == null) {
       if (region != null && target > 0 && scope.isSpillUnit()) {
@@ -391,20 +369,20 @@ public final class MemoryOwner implements AutoCloseable {
 
   /** An owner with an arena of its own, its rounded target reserved first. */
   private static MemoryOwner allocateWithOwnerArena(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
       WorkerMemoryCredit credit,
       MemoryScope scope,
       ArenaReason reason) {
-    long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
+    long target = size == 0 ? 0 : allocator.roundedSize(size);
     if (credit != null) {
       credit.reserve(target);
     } else {
       governor.reserve(target);
     }
-    ArrowBuf buffer;
+    NativeBuffer buffer;
     try {
       buffer = allocator.buffer(size);
     } catch (RuntimeException | Error failure) {
@@ -433,7 +411,7 @@ public final class MemoryOwner implements AutoCloseable {
    * chunk already reserved. A scope registration failure marks the slice closed and rethrows.
    */
   private static MemoryOwner regionMember(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long target,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -461,7 +439,7 @@ public final class MemoryOwner implements AutoCloseable {
    * and the cap back; a scope registration failure marks the joined member closed and rethrows.
    */
   private static MemoryOwner unitMember(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long size,
       long target,
       boolean grown,
@@ -473,7 +451,7 @@ public final class MemoryOwner implements AutoCloseable {
     MemorySegment segment;
     try {
       governor.reserve(target);
-      ArrowBuf buffer;
+      NativeBuffer buffer;
       try {
         buffer = allocator.buffer(size);
       } catch (RuntimeException | Error failure) {
@@ -522,7 +500,7 @@ public final class MemoryOwner implements AutoCloseable {
    * and rethrows.
    */
   private static MemoryOwner streamMember(
-      BufferAllocator allocator,
+      NativeAllocator allocator,
       long target,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -544,14 +522,14 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   /**
-   * Adopts an already allocated Arrow buffer, reserving its current capacity from the governor. If
+   * Adopts an already allocated native buffer, reserving its current capacity from the governor. If
    * the reservation is denied the buffer is rejected deterministically and its ownership stays with
    * the caller. A scope registration failure is transactional: the reservation, the accounting, and
    * the buffer itself are rolled back before the failure is rethrown, so a failed adoption closes
    * the caller's buffer.
    */
   public static MemoryOwner adopt(
-      ArrowBuf buffer, MemoryPurpose purpose, MemoryGovernor governor, MemoryScope scope) {
+      NativeBuffer buffer, MemoryPurpose purpose, MemoryGovernor governor, MemoryScope scope) {
     if (buffer == null) {
       throw new IllegalArgumentException("buffer");
     }
@@ -652,13 +630,13 @@ public final class MemoryOwner implements AutoCloseable {
             "buffer lease for allocation " + allocationId + " is closed");
       }
       // A region member's chunk keeps its bytes alive until its region or epoch closes.
-      ArrowBuf retained = buffer != null ? ArrowSegments.retain(buffer) : null;
+      NativeBuffer retained = buffer != null ? buffer.retain() : null;
       Arena leaseArena = null;
       MemorySegment segment = sharedSegment;
       if (segment == null) {
         leaseArena = Arena.ofShared();
         try {
-          segment = ArrowSegments.boundedSegment(buffer, leaseArena);
+          segment = buffer.segment(leaseArena);
         } catch (RuntimeException | Error failure) {
           leaseArena.close();
           retained.close();
@@ -678,7 +656,7 @@ public final class MemoryOwner implements AutoCloseable {
     try {
       registrationScope.register(lease);
     } catch (RuntimeException | Error failure) {
-      // Roll the whole retain back: the lease's idempotent close releases its Arrow reference and
+      // Roll the whole retain back: the lease's idempotent close releases its native reference and
       // arena, decrements the lease count, and physically releases the allocation when this owner
       // is already closed and this was the final authority.
       lease.close();
@@ -687,11 +665,10 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   /**
-   * The one sanctioned publication retain for Arrow boundary wrappers: takes one additional Arrow
-   * reference over this owner's buffer and captures that buffer's raw address inside the audited
-   * internal package. No other path may extract an Arrow reference or an address from an owner, and
-   * no public API probes an arbitrary buffer; everything above the memory layer keeps working
-   * through {@link BufferLease}.
+   * The one sanctioned publication retain for export boundaries: takes one additional native
+   * reference over this owner's buffer. No other path may extract a native reference or an address
+   * from an owner, and no public API probes an arbitrary buffer; everything above the memory layer
+   * keeps working through {@link BufferLease}.
    *
    * <p>The retain is deliberately not a scope resident (unlike leases): published authority
    * legitimately outlives a discarded pool slot's scope, and the owner's lease state machine is
@@ -699,8 +676,8 @@ public final class MemoryOwner implements AutoCloseable {
    * once via {@link PublicationRetain#close()} and never persists the buffer or its address beyond
    * the wrapper's lifetime. The retain counts toward this owner's outstanding authority: owner
    * close defers physical release and the governor's release until it closes, so reported bytes
-   * never drop while Arrow still holds a live reference. It is not an allocation, so no new bytes
-   * are reserved.
+   * never drop while an export still holds a live reference. It is not an allocation, so no new
+   * bytes are reserved.
    *
    * <p>For a result-stream member the retained reference is on the member's chunk, restricted to
    * the member's range; the member, and so its epoch, stays open until the retain closes.
@@ -715,10 +692,8 @@ public final class MemoryOwner implements AutoCloseable {
       if (region != null || spillUnit != null) {
         ensureNotRegionMember("published");
       }
-      ArrowBuf retained =
-          streamChunk != null
-              ? ArrowSegments.retainSlice(streamChunk, streamChunkOffset, size)
-              : ArrowSegments.retain(buffer);
+      NativeBuffer retained =
+          streamChunk != null ? streamChunk.retainSlice(streamChunkOffset, size) : buffer.retain();
       activeLeases++;
       return new PublicationRetain(this, allocationId, retained);
     }
@@ -726,7 +701,7 @@ public final class MemoryOwner implements AutoCloseable {
 
   /**
    * Called by lease and publication-retain close under the owner monitor, before the closing
-   * authority drops its Arrow reference: when that authority is the final one of a closed owner,
+   * authority drops its native reference: when that authority is the final one of a closed owner,
    * the shared arena closes now, while the bytes are still alive, so no saved segment can ever read
    * released memory.
    */
@@ -814,7 +789,7 @@ public final class MemoryOwner implements AutoCloseable {
   /**
    * Closes the shared arena; callers hold the owner monitor. The field clears only after a
    * successful close, so a failed close leaves the arena recorded as open and the caller keeps the
-   * Arrow reference that backs it.
+   * native reference that backs it.
    */
   private void closeOwnerArena() {
     if (ownerArena != null) {

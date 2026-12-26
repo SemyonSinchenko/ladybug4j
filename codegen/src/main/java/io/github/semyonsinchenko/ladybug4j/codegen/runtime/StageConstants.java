@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import java.util.List;
 
 /**

@@ -1,17 +1,17 @@
 package io.github.semyonsinchenko.ladybug4j.main.binder;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.SubqueryExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import java.util.List;
 
@@ -33,7 +33,7 @@ final class BoundStatementRenderer {
       NormalizedQueryPart part = parts.get(index);
       for (BoundReadingClause reading : part.readingClauses()) {
         if (reading
-            instanceof io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause unwind) {
+            instanceof io.github.semyonsinchenko.ladybug4j.binder.bound.BoundUnwindClause unwind) {
           out.append("UNWIND ")
               .append(unwind.inExpression().render())
               .append(" AS ")
@@ -41,7 +41,8 @@ final class BoundStatementRenderer {
               .append('\n');
           continue;
         }
-        if (reading instanceof io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause call) {
+        if (reading
+            instanceof io.github.semyonsinchenko.ladybug4j.binder.bound.BoundCallClause call) {
           out.append("CALL ").append(call.functionName());
           for (var column : call.columns()) {
             out.append(' ').append(column.uniqueName()).append(" : ").append(column.type());

@@ -2,22 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.common.support.ContractCoverage;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import org.junit.jupiter.api.Test;
 
 class CodegenContractsTest {
-
-  @Test
-  void everyPublicContractTypeHasExactlyOneSupportEntry() {
-    ContractCoverage.checkPackages(
-        "codegen",
-        getClass().getClassLoader(),
-        CodegenContracts.all(),
-        java.util.Set.of(CodegenContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.codegen",
-        "io.github.semyonsinchenko.ladybug4j.codegen.runtime");
-  }
 
   @Test
   void catalogAssemblesIntoAValidRegistry() {

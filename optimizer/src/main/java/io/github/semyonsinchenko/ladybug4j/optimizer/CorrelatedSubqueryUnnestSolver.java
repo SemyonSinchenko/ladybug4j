@@ -3,12 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
-import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 
 /**
  * Native {@code CorrelatedSubqueryUnnestSolver}: every hash join over an accumulate, the correlated

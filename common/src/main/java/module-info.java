@@ -5,11 +5,6 @@
 module io.github.semyonsinchenko.ladybug4j.common {
   requires flatbuffers.java;
   requires java.management;
-  requires org.apache.arrow.format;
-  requires org.apache.arrow.memory.core;
-  // Arrow finds its allocation manager by reflection; requiring the module resolves it.
-  requires org.apache.arrow.memory.unsafe;
-  requires org.apache.arrow.vector;
 
   exports io.github.semyonsinchenko.ladybug4j.common to
       io.github.semyonsinchenko.ladybug4j.main;
@@ -42,6 +37,7 @@ module io.github.semyonsinchenko.ladybug4j.common {
   exports io.github.semyonsinchenko.ladybug4j.common.support to
       io.github.semyonsinchenko.ladybug4j.benchmark,
       io.github.semyonsinchenko.ladybug4j.binder,
+      io.github.semyonsinchenko.ladybug4j.bolt,
       io.github.semyonsinchenko.ladybug4j.catalog,
       io.github.semyonsinchenko.ladybug4j.codegen,
       io.github.semyonsinchenko.ladybug4j.expression,
@@ -52,8 +48,10 @@ module io.github.semyonsinchenko.ladybug4j.common {
       io.github.semyonsinchenko.ladybug4j.parser,
       io.github.semyonsinchenko.ladybug4j.planner,
       io.github.semyonsinchenko.ladybug4j.processor,
+      io.github.semyonsinchenko.ladybug4j.s3,
       io.github.semyonsinchenko.ladybug4j.storage,
-      io.github.semyonsinchenko.ladybug4j.tools;
+      io.github.semyonsinchenko.ladybug4j.tools,
+      io.github.semyonsinchenko.ladybug4j.webhdfs;
   // Unstable SPI model: the logical plan optimizer rules rewrite.
   exports io.github.semyonsinchenko.ladybug4j.common.types;
   // Unstable SPI model: the column views result writers read.

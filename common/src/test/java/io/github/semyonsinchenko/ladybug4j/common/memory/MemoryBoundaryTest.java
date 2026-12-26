@@ -84,8 +84,7 @@ class MemoryBoundaryTest {
 
   @Test
   void auditedInternalPackageExistsAndIsNotEmpty() {
-    Path internal =
-        MAIN_SOURCES.resolve(INTERNAL_PACKAGE.replace('.', '/') + "/ArrowSegments.java");
+    Path internal = MAIN_SOURCES.resolve(INTERNAL_PACKAGE.replace('.', '/') + "/NativeMemory.java");
     assertTrue(Files.isRegularFile(internal), "sanctioned adapter must stay in " + internal);
   }
 

@@ -42,7 +42,7 @@ class NativeSegmentArchitectureTest {
           // DatetimePattern.planText: plan-time folding of temporal text held as Java bytes.
           "ladybug4j/function/scalar/DatetimePattern.java", 1,
           // Utf8Constant: a plan constant; generated stages read worker-owned native copies.
-          "ladybug4j/function/string/Utf8Constant.java", 1,
+          "ladybug4j/function/model/Utf8Constant.java", 1,
           // ValueAccess: a union type's member names, a per-evaluator plan constant.
           "ladybug4j/function/kernel/ValueAccess.java", 1,
           // VerifyingTopKStage: verification mode's interpreted re-encoding into worker heap

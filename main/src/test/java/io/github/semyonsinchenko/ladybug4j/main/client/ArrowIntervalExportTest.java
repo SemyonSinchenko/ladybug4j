@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -18,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.testing.RetainedBytes;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
@@ -120,7 +122,7 @@ class ArrowIntervalExportTest {
                 SegmentLifetimeMode.RESULT_STREAM_REGION,
                 null),
             "interval test");
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
     liveBaseline = ArrowExport.liveExportCount();
   }
 
@@ -134,7 +136,7 @@ class ArrowIntervalExportTest {
     assertEquals(liveBaseline, ArrowExport.liveExportCount(), "no export stays live");
     assertEquals(
         exportAllocatorBaseline,
-        ArrowExport.allocator().getAllocatedMemory(),
+        ArrowCData.liveBlockBytes(),
         "the export allocator returned to its baseline");
     assertEquals(List.of(), memory.close(), "every holder returned its bytes");
   }
@@ -157,7 +159,7 @@ class ArrowIntervalExportTest {
     return out;
   }
 
-  private ResultStreamReader stream(LogicalType type, List<ResultBatch> batches) {
+  private ResultStream stream(LogicalType type, List<ResultBatch> batches) {
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
     return ArrowExport.resultStream(
         List.of("c"),
@@ -181,8 +183,8 @@ class ArrowIntervalExportTest {
     return ResultBatches.ofTypes(List.of("c"), List.of(type), values, holder);
   }
 
-  private static void export(ResultStreamReader reader, ArrowArrayStream stream) {
-    Data.exportArrayStream(ArrowExport.allocator(), reader, stream);
+  private static void export(ResultStream reader, ArrowArrayStream stream) {
+    ArrowCData.exportStream(reader, ArrowCData.streamStruct(stream.memoryAddress()));
     reader.export().commit();
   }
 
@@ -205,10 +207,10 @@ class ArrowIntervalExportTest {
   private static void plantValidOverflow(NestedPublication.Node leaf, long slot, long micros) {
     NestedPublication.Buffer validity = leaf.buffers().get(0);
     NestedPublication.Buffer values = leaf.buffers().get(1);
-    values.retain().buffer().setLong(values.offset() + (slot << 4) + 8, micros);
+    RetainedBytes.setLong(values.retain(), values.offset() + (slot << 4) + 8, micros);
     long at = validity.offset() + (slot >>> 3);
-    byte bits = validity.retain().buffer().getByte(at);
-    validity.retain().buffer().setByte(at, bits | (1 << (slot & 7)));
+    byte bits = RetainedBytes.getByte(validity.retain(), at);
+    RetainedBytes.setByte(validity.retain(), at, bits | (1 << (slot & 7)));
   }
 
   private static void closeRetains(ResultBatch.Published published) {
@@ -223,7 +225,9 @@ class ArrowIntervalExportTest {
   void theMappingIsMonthDayNanoWithACountedCopyAndTheContractKeepsNativesFormat() {
     ArrowExport.Mapping mapping = ArrowExport.mapping(LogicalTypeId.INTERVAL);
     assertEquals("tin", mapping.format());
-    assertEquals(new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO), mapping.arrowType());
+    assertEquals(
+        new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO),
+        ArrowStreams.arrowField(ArrowCData.Schema.of(mapping.format(), "i")).getType());
     assertEquals(ArrowExport.Copy.INTERVAL_NANOS, mapping.copy());
     assertEquals("tDu", LogicalTypeId.INTERVAL.arrowFormat().format());
   }
@@ -291,13 +295,13 @@ class ArrowIntervalExportTest {
   @Test
   void aValueJustPastEitherLimitFailsItsBatch() throws IOException {
     for (long micros : new long[] {LIMIT + 1, -LIMIT - 1, Long.MAX_VALUE, Long.MIN_VALUE}) {
-      ResultStreamReader reader =
-          stream(INTERVAL, batches(INTERVAL, cells(ONE, interval(0, 0, micros))));
+      ResultStream reader = stream(INTERVAL, batches(INTERVAL, cells(ONE, interval(0, 0, micros))));
       try {
-        assertRangeFailure(assertThrows(IOException.class, reader::loadNextBatch));
+        assertRangeFailure(
+            assertThrows(ResultStream.StreamException.class, () -> ArrowStreams.produce(reader)));
       } finally {
         reader.export().abandon(true);
-        reader.close();
+        reader.release();
       }
     }
     assertEquals(0, holder.governor().metrics().snapshot().intervalNanosCopyBytes());
@@ -309,7 +313,8 @@ class ArrowIntervalExportTest {
     List<ResultBatch> batches = batches(INTERVAL, cells(ONE, null, NEGATIVE));
     ResultBatch.Published published = batches.getFirst().publish();
     ResultBatch.PublishedColumn column = published.columns().getFirst();
-    column.values().retain().buffer().setLong(column.values().offset() + 16 + 8, Long.MIN_VALUE);
+    RetainedBytes.setLong(
+        column.values().retain(), column.values().offset() + 16 + 8, Long.MIN_VALUE);
     closeRetains(published);
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
@@ -372,14 +377,14 @@ class ArrowIntervalExportTest {
                 null),
             "tight interval test");
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(
             List.of("c"), List.of(INTERVAL), left::pollFirst, () -> {}, small, tight);
     try {
-      assertThrows(IOException.class, reader::loadNextBatch);
+      assertThrows(ResultStream.StreamException.class, () -> ArrowStreams.produce(reader));
     } finally {
       reader.export().abandon(true);
-      reader.close();
+      reader.release();
       small.release();
     }
     assertTrue(small.isClosed());
@@ -443,7 +448,7 @@ class ArrowIntervalExportTest {
       }
       closeRetains(published);
       long copiedBefore = holder.governor().metrics().snapshot().intervalNanosCopyBytes();
-      ResultStreamReader reader = stream(shape.type(), batches);
+      ResultStream reader = stream(shape.type(), batches);
       ExportedResult.Batch batch = reader.export().begin();
       try {
         List<NestedPublication.Node> exported =
@@ -476,7 +481,7 @@ class ArrowIntervalExportTest {
         batch.built();
         reader.export().abandon(true);
         try {
-          reader.close();
+          reader.release();
         } catch (Exception failure) {
           throw new AssertionError(failure);
         }
@@ -567,13 +572,13 @@ class ArrowIntervalExportTest {
                 NestedTestValues.struct(NestedTestValues.list(node), NestedTestValues.list(rel)),
                 2));
     for (Shape shape : failing) {
-      ResultStreamReader reader =
-          stream(shape.type(), batches(shape.type(), reversed(rows(shape))));
+      ResultStream reader = stream(shape.type(), batches(shape.type(), reversed(rows(shape))));
       try {
-        assertRangeFailure(assertThrows(IOException.class, reader::loadNextBatch));
+        assertRangeFailure(
+            assertThrows(ResultStream.StreamException.class, () -> ArrowStreams.produce(reader)));
       } finally {
         reader.export().abandon(true);
-        reader.close();
+        reader.release();
       }
     }
     assertEquals(0, holder.governor().metrics().snapshot().intervalNanosCopyBytes());
@@ -612,7 +617,8 @@ class ArrowIntervalExportTest {
     List<NestedPublication.Node> nodes = published.columns().getFirst().nodes();
     if (type.id() == LogicalTypeId.UNION) {
       NestedPublication.Buffer leafValues = nodes.get(leafNode).buffers().get(1);
-      leafValues.retain().buffer().setLong(leafValues.offset() + (slot << 4) + 8, Long.MIN_VALUE);
+      RetainedBytes.setLong(
+          leafValues.retain(), leafValues.offset() + (slot << 4) + 8, Long.MIN_VALUE);
     } else {
       plantValidOverflow(nodes.get(leafNode), slot, Long.MIN_VALUE);
     }
@@ -689,7 +695,7 @@ class ArrowIntervalExportTest {
         columns[b][r] = value.at((long) b * rows + r);
       }
     }
-    ResultStreamReader reader = stream(type, batches(type, columns));
+    ResultStream reader = stream(type, batches(type, columns));
     com.sun.management.ThreadMXBean threads =
         (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     long thread = Thread.currentThread().threadId();
@@ -701,7 +707,7 @@ class ArrowIntervalExportTest {
         long owners = metrics.snapshot().ownersAllocated();
         long arenasBefore = metrics.snapshot().arenasCreated();
         long before = threads.getThreadAllocatedBytes(thread);
-        assertTrue(reader.loadNextBatch());
+        assertTrue(ArrowStreams.produce(reader));
         perBatch[b] = threads.getThreadAllocatedBytes(thread) - before;
         if (b > 0) {
           assertEquals(
@@ -709,10 +715,10 @@ class ArrowIntervalExportTest {
           assertTrue(metrics.snapshot().arenasCreated() - arenasBefore <= leaves, "no extra arena");
         }
       }
-      assertFalse(reader.loadNextBatch());
+      assertFalse(ArrowStreams.produce(reader));
     } finally {
       reader.export().abandon(true);
-      reader.close();
+      reader.release();
     }
     long[] steady = Arrays.copyOfRange(perBatch, count / 2, count);
     Arrays.sort(steady);
@@ -928,7 +934,7 @@ class ArrowIntervalExportTest {
           }
           return left.pollFirst();
         };
-    ResultStreamReader reader =
+    ResultStream reader =
         ArrowExport.resultStream(
             List.of("c"),
             List.of(MIXED),

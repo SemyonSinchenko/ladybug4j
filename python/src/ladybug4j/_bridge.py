@@ -47,9 +47,9 @@ def start(libjvm: Path, jar: Path, options: list[str], log_directory: Path, leve
     import jpype
     import jpype.config
 
-    # JPype's exit hook destroys the JVM; keeping it alive instead crashes the interpreter's
-    # finalization once pyarrow is loaded (design D5).
-    jpype.config.destroy_jvm = True
+    # The JVM outlives the interpreter: pyarrow may release exported arrays during finalization,
+    # and their release callbacks are upcalls into the JVM, which a destroyed JVM cannot run.
+    jpype.config.destroy_jvm = False
     startup_log = log_directory / "jvm-startup.log"
     failure = None
     with open(startup_log, "ab") as log:
@@ -80,30 +80,33 @@ def start(libjvm: Path, jar: Path, options: list[str], log_directory: Path, leve
             os.close(saved_err)
     if failure is not None:
         raise failure
-    # Registered after JPype's own hook, so it runs first.
-    atexit.register(_redirect_exit_output, log_directory / "jvm-exit.log")
+    # Registered after JPype's exit hook, so it runs first.
+    atexit.register(_stop_reference_queue)
     version = call(lambda: _client_session().initializeEmbedded(str(log_directory), level))
     return str(version)
 
 
-def _redirect_exit_output(exit_log: Path) -> None:
-    """Points fd 2 at ``exit_log`` for the rest of the exit.
+def _stop_reference_queue() -> None:
+    """Stops JPype's reference queue before the interpreter finalizes.
 
-    Arrays that outlive the destroyed JVM make Arrow Java's JNI library warn on fd 2 when
-    pyarrow releases them during finalization.
+    The JVM stays alive through finalization, and the queue's thread would otherwise take the
+    GIL to drop Python objects after the interpreter can no longer give it, which aborts the
+    process. Python objects that Java still holds then stay alive until the process ends.
     """
     try:
-        sys.stderr.flush()
-        log = os.open(exit_log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-        os.dup2(log, 2)
-        os.close(log)
-    except OSError:
-        pass  # The terminal then shows the warnings; the exit itself is unaffected.
+        import jpype
+
+        jpype.JClass("org.jpype.ref.JPypeReferenceQueue").getInstance().stop()
+    except Exception:  # A JVM that is already shut down has no queue to stop.
+        pass
 
 
 def shutdown() -> None:
+    """Destroys the JVM; the caller has checked that no exported array is alive."""
     import jpype
+    import jpype.config
 
+    jpype.config.destroy_jvm = True
     jpype.shutdownJVM()
 
 

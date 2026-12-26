@@ -68,15 +68,6 @@ public final class CommonContracts {
           Set.of(),
           "raises UnsupportedFeatureException without allocation, file access, or publication");
 
-  /** Test-side coverage validation of catalogs against public contract types. */
-  public static final SupportEntry CONTRACT_COVERAGE =
-      implemented(
-          "common",
-          "ContractCoverage",
-          "LBJ-common-contract-coverage",
-          Set.of(),
-          "test-side validation utility; no runtime behavior");
-
   /** Internal graph entity identifier with the native AoS encoding. */
   public static final SupportEntry INTERNAL_ID =
       implemented(
@@ -103,15 +94,6 @@ public final class CommonContracts {
           "LBJ-common-stable-codes",
           Set.of(),
           "lookups scan declared explicit values only");
-
-  /** Stable Java-side logical-type identity, independent of Java and Arrow ordinals. */
-  public static final SupportEntry TYPE_DESCRIPTOR =
-      implemented(
-          "common",
-          "TypeDescriptor",
-          "LBJ-common-type-descriptor",
-          Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "explicit Java-side type code and name; no native numeric encoding claimed");
 
   /** The human-owned contract type tables. */
   public static final SupportEntry TYPES =
@@ -348,22 +330,6 @@ public final class CommonContracts {
               + " of two of the rows served, at least 16 and at most the batch capacity, copying"
               + " the existing prefix");
 
-  /**
-   * Explicit Arrow publication boundary over supported fixed-width vectors. Partial because UTF-8
-   * and internal-ID publication is deferred; every path outside the published subset fails with the
-   * stable unsupported-feature error.
-   */
-  public static final SupportEntry ARROW_VECTOR_VIEW =
-      partial(
-          "common",
-          "ArrowVectorView",
-          "LBJ-common-arrow-vector-view",
-          Set.of(StateOwnership.BATCH_LOCAL),
-          "fixed-width and Boolean publication at import/export/result boundaries with the "
-              + "vector's declared logical count; clean validity tails stay zero-copy and a "
-              + "contaminated shared tail byte is rejected before any retain; UTF-8 and "
-              + "internal-ID publication deferred");
-
   /** Stable form values of the ordered selection vocabulary. */
   public static final SupportEntry SELECTION_FORM =
       implemented(
@@ -446,18 +412,6 @@ public final class CommonContracts {
               + " tree in Arrow schema preorder and C Data buffer order, with bounded ranges,"
               + " recursive validity tails, and exact-once release or transfer; slices and"
               + " selections must be materialized first");
-
-  /** The explicit Arrow Java IPC/export boundary over nested publications. */
-  public static final SupportEntry NESTED_ARROW_VECTORS =
-      implemented(
-          "common",
-          "NestedArrowVectors",
-          "LBJ-common-nested-arrow-vectors",
-          Set.of(StateOwnership.BATCH_LOCAL),
-          "zero-copy Arrow Java list, fixed-size list, struct, dense-union, Boolean, UTF-8,"
-              + " 1/2/4/8-byte fixed-width, and internal-ID (offset, table struct) vectors over"
-              + " retained nested publication buffers for Arrow IPC, with exact-once view and"
-              + " retain release; other fixed widths fail with the stable diagnostic");
 
   /** Ordered-selection contract of the single runtime hierarchy. */
   public static final SupportEntry SELECTION_VECTOR =
@@ -672,16 +626,47 @@ public final class CommonContracts {
           "reverse-order cleanup that closes escaped leases before reporting them, all-or-nothing "
               + "RESULT transfer, leak diagnostics with stable allocation and scope identity");
 
-  /** The sanctioned publication channel from an owner to an Arrow boundary wrapper. */
+  /** The sanctioned publication channel from an owner to the Arrow C Data producer. */
   public static final SupportEntry PUBLICATION_RETAIN =
       implemented(
           "common",
           "PublicationRetain",
           "LBJ-common-publication-retain",
           Set.of(StateOwnership.BATCH_LOCAL),
-          "one retained Arrow reference plus audited-package address diagnostics for boundary "
-              + "wrappers; the receiver closes the reference exactly once and persists neither the "
-              + "buffer nor the address");
+          "one retained native reference whose buffer addresses only the Arrow C Data producer"
+              + " writes into exported arrays; the receiver closes the reference exactly once and"
+              + " persists neither the buffer nor the address");
+
+  /** One native allocation of the engine's own allocator, reference-counted. */
+  public static final SupportEntry NATIVE_BUFFER =
+      implemented(
+          "common",
+          "NativeBuffer",
+          "LBJ-common-native-buffer",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "64-byte aligned native bytes from the C allocator through FFM, released when the last"
+              + " reference closes; the address never leaves the audited memory package");
+
+  /** The engine's native allocator, accounted by the memory manager's pools. */
+  public static final SupportEntry NATIVE_ALLOCATOR =
+      implemented(
+          "common",
+          "NativeAllocator",
+          "LBJ-common-native-allocator",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "aligned_alloc/free through FFM downcalls with 64-byte alignment, not zeroed, with"
+              + " allocated, released and outstanding byte counters");
+
+  /** The Arrow C Data Interface producer over publication retains. */
+  public static final SupportEntry ARROW_C_DATA =
+      implemented(
+          "common",
+          "ArrowCData",
+          "LBJ-common-arrow-c-data",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "ArrowSchema, ArrowArray and ArrowArrayStream written into consumer-allocated structs"
+              + " through FFM, with producer-owned children, buffer pointers and private data freed"
+              + " only by the release callbacks, which run on any thread and never block");
 
   /** Deterministic diagnostic for leases that escaped a non-result scope. */
   public static final SupportEntry MEMORY_LEAK_EXCEPTION =
@@ -1017,11 +1002,9 @@ public final class CommonContracts {
         SUPPORT_REGISTRY,
         UNSUPPORTED_FEATURE_EXCEPTION,
         PLACEHOLDER,
-        CONTRACT_COVERAGE,
         INTERNAL_ID,
         STABLE_CODE,
         STABLE_CODES,
-        TYPE_DESCRIPTOR,
         SERIALIZED_LOGICAL_TYPE,
         TYPES,
         NATIVE_FORMAT,
@@ -1045,13 +1028,11 @@ public final class CommonContracts {
         SCRATCH_BUFFERS,
         HEAP_SCRATCH,
         SELECTION_FORM,
-        ARROW_VECTOR_VIEW,
         VALUE_VECTOR,
         WRITABLE_REGION,
         NESTED_VECTORS,
         TYPE_ADMISSION,
         NESTED_PUBLICATION,
-        NESTED_ARROW_VECTORS,
         SELECTION_VECTOR,
         DATA_CHUNK,
         DATA_CHUNK_STATE,
@@ -1077,6 +1058,9 @@ public final class CommonContracts {
         MEMORY_BUDGET_EXCEEDED_EXCEPTION,
         MEMORY_BUDGET_LEAK_EXCEPTION,
         PUBLICATION_RETAIN,
+        NATIVE_BUFFER,
+        NATIVE_ALLOCATOR,
+        ARROW_C_DATA,
         SEGMENT_LIFETIME_MODE,
         EXECUTION_REGION,
         RESULT_STREAM_REGION,

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import jdk.jfr.Category;
 import jdk.jfr.Description;
 import jdk.jfr.Enabled;
@@ -55,6 +56,9 @@ final class PreparePhaseEvent extends jdk.jfr.Event {
 
     void begin(Phase phase) {
       end(false);
+      if (!PlatformSupport.JFR) {
+        return;
+      }
       current = new PreparePhaseEvent();
       current.statementId = statementId;
       current.phase = phase.name();

@@ -1,7 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import org.apache.arrow.memory.rounding.DefaultRoundingPolicy;
-
 /**
  * Checked arithmetic helpers for allocation sizing. Every buffer byte size and offset count in the
  * execution layer is formed through these checks or equivalent code before any allocation or
@@ -24,6 +22,9 @@ public final class MemorySizes {
    * power of two of a large buffer are refused.
    */
   public static final long GROUP_ROUNDING_ALLOWANCE = 1024;
+
+  /** Requests below this size round to the next power of two; 16 MiB. */
+  public static final long ROUNDING_CHUNK_BYTES = 16L << 20;
 
   private MemorySizes() {}
 
@@ -90,19 +91,26 @@ public final class MemorySizes {
   }
 
   /**
-   * The exact capacity the pinned Arrow allocator hands out for a request of {@code logicalBytes}:
-   * Arrow's default rounding policy, which every Ladybug4j allocator uses. Below the policy's chunk
-   * size (16 MiB with Arrow's default page size and order) that is the next power of two, with 1
-   * rounding to 2; at or above it, the request itself. Zero and negative sizes map to zero, as an
-   * empty request allocates nothing. Admission reserves this complete target before allocation, so
-   * rounding overhead can never push live bytes past the hard limit; {@link MemoryOwner#allocate}
-   * asks the serving allocator's own policy and fails deterministically on a capacity mismatch.
+   * The exact capacity {@link NativeAllocator} hands out for a request of {@code logicalBytes}.
+   * Below {@link #ROUNDING_CHUNK_BYTES} that is the next power of two, with 1 rounding to 2; at or
+   * above it, the request itself. Zero and negative sizes map to zero, as an empty request
+   * allocates nothing. Admission reserves this complete target before allocation, so rounding
+   * overhead can never push live bytes past the hard limit; {@link MemoryOwner#allocate} asks the
+   * serving allocator's own policy and fails deterministically on a capacity mismatch.
    */
   public static long roundedAllocationBytes(long logicalBytes) {
     if (logicalBytes <= 0) {
       return 0;
     }
-    return DefaultRoundingPolicy.DEFAULT_ROUNDING_POLICY.getRoundedSize(logicalBytes);
+    // Below the chunk size the next power of two, at or above it the request itself: the policy
+    // the engine's allocator kept from Arrow's default, so reservations stay unchanged.
+    if (logicalBytes >= ROUNDING_CHUNK_BYTES) {
+      return logicalBytes;
+    }
+    if (logicalBytes == 1) {
+      return 2;
+    }
+    return Long.highestOneBit(logicalBytes - 1) << 1;
   }
 
   /**

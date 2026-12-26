@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
@@ -54,14 +55,14 @@ class ArrowNestedBridgeTest {
   @BeforeEach
   void openConsumer() {
     consumer = new RootAllocator();
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
     liveBaseline = ClientSession.liveExportCount();
   }
 
   @AfterEach
   void everythingReleased() {
     consumer.close();
-    assertEquals(exportAllocatorBaseline, ArrowExport.allocator().getAllocatedMemory());
+    assertEquals(exportAllocatorBaseline, ArrowCData.liveBlockBytes());
     assertEquals(liveBaseline, ClientSession.liveExportCount(), "no export stays live");
   }
 

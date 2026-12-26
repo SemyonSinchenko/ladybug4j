@@ -32,7 +32,7 @@ final class TableExport {
    *     io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException#MEMORY_LIMIT} if the
    *     bytes are denied; nothing stays allocated
    */
-  static ResultStreamReader stream(ClientTable table, String name, MemoryManager memory) {
+  static ResultStream stream(ClientTable table, String name, MemoryManager memory) {
     List<String> names = new ArrayList<>(table.columns().size());
     List<LogicalType> types = new ArrayList<>(table.columns().size());
     for (ClientTable.Column column : table.columns()) {
@@ -45,13 +45,12 @@ final class TableExport {
           });
     }
     var schema = ArrowExport.schema(names, types);
-    ArrowExport.ensureLoaded();
     ResultHolder holder = ArrowExport.openHolder(memory, "export " + name);
     FixedSource source = new FixedSource();
-    ExportedResult export = new ExportedResult(memory, source, holder, ArrowExport.allocator());
+    ExportedResult export = new ExportedResult(memory, source, holder);
     try {
       source.table = table.rowCount() == 0 ? null : write(table, export);
-      return new ResultStreamReader(ArrowExport.allocator(), schema, export);
+      return new ResultStream(schema, export);
     } catch (RuntimeException | Error failure) {
       export.abandon(false);
       throw ArrowExport.managed(failure);
@@ -61,11 +60,11 @@ final class TableExport {
   /** The one batch of a session table, whose buffers the export owns until it closes. */
   private static final class FixedSource implements BatchSource {
 
-    private ResultStreamReader.Table table;
+    private ResultStream.Table table;
 
     @Override
-    public ResultStreamReader.Table next(ExportedResult.Batch into) {
-      ResultStreamReader.Table next = table;
+    public ResultStream.Table next(ExportedResult.Batch into) {
+      ResultStream.Table next = table;
       table = null;
       return next;
     }
@@ -74,9 +73,9 @@ final class TableExport {
     public void release() {}
   }
 
-  private static ResultStreamReader.Table write(ClientTable table, ExportedResult export) {
+  private static ResultStream.Table write(ClientTable table, ExportedResult export) {
     int rows = table.rowCount();
-    List<ResultStreamReader.Column> columns = new ArrayList<>(table.columns().size());
+    List<ResultStream.Column> columns = new ArrayList<>(table.columns().size());
     for (ClientTable.Column column : table.columns()) {
       PublishedBuffer validity = export.allocate(ArrowExport.bitmapBytes(rows));
       columns.add(
@@ -89,8 +88,8 @@ final class TableExport {
               for (int row = 0; row < rows; row++) {
                 segment.set(NativeLayouts.LE_LONG, (long) row * Long.BYTES, values[row]);
               }
-              yield new ResultStreamReader.Column(
-                  ResultStreamReader.Layout.FIXED_8, validity, buffer, null, null, null, 0);
+              yield new ResultStream.Column(
+                  ResultStream.Layout.FIXED_8, validity, buffer, null, null, null, 0);
             }
             case BOOL -> {
               ArrowExport.setValid(validity.segment(), rows);
@@ -104,16 +103,16 @@ final class TableExport {
                   segment.set(ValueLayout.JAVA_BYTE, at, (byte) (current | (1 << (row & 7))));
                 }
               }
-              yield new ResultStreamReader.Column(
-                  ResultStreamReader.Layout.BITS, validity, bits, null, null, null, 0);
+              yield new ResultStream.Column(
+                  ResultStream.Layout.BITS, validity, bits, null, null, null, 0);
             }
             case STRING -> strings((String[]) column.values(), validity, export);
           });
     }
-    return new ResultStreamReader.Table(rows, columns);
+    return new ResultStream.Table(rows, columns);
   }
 
-  private static ResultStreamReader.Column strings(
+  private static ResultStream.Column strings(
       String[] values, PublishedBuffer validity, ExportedResult export) {
     int rows = values.length;
     byte[][] encoded = new byte[rows][];
@@ -142,7 +141,7 @@ final class TableExport {
       }
       offsetSegment.set(NativeLayouts.LE_LONG, ((long) row + 1) * Long.BYTES, cursor);
     }
-    return new ResultStreamReader.Column(
-        ResultStreamReader.Layout.LARGE_UTF8, validity, bytes, offsets, null, null, total);
+    return new ResultStream.Column(
+        ResultStream.Layout.LARGE_UTF8, validity, bytes, offsets, null, null, total);
   }
 }

@@ -223,6 +223,18 @@ public final class NodeTable implements NodeTableSource {
     return indexStore == null ? List.of() : indexStore.descriptors(tableId);
   }
 
+  /**
+   * Retries this table's denied index rebuilds that are due ({@link
+   * IndexStore#retryDeniedRebuilds}); the planner's access-path read calls it before reading the
+   * descriptors. Does nothing without an attached index store.
+   *
+   * @return the number of retries that ran
+   */
+  public int retryDeniedIndexRebuilds() {
+    IndexStore store = indexStore;
+    return store == null ? 0 : store.retryDeniedRebuilds(tableId);
+  }
+
   /** The descriptor of one named index, or {@code null} when this table declares no such index. */
   public IndexDescriptor indexDescriptor(String name) {
     return indexStore == null ? null : indexStore.descriptor(tableId, name);

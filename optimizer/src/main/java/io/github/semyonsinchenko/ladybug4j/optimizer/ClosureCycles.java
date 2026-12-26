@@ -1,13 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,7 +27,7 @@ import java.util.Set;
  * or keep a tenth of the probe (intersect). A closed cycle is the shortest path between the two
  * keys through the extensions of each side. Not native.
  */
-final class ClosureCycles {
+public final class ClosureCycles {
 
   private ClosureCycles() {}
 
@@ -40,7 +41,7 @@ final class ClosureCycles {
    * The product of the ratios of the cycles that a hash join of {@code probe} and {@code build} on
    * {@code keys} closes, a cycle without a sampled count counting one.
    */
-  static double hashJoinRatio(
+  public static double hashJoinRatio(
       PlannerStatistics statistics,
       LogicalOperator probe,
       LogicalOperator build,
@@ -72,7 +73,7 @@ final class ClosureCycles {
    * The product of the ratios of the cycles an intersect of {@code builds} on {@code keys} closes
    * at {@code intersectNode}, or empty when one has no sampled count.
    */
-  static Optional<Double> intersectRatio(
+  public static Optional<Double> intersectRatio(
       PlannerStatistics statistics,
       LogicalOperator probe,
       List<LogicalOperator> builds,

@@ -15,12 +15,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.CRC32C;
-import org.apache.arrow.flatbuf.Buffer;
-import org.apache.arrow.flatbuf.FieldNode;
-import org.apache.arrow.flatbuf.Message;
-import org.apache.arrow.flatbuf.MessageHeader;
-import org.apache.arrow.flatbuf.RecordBatch;
-import org.apache.arrow.vector.ipc.message.MessageSerializer;
 
 /**
  * Reads record batches of one {@link SpillFile} back into governed memory. Each read takes the
@@ -43,6 +37,9 @@ public final class SpillReader implements AutoCloseable {
   private final SpillFile file;
   private final FileChannel channel;
   private final long fileSize;
+  // Reused by every read of this reader's thread: the message prefix, then its metadata.
+  private final CRC32C crc = new CRC32C();
+  private ByteBuffer heap = ByteBuffer.allocate(1024);
 
   private SpillReader(SpillFile file, FileChannel channel, long fileSize) {
     this.file = file;
@@ -101,10 +98,10 @@ public final class SpillReader implements AutoCloseable {
               + fileSize
               + " bytes");
     }
-    CRC32C crc = new CRC32C();
+    crc.reset();
     ByteBuffer prefix = readHeap(message.offset(), 8, name);
     prefix.order(ByteOrder.LITTLE_ENDIAN);
-    if (prefix.getInt(0) != MessageSerializer.IPC_CONTINUATION_TOKEN
+    if (prefix.getInt(0) != IpcMessages.CONTINUATION
         || prefix.getInt(4) != message.metadataLength()) {
       throw new SpillException(
           "spill file "
@@ -115,7 +112,8 @@ public final class SpillReader implements AutoCloseable {
               + " its descriptor");
     }
     ByteBuffer metadata = readHeap(message.offset() + 8, message.metadataLength(), name);
-    crc.update(metadata.duplicate());
+    crc.update(metadata);
+    metadata.position(0);
     ScratchBuffers.Allocation allocation =
         ScratchBuffers.allocateSpillable(message.bodyLength(), governor, scope);
     MemoryOwner owner = allocation.owner();
@@ -153,10 +151,8 @@ public final class SpillReader implements AutoCloseable {
     List<SpillBatch.FieldNode> nodes = new ArrayList<>();
     List<MemorySegment> buffers = new ArrayList<>();
     try {
-      metadata.order(ByteOrder.LITTLE_ENDIAN);
-      Message header = Message.getRootAsMessage(metadata);
-      if (header.headerType() != MessageHeader.RecordBatch
-          || header.bodyLength() != message.bodyLength()) {
+      IpcMessages.RecordBatch batch = IpcMessages.decodeRecordBatch(metadata);
+      if (batch.bodyLength() != message.bodyLength()) {
         throw new SpillException(
             "spill file "
                 + name
@@ -165,25 +161,21 @@ public final class SpillReader implements AutoCloseable {
                 + " is not the record batch its descriptor"
                 + " names");
       }
-      RecordBatch batch = (RecordBatch) header.header(new RecordBatch());
-      if (batch == null || batch.length() != message.rows() || batch.compression() != null) {
+      if (batch.length() != message.rows() || batch.compressed()) {
         throw new SpillException(
             "spill file " + name + ": batch " + index + " declares other rows or a compression");
       }
-      FieldNode node = new FieldNode();
-      for (int n = 0; n < batch.nodesLength(); n++) {
-        batch.nodes(node, n);
+      for (int n = 0; n < batch.nodes().size(); n++) {
+        IpcMessages.Node node = batch.nodes().get(n);
         if (node.length() < 0 || node.nullCount() < 0 || node.nullCount() > node.length()) {
           throw new SpillException(
               "spill file " + name + ": batch " + index + " has an invalid field node " + n);
         }
         nodes.add(new SpillBatch.FieldNode(node.length(), node.nullCount()));
       }
-      Buffer buffer = new Buffer();
-      for (int b = 0; b < batch.buffersLength(); b++) {
-        batch.buffers(buffer, b);
-        long offset = buffer.offset();
-        long length = buffer.length();
+      for (int b = 0; b < batch.buffers().size(); b++) {
+        long offset = batch.buffers().get(b).offset();
+        long length = batch.buffers().get(b).length();
         if (offset < 0 || length < 0 || (offset & 7) != 0 || offset > body.byteSize() - length) {
           throw new SpillException(
               "spill file "
@@ -205,8 +197,8 @@ public final class SpillReader implements AutoCloseable {
     } catch (SpillException failure) {
       throw failure;
     } catch (RuntimeException malformed) {
-      // Flatbuffer accessors and checked arithmetic fail on malformed input without bounds checks
-      // of their own; every such failure is a corrupt file.
+      // The metadata decoder and checked arithmetic fail on malformed input; every such failure
+      // is a corrupt file.
       throw new SpillException(
           "spill file " + name + ": batch " + index + " has malformed metadata: " + malformed,
           malformed);
@@ -214,8 +206,14 @@ public final class SpillReader implements AutoCloseable {
     return new Batch(message.rows(), nodes, buffers, owner, lease);
   }
 
+  /** Reads into the reused heap buffer, which stays valid until the next call. */
   private ByteBuffer readHeap(long position, int length, String name) {
-    ByteBuffer buffer = ByteBuffer.allocate(length);
+    if (heap.capacity() < length) {
+      heap =
+          ByteBuffer.allocate(
+              Math.max(length, (int) Math.min(MAX_METADATA_BYTES, 2L * heap.capacity())));
+    }
+    ByteBuffer buffer = heap.clear().limit(length);
     readFully(buffer, position, name);
     buffer.flip();
     return buffer;

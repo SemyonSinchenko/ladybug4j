@@ -10,9 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import java.lang.foreign.MemorySegment;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -24,7 +24,7 @@ class PackedChildSlicesTest {
 
   @Test
   void multipleParentsWithZeroChildParentsRecoverOrderedSlices() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       // Three served parents at bound positions 1, 4, and 7 producing 2, 0, and 1 children.
@@ -51,7 +51,7 @@ class PackedChildSlicesTest {
       assertEquals(2L, offsets.getAtIndex(NativeLayouts.LE_LONG, 2));
       assertEquals(3L, offsets.getAtIndex(NativeLayouts.LE_LONG, 3));
       slices.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -91,10 +91,10 @@ class PackedChildSlicesTest {
 
   @Test
   void invariantsAreRejectedBeforeAnyAllocation() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      long baseline = allocator.getAllocatedMemory();
+      long baseline = allocator.allocatedBytes();
 
       assertThrows(
           IllegalArgumentException.class,
@@ -132,7 +132,7 @@ class PackedChildSlicesTest {
               PackedChildSlices.validate(
                   new int[] {0, 2, 4}, new long[] {0L, 1L, 2L, 5L}, 3, 8, governor, scope));
       // Every rejected request allocated nothing.
-      assertEquals(baseline, allocator.getAllocatedMemory());
+      assertEquals(baseline, allocator.allocatedBytes());
     }
   }
 

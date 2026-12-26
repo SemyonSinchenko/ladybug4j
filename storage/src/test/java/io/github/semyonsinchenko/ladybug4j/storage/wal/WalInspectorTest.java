@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.storage.CountingByteSources;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,6 +62,27 @@ class WalInspectorTest {
     assertEquals("Eve", insertion.vectors().get(0).values().get(0).value());
     assertEquals(29L, insertion.vectors().get(1).values().get(0).value());
     assertTrue(report.diagnostics().isEmpty());
+  }
+
+  @Test
+  void inspectionReadsThroughTheLocationsByteSource() throws IOException {
+    byte[] wal =
+        WalTestWALs.enabled(WalTestWALs.testDatabaseId())
+            .emptyRecord(WalRecordType.BEGIN_TRANSACTION_RECORD.code())
+            .insertPersonStringInt64("Eve", 29)
+            .emptyRecord(WalRecordType.COMMIT_RECORD.code())
+            .bytes();
+    Path path = write(wal);
+    CountingByteSources bytes = new CountingByteSources();
+    WalInspector.Report report = WalInspector.inspect(bytes, path.toString());
+    assertEquals(WalInspector.SuffixClass.CLEAN, report.suffix());
+    assertEquals(3, report.records().size());
+    assertEquals(wal.length, report.replayBoundaryOffset());
+    assertEquals(1, bytes.opened());
+    assertEquals(1, bytes.closed());
+    assertTrue(bytes.reads() > 0);
+    assertThrows(FormatException.class, () -> WalInspector.inspect(bytes, path + ".notwal"));
+    assertEquals(1, bytes.opened(), "a location that is not a WAL artifact is never opened");
   }
 
   @Test

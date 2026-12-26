@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.spi.FunctionLibrary;
 import java.util.List;
 

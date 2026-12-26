@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
@@ -40,9 +42,9 @@ import org.junit.jupiter.api.Timeout;
 /**
  * Bridge stress over a streamed export, each case with a fixed seed and a bounded time: releases in
  * random orders, releases from native threads the JVM never attached, releases driven by garbage
- * collection, a JVM exit with live arrays, and cancellation during a waiting {@code get_next}.
- * After each case the result's bytes, the live-export count, and the export allocator return to
- * their baselines.
+ * collection, a JVM exit with live arrays, cancellation during a waiting {@code get_next}, and a
+ * {@code get_next} whose batch the memory budget denies. After each case the result's bytes, the
+ * live-export count, and the export allocator return to their baselines.
  */
 class ArrowBridgeStressTest {
 
@@ -56,14 +58,14 @@ class ArrowBridgeStressTest {
   @BeforeEach
   void openConsumer() {
     consumer = new RootAllocator();
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
     liveBaseline = ClientSession.liveExportCount();
   }
 
   @AfterEach
   void everythingReleased() {
     consumer.close();
-    assertEquals(exportAllocatorBaseline, ArrowExport.allocator().getAllocatedMemory());
+    assertEquals(exportAllocatorBaseline, ArrowCData.liveBlockBytes());
     assertEquals(liveBaseline, ClientSession.liveExportCount(), "no export stays live");
   }
 
@@ -287,6 +289,71 @@ class ArrowBridgeStressTest {
           }
           released.incrementAndGet();
         });
+  }
+
+  @Test
+  @Timeout(120)
+  void aDeniedResultReservationFailsGetNextWithTheManagedMemoryError() throws Exception {
+    Duration memoryWait = Duration.ofMillis(300);
+    try (Database database =
+            Database.open(
+                NativeFixtures.bulkDatabase(), TestDatabases.options(2, 1L << 30, memoryWait));
+        ClientSession session = ClientSession.over(database)) {
+      // About two million rows: far more than the hand-off holds, so production must reserve
+      // again after the budget is full.
+      long handle =
+          session.prepare("MATCH (a:bulk), (b:bulk) WHERE b.id < 16 RETURN a.id, b.id", 0);
+      session.run(handle);
+      ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
+      session.exportStream(handle, stream.memoryAddress());
+      List<ArrowArray> taken = new ArrayList<>();
+      MemoryManager.Holder hog = null;
+      try {
+        ArrowArray first = ArrowArray.allocateNew(consumer);
+        stream.getNext(first);
+        taken.add(first);
+        // The consumer keeps every array, and the budget has no room left for the next batch.
+        hog = TestDatabases.fillBudget(database, 0);
+        long start = System.nanoTime();
+        IOException failure = null;
+        while (failure == null) {
+          ArrowArray array = ArrowArray.allocateNew(consumer);
+          try {
+            stream.getNext(array);
+          } catch (IOException denied) {
+            array.close();
+            failure = denied;
+            break;
+          }
+          if (array.snapshot().release == 0) {
+            array.close();
+            break;
+          }
+          taken.add(array);
+        }
+        long elapsed = System.nanoTime() - start;
+        assertNotNull(failure, "the stream ended although the budget was full");
+        // The query's next reservation (a page frame or a result chunk) is denied.
+        assertTrue(
+            failure.getMessage().contains("message=LBJ-processor-memory-limit:"),
+            failure.getMessage());
+        assertTrue(
+            elapsed < memoryWait.toNanos() + database.options().execution().joinTimeout().toNanos(),
+            "get_next took " + TimeUnit.NANOSECONDS.toMillis(elapsed) + " ms");
+      } finally {
+        if (hog != null) {
+          TestDatabases.release(database, hog);
+        }
+        for (ArrowArray array : taken) {
+          array.release();
+          array.close();
+        }
+        stream.release();
+        stream.close();
+      }
+      awaitZero(database, "after the denied batch");
+      session.closeResult(handle);
+    }
   }
 
   @Test

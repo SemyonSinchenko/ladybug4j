@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

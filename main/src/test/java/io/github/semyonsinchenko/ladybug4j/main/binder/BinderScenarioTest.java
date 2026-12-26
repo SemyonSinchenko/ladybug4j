@@ -11,22 +11,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BindingDependencies;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
-import io.github.semyonsinchenko.ladybug4j.binder.StaleBindingException;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BindingDependencies;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.StaleBindingException;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
@@ -34,10 +34,10 @@ import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.function.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
-import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.function.model.Determinism;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
@@ -908,8 +908,8 @@ class BinderScenarioTest {
   @Test
   void dependenciesRejectAnotherCatalogOrRegistry() {
     BindingDependencies dependencies = bind("MATCH (p:Person) RETURN p.ID").dependencies();
-    dependencies.requireCompatible(TestSchemas.benchmark(), REGISTRY);
-    dependencies.requireCompatible(TestSchemas.benchmark(), FunctionRegistry.builtIn());
+    dependencies.requireCompatible(TestSchemas.benchmark(), REGISTRY.version());
+    dependencies.requireCompatible(TestSchemas.benchmark(), FunctionRegistry.builtIn().version());
     StaleBindingException catalog =
         assertThrows(
             StaleBindingException.class,
@@ -918,13 +918,13 @@ class BinderScenarioTest {
                     new TestCatalog()
                         .node("Person", "ID", TestCatalog.property("ID", LogicalTypeId.INT64))
                         .build(),
-                    REGISTRY));
+                    REGISTRY.version()));
     assertEquals("LBJ-binder-stale-binding", catalog.diagnosticId());
     BindingDependencies otherRegistry =
         new BindingDependencies(dependencies.catalogVersion(), "another-registry");
     assertThrows(
         StaleBindingException.class,
-        () -> otherRegistry.requireCompatible(TestSchemas.benchmark(), REGISTRY));
+        () -> otherRegistry.requireCompatible(TestSchemas.benchmark(), REGISTRY.version()));
   }
 
   /**

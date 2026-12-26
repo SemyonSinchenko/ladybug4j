@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 
 /** Stable operator descriptions for trace reasons: type and native print expressions. */
 final class Describe {

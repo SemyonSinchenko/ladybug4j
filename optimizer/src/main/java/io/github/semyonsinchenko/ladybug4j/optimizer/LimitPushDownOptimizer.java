@@ -2,38 +2,38 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
-import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
-import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
-import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CountExtendChain;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.DummyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ExpressionsScan;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.PathPropertyProbe;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.TableFunctionCall;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskPosition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
@@ -229,7 +229,8 @@ final class LimitPushDownOptimizer implements OptimizerRule {
     LogicalOperator current = operator;
     while (true) {
       if (current
-          instanceof io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten flatten) {
+          instanceof
+          io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten flatten) {
         current = flatten.child();
       } else if (current instanceof PathPropertyProbe probe) {
         current = probe.child();
@@ -246,7 +247,8 @@ final class LimitPushDownOptimizer implements OptimizerRule {
   private static boolean uniqueKeyBuild(LogicalOperator build) {
     LogicalOperator current = unwrapFlattens(build);
     return current instanceof ScanNodeTable scan
-        && scan.scanType() == io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType.SCAN
+        && scan.scanType()
+            == io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType.SCAN
         && scan.pushedPredicates().isEmpty();
   }
 

@@ -5,10 +5,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.apache.arrow.vector.types.pojo.ArrowType;
-import org.apache.arrow.vector.types.pojo.Field;
-import org.apache.arrow.vector.types.pojo.FieldType;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * The schema of a spill file, built column by column in the physical forms of {@link SpillVectors}
@@ -19,25 +15,25 @@ import org.apache.arrow.vector.types.pojo.Schema;
  */
 public final class SpillSchema {
 
-  private final Schema schema;
+  private final List<IpcField> fields;
 
-  private SpillSchema(Schema schema) {
-    this.schema = schema;
+  private SpillSchema(List<IpcField> fields) {
+    this.fields = List.copyOf(fields);
   }
 
-  /** The Arrow schema written as the file's schema message. */
-  Schema arrow() {
-    return schema;
+  /** The top-level fields, written as the file's schema message. */
+  public List<IpcField> fields() {
+    return fields;
   }
 
   /** The number of top-level fields. */
   public int fieldCount() {
-    return schema.getFields().size();
+    return fields.size();
   }
 
   @Override
   public String toString() {
-    return schema.toString();
+    return fields.toString();
   }
 
   public static Builder builder() {
@@ -47,29 +43,28 @@ public final class SpillSchema {
   /** Adds fields in order; every method returns the builder. */
   public static final class Builder {
 
-    private final List<Field> fields = new ArrayList<>();
+    private final List<IpcField> fields = new ArrayList<>();
 
     private Builder() {}
 
     /** A fixed-width column: a signed integer of 1, 2, 4 or 8 bytes, else a fixed-size binary. */
     public Builder fixed(String name, int width, boolean nullable) {
-      return add(
-          new Field(name, new FieldType(nullable, SpillVectors.fixedType(width), null), List.of()));
+      return add(IpcField.leaf(name, nullable, SpillVectors.fixedType(width)));
     }
 
     /** A non-null {@code uint8} column. */
     public Builder unsignedBytes(String name) {
-      return add(new Field(name, FieldType.notNullable(new ArrowType.Int(8, false)), List.of()));
+      return add(IpcField.leaf(name, false, new IpcType.Int(8, false)));
     }
 
     /** A nullable bit-packed Boolean column. */
     public Builder bool(String name) {
-      return add(new Field(name, FieldType.nullable(ArrowType.Bool.INSTANCE), List.of()));
+      return add(IpcField.leaf(name, true, new IpcType.Bool()));
     }
 
     /** A nullable string column with {@code int64} offsets. */
     public Builder largeUtf8(String name) {
-      return add(new Field(name, FieldType.nullable(ArrowType.LargeUtf8.INSTANCE), List.of()));
+      return add(IpcField.leaf(name, true, new IpcType.LargeUtf8()));
     }
 
     /**
@@ -85,10 +80,12 @@ public final class SpillSchema {
      */
     public Builder nested(String name, VectorLayout layout) {
       return add(
-          new Field(
+          new IpcField(
               name,
-              FieldType.nullable(ArrowType.Struct.INSTANCE),
-              List.of(SpillVectors.field("store", layout))));
+              true,
+              new IpcType.Struct(),
+              List.of(SpillVectors.field("store", layout)),
+              Map.of()));
     }
 
     /**
@@ -96,13 +93,8 @@ public final class SpillSchema {
      * struct of {@code children}'s fields (an unflat payload group of a sort block).
      */
     public Builder largeListOfStruct(String name, SpillSchema children) {
-      Field item =
-          new Field(
-              "item",
-              FieldType.notNullable(ArrowType.Struct.INSTANCE),
-              children.schema.getFields());
-      return add(
-          new Field(name, FieldType.notNullable(ArrowType.LargeList.INSTANCE), List.of(item)));
+      IpcField item = new IpcField("item", false, new IpcType.Struct(), children.fields, Map.of());
+      return add(new IpcField(name, false, new IpcType.LargeList(), List.of(item), Map.of()));
     }
 
     /** Adds {@code key} with {@code value} to the last field's metadata. */
@@ -110,27 +102,20 @@ public final class SpillSchema {
       if (fields.isEmpty()) {
         throw new IllegalStateException("metadata needs a field");
       }
-      Field last = fields.removeLast();
-      Map<String, String> metadata = new HashMap<>();
-      if (last.getMetadata() != null) {
-        metadata.putAll(last.getMetadata());
-      }
+      IpcField last = fields.removeLast();
+      Map<String, String> metadata = new HashMap<>(last.metadata());
       metadata.put(key, value);
-      fields.add(
-          new Field(
-              last.getName(),
-              new FieldType(last.isNullable(), last.getType(), null, Map.copyOf(metadata)),
-              last.getChildren()));
+      fields.add(last.withMetadata(metadata));
       return this;
     }
 
-    private Builder add(Field field) {
+    private Builder add(IpcField field) {
       fields.add(field);
       return this;
     }
 
     public SpillSchema build() {
-      return new SpillSchema(new Schema(fields));
+      return new SpillSchema(fields);
     }
   }
 }

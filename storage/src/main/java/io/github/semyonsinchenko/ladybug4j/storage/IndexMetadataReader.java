@@ -276,6 +276,7 @@ public final class IndexMetadataReader {
                 IndexAccessMode.SCAN,
                 planned.selectable(),
                 placeholder,
+                false,
                 estimate,
                 unavailableReason,
                 new IndexDescriptor.IndexAccessPath(

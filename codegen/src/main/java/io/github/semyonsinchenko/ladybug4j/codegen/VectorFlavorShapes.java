@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorFlavors;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 
 /**
  * Which kernels have a compare-to-bitmask flavor (its decision record in {@code

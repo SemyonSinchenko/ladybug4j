@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
-import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterSignature;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -14,16 +14,16 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
-import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.ConstantExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
@@ -86,10 +86,12 @@ public final class Connection implements AutoCloseable {
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();
   private volatile boolean closed;
   private volatile String timeZone = "UTC";
-  private volatile ResultFormat resultFormat = ArrowResultFormat.INSTANCE;
+  private volatile ResultFormat resultFormat;
+  private volatile QueryAdmission.Waiter admissionWaiter;
 
   Connection(Database database) {
     this.database = database;
+    this.resultFormat = database.options().resultFormats().named(ArrowResultFormat.NAME);
   }
 
   /** The session time zone, {@code UTC} unless {@link #setTimeZone} changed it. */
@@ -142,8 +144,8 @@ public final class Connection implements AutoCloseable {
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException with the
    *     stable diagnostic of a deferred operator (for example {@code LBJ-processor-hash-join}), of
-   *     any earlier unsupported stage, or {@code LBJ-main-arrow-export-type} for a result column
-   *     whose logical type has no Arrow export mapping
+   *     any earlier unsupported stage, or the connection's result format's diagnostic for a result
+   *     column it cannot write ({@code LBJ-main-arrow-export-type} for the Arrow format)
    * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} when the calling
    *     thread is interrupted while preparation reads pages; the interrupt status stays set
    */
@@ -224,7 +226,7 @@ public final class Connection implements AutoCloseable {
               .plan();
       phases.begin(PreparePhaseEvent.Phase.MAP);
       PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());
-      ArrowExport.requireExportable(physical.columnNames(), physical.columnLogicalTypes());
+      resultFormat.check(physical.columnNames(), physical.columnLogicalTypes());
       phases.begin(PreparePhaseEvent.Phase.CODEGEN);
       StageBackend.Prepared stages = database.stageBackend().prepare(physical);
       phases.end(false);
@@ -249,7 +251,7 @@ public final class Connection implements AutoCloseable {
   /** A statement over an already mapped plan, with this database's code generation state. */
   PreparedStatement prepare(String query, PhysicalPlan physical) {
     requireOpen();
-    ArrowExport.requireExportable(physical.columnNames(), physical.columnLogicalTypes());
+    resultFormat.check(physical.columnNames(), physical.columnLogicalTypes());
     return new PreparedStatement(
         database.nextStatementId(),
         query,
@@ -349,10 +351,28 @@ public final class Connection implements AutoCloseable {
    * profile's operator times are zero and no operator reads a clock per batch.
    */
   public QueryResult execute(PreparedStatement statement, QueryParameters values, boolean profile) {
+    return execute(statement, values, profile, true);
+  }
+
+  /**
+   * Starts {@code statement} with {@code values} and returns its result without waiting for the
+   * first unit: a failure of production, including a memory denial after admission, comes from the
+   * result's first take instead. Otherwise as {@link #execute(PreparedStatement, QueryParameters)}.
+   */
+  public QueryResult start(PreparedStatement statement, QueryParameters values) {
+    return execute(statement, values, false, false);
+  }
+
+  private QueryResult execute(
+      PreparedStatement statement, QueryParameters values, boolean profile, boolean awaitFirst) {
     requireOpen();
     database.requireOpen();
     ParameterValues merged = statement.defaults().overriddenBy(values).toParameterValues();
     PreparedStatement.Planned planned = plannedFor(statement, merged);
+    // The format may have changed since the statement was prepared; one read keeps the checked
+    // format and the written one the same.
+    ResultFormat format = resultFormat;
+    format.check(planned.plan().columnNames(), planned.plan().columnLogicalTypes());
     ExecutionParameters parameters =
         ExpressionMapper.executionParameters(statement.parameterNames(), merged);
     if (!executing.compareAndSet(false, true)) {
@@ -362,13 +382,25 @@ public final class Connection implements AutoCloseable {
     ResultHolder results;
     long executionId;
     try {
-      QueryEvent event = new QueryEvent();
-      event.begin();
+      QueryEvent event = PlatformSupport.JFR ? new QueryEvent() : null;
+      if (event != null) {
+        event.begin();
+      }
       StreamingExecution.CallerTiming callerTiming =
           StreamingExecution.CallerTiming.startIfEnabled(event);
       StageBindings bindings = planned.stages().bindingsForExecution();
       executionId = database.nextExecutionId();
-      database.governorOpened();
+      QueryAdmission.Waiter waiter = new QueryAdmission.Waiter();
+      admissionWaiter = waiter;
+      // Pairs with close() and interrupt() as running does below: one side sees the other.
+      if (closed) {
+        database.cancelAdmission(waiter);
+      }
+      try {
+        database.governorOpened(waiter);
+      } finally {
+        admissionWaiter = null;
+      }
       MemoryGovernor governor;
       try {
         governor = admitQuery(executionId);
@@ -425,8 +457,11 @@ public final class Connection implements AutoCloseable {
     }
     ResultStream stream =
         new QueryProcessor(database.scheduler())
-            .start(planned.plan(), context, results, resultFormat, execution);
+            .start(planned.plan(), context, results, format, execution);
     QueryResult result = new QueryResult(stream, results, planned.plan(), executionId);
+    if (!awaitFirst) {
+      return result;
+    }
     try {
       stream.awaitFirst();
     } catch (RuntimeException | Error failure) {
@@ -574,8 +609,15 @@ public final class Connection implements AutoCloseable {
     }
   }
 
-  /** Cancels the running execution, if any; callable from any thread. */
+  /**
+   * Cancels the running execution, or the one waiting for admission, if any; callable from any
+   * thread.
+   */
   public void interrupt() {
+    QueryAdmission.Waiter waiter = admissionWaiter;
+    if (waiter != null) {
+      database.cancelAdmission(waiter);
+    }
     ExecutionContext context = running.get();
     if (context != null) {
       context.cancel();

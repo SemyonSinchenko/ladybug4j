@@ -100,6 +100,7 @@ public final class Database implements AutoCloseable {
   private final MemoryPlanner planner;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
   private final AtomicInteger openGovernors = new AtomicInteger();
+  private final QueryAdmission admission;
   private final AtomicLong statementIds = new AtomicLong();
   private final AtomicLong executionIds = new AtomicLong();
   private volatile boolean closed;
@@ -119,6 +120,7 @@ public final class Database implements AutoCloseable {
       SpillManager spill) {
     this.options = options;
     this.memory = memory;
+    this.admission = new QueryAdmission(options.maxRunningQueries(), options.memoryWaitTimeout());
     this.storageContext = storageContext;
     this.scope = scope;
     this.storageHandle = storageHandle;
@@ -538,19 +540,41 @@ public final class Database implements AutoCloseable {
   }
 
   /**
-   * Counts a query governor about to be created, so {@link #close()} closes the budget only after
-   * it; rejects it once closing began.
+   * Admits an execution through {@code waiter}, waiting in the admission queue while {@link
+   * DatabaseOptions#maxRunningQueries()} executions run, and counts the query governor about to be
+   * created, so {@link #close()} closes the budget only after it; rejects it once closing began.
+   * {@link #governorClosed()} gives the admission slot back.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException {@code
+   *     LBJ-processor-admission-timeout} when no slot freed within the memory wait timeout, or the
+   *     cancellation diagnostic when the waiter was cancelled
    */
-  void governorOpened() {
+  void governorOpened(QueryAdmission.Waiter waiter) {
+    admission.acquire(waiter);
     openGovernors.incrementAndGet();
     if (closed) {
       openGovernors.decrementAndGet();
+      admission.release();
       throw new IllegalStateException("database is closed");
     }
   }
 
   void governorClosed() {
     openGovernors.decrementAndGet();
+    admission.release();
+  }
+
+  /** Ends {@code waiter}'s admission wait with the cancellation diagnostic. */
+  void cancelAdmission(QueryAdmission.Waiter waiter) {
+    admission.cancel(waiter);
+  }
+
+  /**
+   * The admission counters: the limit on running executions ({@code 0} for none), the executions
+   * running and queued now, and the executions admitted and timed out since open.
+   */
+  public QueryAdmission.Status admissionStatus() {
+    return admission.status();
   }
 
   /**
@@ -588,6 +612,7 @@ public final class Database implements AutoCloseable {
       return;
     }
     closed = true;
+    admission.close();
     for (ExecutionContext context : running) {
       context.cancel();
     }

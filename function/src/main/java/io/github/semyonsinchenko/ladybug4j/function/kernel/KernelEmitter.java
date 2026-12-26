@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
-import io.github.semyonsinchenko.ladybug4j.function.NullRule;
+import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.model.NullRule;
 import java.util.List;
 
 /**

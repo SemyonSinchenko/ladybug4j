@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -166,7 +167,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   void open(
       WorkerContext worker, int operatorId, Map<Integer, ScanPredicateStage.Factory> generated) {
     try {
-      if (new ScanPredicateWindowsEvent().isEnabled()) {
+      if ((PlatformSupport.JFR && new ScanPredicateWindowsEvent().isEnabled())) {
         windows = new long[evaluators.length][3 + WINDOW_BUCKETS];
         windowBounds = new int[evaluators.length][2];
         for (int[] bounds : windowBounds) {

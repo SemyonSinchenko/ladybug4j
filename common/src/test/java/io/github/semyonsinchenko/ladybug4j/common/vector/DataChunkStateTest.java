@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /** Skeleton behavior of the shared batch state; the chunk stage completes packed slices. */
@@ -19,7 +19,7 @@ class DataChunkStateTest {
 
   @Test
   void createOwnsOneAllSelectionOverTheCapacity() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(16, governor, scope);
@@ -41,7 +41,7 @@ class DataChunkStateTest {
 
   @Test
   void countStaysInsideTheCapacity() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -54,7 +54,7 @@ class DataChunkStateTest {
 
   @Test
   void selectionReplacementSharesTheNewInstanceAndRejectsClosedSelections() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -68,7 +68,7 @@ class DataChunkStateTest {
 
   @Test
   void selectionsBeyondTheBatchDomainAreRejected() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -94,7 +94,7 @@ class DataChunkStateTest {
 
   @Test
   void domainStateIsStoredAndValidatedAtPublication() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -125,7 +125,7 @@ class DataChunkStateTest {
 
   @Test
   void flatSingleValueStateSelectsExactlyOnePosition() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -151,7 +151,7 @@ class DataChunkStateTest {
 
   @Test
   void unflatStateKeepsTheSelectionAndAcceptsZeroThroughCapacity() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -187,7 +187,7 @@ class DataChunkStateTest {
 
   @Test
   void invalidTransitionsPublishNoPartialState() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(4, governor, scope);
@@ -205,7 +205,7 @@ class DataChunkStateTest {
 
   @Test
   void packedSlicesArePublicationCheckedIndependentlyOfTheLiveSelection() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -235,13 +235,13 @@ class DataChunkStateTest {
       state.close();
       one.close();
       initial.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void reinstallingTheStatesOwnPackedDescriptorIsRejected() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -259,7 +259,7 @@ class DataChunkStateTest {
       // The rejected call neither closed nor uninstalled-and-freed the reusable descriptor.
       assertEquals(2, own.parentCount());
       state.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -278,7 +278,7 @@ class DataChunkStateTest {
 
   @Test
   void convertedScratchSurvivesFlatReuse() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(16, governor, scope);
@@ -296,13 +296,13 @@ class DataChunkStateTest {
       assertEquals(1, state.selection().selectedCount());
       assertEquals(SelectionForm.INDEXED, state.selection().form());
       state.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void installedPackedSlicesAreCopiedIntoRetainedStateBuffers() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
@@ -326,7 +326,7 @@ class DataChunkStateTest {
       assertEquals(retained, governor.metrics().snapshot().currentBytes(), "buffers are kept");
       state.close();
       assertEquals(0, governor.metrics().snapshot().currentBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 }

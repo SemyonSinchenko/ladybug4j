@@ -139,10 +139,12 @@ final class DependencyScanner {
   /**
    * One parsed class file: its internal name, every class it mentions, every referenced method
    * encoded as {@code ownerInternalName.methodName}, and, for a public class, the classes named by
-   * its supertypes and its public or protected member descriptors and generic signatures.
+   * its supertypes, permitted subclasses and its public or protected member descriptors, generic
+   * signatures and declared exceptions.
    */
   record ClassFileRef(
       String internalName,
+      boolean publicType,
       Set<String> references,
       Set<String> methodReferences,
       Set<String> publicApiReferences) {}
@@ -178,7 +180,13 @@ final class DependencyScanner {
             addDescriptorReferences(utf8.stringValue(), self, targets);
           }
         }
-        refs.add(new ClassFileRef(self, targets, methodTargets, publicApiReferences(model)));
+        refs.add(
+            new ClassFileRef(
+                self,
+                model.flags().has(java.lang.reflect.AccessFlag.PUBLIC),
+                targets,
+                methodTargets,
+                publicApiReferences(model)));
       }
     } catch (IOException e) {
       throw new IllegalStateException("cannot scan " + classDir, e);
@@ -232,10 +240,18 @@ final class DependencyScanner {
       targets.add(anInterface.asInternalName());
     }
     addSignatureClasses(targets, model.attributes());
+    model
+        .findAttribute(java.lang.classfile.Attributes.permittedSubclasses())
+        .ifPresent(
+            permitted ->
+                permitted.permittedSubclasses().forEach(c -> targets.add(c.asInternalName())));
     for (var method : model.methods()) {
       if (isPublicApi(method.flags())) {
         addDescriptorClasses(targets, method.methodType().stringValue());
         addSignatureClasses(targets, method.attributes());
+        method
+            .findAttribute(java.lang.classfile.Attributes.exceptions())
+            .ifPresent(thrown -> thrown.exceptions().forEach(c -> targets.add(c.asInternalName())));
       }
     }
     for (var field : model.fields()) {

@@ -2,6 +2,7 @@ import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     id("ladybug4j.jvm")
+    id("ladybug4j.publish")
     id("ladybug4j.incubator-vector")
     id("ladybug4j.jmh")
 }

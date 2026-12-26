@@ -112,6 +112,20 @@ public final class Connection implements AutoCloseable {
     }
   }
 
+  /**
+   * Starts {@code statement} as {@link #execute(PreparedStatement, QueryParameters)} does, but
+   * returns as soon as it runs, without waiting for its first rows: a failure while it runs comes
+   * from {@link QueryResult#nextUnit()} instead. Useful to answer a client before slow rows exist.
+   */
+  public QueryResult start(PreparedStatement statement, QueryParameters values) {
+    requireArguments(statement, values);
+    try {
+      return new QueryResult(database, engine.start(statement.engine, values.engine));
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
   /** Cancels the running query, if any, without waiting. */
   public void interrupt() {
     engine.interrupt();

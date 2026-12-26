@@ -130,6 +130,64 @@ class RebuiltIndexAllocationTest {
     }
   }
 
+  /**
+   * The scan lookup of a denied rebuild allocates no object per scanned row; its per-lookup scan
+   * setup (scope, scan state, chunk) is a constant, so a table twenty times larger allocates at
+   * most the scan state's per-batch shells more per lookup.
+   */
+  @Tag("allocation")
+  @Test
+  void scanLookupsOfADeniedRebuildAllocateNoObjectPerRow(@TempDir Path tempDir) {
+    int smallRows = IndexRebuilder.SCAN_BATCH_ROWS;
+    int largeRows = 20 * IndexRebuilder.SCAN_BATCH_ROWS;
+    long small = scanLookupBytes(tempDir.resolve("small"), smallRows);
+    long large = scanLookupBytes(tempDir.resolve("large"), largeRows);
+    long extraBatches = (largeRows - smallRows) / IndexRebuilder.SCAN_BATCH_ROWS;
+    AllocationBudget.assertRowCountIndependent(
+        "scan lookup of a denied rebuild",
+        small,
+        large,
+        extraBatches * NodeTableScanState.SCAN_STATE_BUDGET_BYTES);
+  }
+
+  /** Heap bytes per scan lookup of a present key over a primary-key table of {@code rows} rows. */
+  private static long scanLookupBytes(Path dir, int rows) {
+    dir.toFile().mkdirs();
+    long[] ids = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      ids[i] = i * 7919L;
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("scan-lookup-" + rows)
+            .column(
+                "id",
+                SyntheticScanTable.INT64_TYPE,
+                ids,
+                null,
+                SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
+            .build(dir);
+    MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
+    IndexInfo info = primaryInfo(SyntheticScanTable.INT64_TYPE.physicalCode());
+    try (MemoryScope scope = MemoryScope.create("scan-lookup-" + rows, ScopeRole.QUERY);
+        IndexReadContext context = new IndexReadContext(governor);
+        ValueVector key = IndexStoreSmokeTest.longVector(governor, scope, (rows - 1) * 7919L)) {
+      NodeTable table = opened.table();
+      StorageIndex.Visibility visible = StorageIndex.Visibility.all();
+      var snapshot = TestReads.snapshot(table);
+      assertEquals(
+          rows - 1,
+          IndexScanLookup.lookupPrimary(snapshot, info, table, scope, key, 0, visible, context));
+      return AllocationBudget.bytesPerIteration(
+          50,
+          20,
+          () ->
+              IndexScanLookup.lookupPrimary(
+                  snapshot, info, table, scope, key, 0, visible, context));
+    } finally {
+      opened.file().close();
+    }
+  }
+
   @Test
   void heapObjectsDoNotScaleWithEntries(@TempDir Path tempDir) {
     Built small = buildPrimary(tempDir.resolve("small"), 1_000);

@@ -1,14 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.RootAllocator;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
@@ -23,7 +20,7 @@ import org.openjdk.jmh.annotations.TearDown;
 /**
  * The cost of today's arena per owner against one shared arena per execution whose buffers are
  * bump-allocated slices of region chunks. The region side is modelled here with the same primitives
- * the prototype uses (one Arrow chunk reserved through the governor, one {@code Arena.ofShared()},
+ * the prototype uses (one native chunk reserved through the governor, one {@code Arena.ofShared()},
  * bounded zeroed slices at 64-byte offsets), so the numbers choose the chunk size before {@code
  * ExecutionRegion} exists.
  *
@@ -33,7 +30,7 @@ import org.openjdk.jmh.annotations.TearDown;
  *   <li>{@link Execution}: {@code buffers} buffers allocated, written, and closed as {@code OWNER}
  *       owners against the same buffers as region slices plus one arena close.
  *   <li>{@link PerBuffer}: allocation bookkeeping of one buffer without any arena: an owner in
- *       {@code CHECKED_LEASE} mode (Arrow buffer, ledger, owner, scope slot) against a slice.
+ *       {@code CHECKED_LEASE} mode (native buffer, owner, scope slot) against a slice.
  *   <li>{@link SumLoop}: a sum over 2,048 little-endian longs through an owner segment and through
  *       a region slice segment.
  * </ul>
@@ -114,23 +111,23 @@ public class ExecutionRegionBenchmark {
     @Param({"65536", "262144", "1048576"})
     public long chunkBytes;
 
-    RootAllocator allocator;
+    NativeAllocator allocator;
     MemoryGovernor ownerGovernor;
     MemoryGovernor regionGovernor;
     MemoryScope scope;
     MemoryOwner[] owners;
-    ArrowBuf[] chunks;
+    NativeBuffer[] chunks;
 
     @Setup(Level.Trial)
     public void setUp() {
-      allocator = new RootAllocator(Long.MAX_VALUE);
+      allocator = new NativeAllocator();
       ownerGovernor =
           new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SegmentLifetimeMode.OWNER);
       regionGovernor =
           new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SegmentLifetimeMode.OWNER);
       scope = MemoryScope.create("bench", ScopeRole.WORKER);
       owners = new MemoryOwner[buffers];
-      chunks = new ArrowBuf[(int) (buffers * bufferBytes / chunkBytes) + 2];
+      chunks = new NativeBuffer[(int) (buffers * bufferBytes / chunkBytes) + 2];
     }
 
     @TearDown(Level.Trial)
@@ -177,10 +174,10 @@ public class ExecutionRegionBenchmark {
       for (int i = 0; i < state.buffers; i++) {
         if (chunk == null || bump + state.bufferBytes > chunk.byteSize()) {
           governor.reserve(state.chunkBytes);
-          ArrowBuf buffer = state.allocator.buffer(state.chunkBytes);
+          NativeBuffer buffer = state.allocator.buffer(state.chunkBytes);
           governor.commitReservation(state.chunkBytes);
           state.chunks[chunkCount++] = buffer;
-          chunk = ArrowSegments.boundedSegment(buffer, arena);
+          chunk = buffer.segment(arena);
           bump = 0;
         }
         MemorySegment slice = chunk.asSlice(bump, state.bufferBytes);
@@ -207,24 +204,24 @@ public class ExecutionRegionBenchmark {
     @Param({"4096"})
     public long bufferBytes;
 
-    RootAllocator allocator;
+    NativeAllocator allocator;
     MemoryGovernor checkedGovernor;
     MemoryScope scope;
     Arena arena;
-    ArrowBuf chunk;
+    NativeBuffer chunk;
     MemorySegment chunkSegment;
     long bump;
 
     @Setup(Level.Trial)
     public void setUp() {
-      allocator = new RootAllocator(Long.MAX_VALUE);
+      allocator = new NativeAllocator();
       checkedGovernor =
           new MemoryGovernor(
               Long.MAX_VALUE, new MemoryMetrics(), SegmentLifetimeMode.CHECKED_LEASE);
       scope = MemoryScope.create("bench", ScopeRole.WORKER);
       arena = Arena.ofShared();
       chunk = allocator.buffer(1 << 20);
-      chunkSegment = ArrowSegments.boundedSegment(chunk, arena);
+      chunkSegment = chunk.segment(arena);
     }
 
     @TearDown(Level.Trial)
@@ -266,18 +263,18 @@ public class ExecutionRegionBenchmark {
 
     private static final int LONGS = 2048;
 
-    RootAllocator allocator;
+    NativeAllocator allocator;
     MemoryScope scope;
     MemoryOwner owner;
     BufferLease lease;
     MemorySegment ownerSegment;
     Arena arena;
-    ArrowBuf chunk;
+    NativeBuffer chunk;
     MemorySegment sliceSegment;
 
     @Setup(Level.Trial)
     public void setUp() {
-      allocator = new RootAllocator(Long.MAX_VALUE);
+      allocator = new NativeAllocator();
       scope = MemoryScope.create("bench", ScopeRole.WORKER);
       MemoryGovernor governor =
           new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SegmentLifetimeMode.OWNER);
@@ -286,7 +283,7 @@ public class ExecutionRegionBenchmark {
       ownerSegment = lease.segment();
       arena = Arena.ofShared();
       chunk = allocator.buffer(1 << 18);
-      sliceSegment = ArrowSegments.boundedSegment(chunk, arena).asSlice(4096, LONGS * 8L);
+      sliceSegment = chunk.segment(arena).asSlice(4096, LONGS * 8L);
       for (int i = 0; i < LONGS; i++) {
         ownerSegment.setAtIndex(LE_LONG, i, i);
         sliceSegment.setAtIndex(LE_LONG, i, i);

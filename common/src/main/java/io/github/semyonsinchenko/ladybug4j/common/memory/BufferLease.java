@@ -2,12 +2,11 @@ package io.github.semyonsinchenko.ladybug4j.common.memory;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
-import org.apache.arrow.memory.ArrowBuf;
 
 /**
  * A retained, bounded authority to access one allocation of its {@link MemoryOwner}. The lease
- * carries its own Arrow reference; {@link #close()} is idempotent and fails every later request for
- * a segment, slice, or retain through this lease deterministically.
+ * carries its own native reference; {@link #close()} is idempotent and fails every later request
+ * for a segment, slice, or retain through this lease deterministically.
  *
  * <p>A handed-out {@link MemorySegment} must not be used after its lease closes. In the default
  * {@link SegmentLifetimeMode#OWNER} mode the segment is the owner's shared view and stays readable
@@ -15,7 +14,7 @@ import org.apache.arrow.memory.ArrowBuf;
  * released. In {@link SegmentLifetimeMode#CHECKED_LEASE} mode the lease has its own arena and the
  * segment fails as soon as the lease closes. In {@link SegmentLifetimeMode#EXECUTION_REGION} mode a
  * region member's segment is a slice scoped to the execution arena: it stays readable until the
- * execution ends, and its lease holds no Arrow reference of its own because the region's chunk
+ * execution ends, and its lease holds no native reference of its own because the region's chunk
  * keeps the bytes alive. In no mode can a segment read released memory. A lease is independently
  * retainable through {@link #retain()}; resettable generation handles stay inside the pooled
  * implementations.
@@ -26,8 +25,8 @@ public final class BufferLease implements AutoCloseable {
 
   private final MemoryOwner owner;
 
-  /** This lease's Arrow reference; {@code null} for a lease on an execution-region member. */
-  private final ArrowBuf retainedBuffer;
+  /** This lease's native reference; {@code null} for a lease on an execution-region member. */
+  private final NativeBuffer retainedBuffer;
 
   /** The per-lease arena of {@code CHECKED_LEASE} mode; {@code null} in {@code OWNER} mode. */
   private final Arena arena;
@@ -41,7 +40,7 @@ public final class BufferLease implements AutoCloseable {
 
   boolean closed;
 
-  BufferLease(MemoryOwner owner, ArrowBuf retainedBuffer, Arena arena, MemorySegment segment) {
+  BufferLease(MemoryOwner owner, NativeBuffer retainedBuffer, Arena arena, MemorySegment segment) {
     this.owner = owner;
     this.retainedBuffer = retainedBuffer;
     this.arena = arena;
@@ -128,7 +127,7 @@ public final class BufferLease implements AutoCloseable {
 
   /**
    * Closes this lease exactly once. If closing the arena that scopes its segment fails, the lease
-   * deliberately leaks its Arrow reference and its authority on the owner, so the bytes stay alive
+   * deliberately leaks its native reference and its authority on the owner, so the bytes stay alive
    * and accounted under the still-open arena, and the failure is rethrown.
    */
   @Override
@@ -144,7 +143,7 @@ public final class BufferLease implements AutoCloseable {
       registrationScope = null;
       boolean segmentsInvalidated = false;
       try {
-        // Invalidate handed-out segments before dropping the Arrow reference: the lease's own
+        // Invalidate handed-out segments before dropping the native reference: the lease's own
         // arena in checked mode, and the owner's shared arena when this is the final authority.
         if (arena != null) {
           arena.close();

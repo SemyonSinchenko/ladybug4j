@@ -1,7 +1,7 @@
 /** Ladybug4j storage: native storage reader: pages, columns, tables, indexes and snapshots. */
 module io.github.semyonsinchenko.ladybug4j.storage {
-  requires io.github.semyonsinchenko.ladybug4j.catalog;
-  requires io.github.semyonsinchenko.ladybug4j.common;
+  requires transitive io.github.semyonsinchenko.ladybug4j.catalog;
+  requires transitive io.github.semyonsinchenko.ladybug4j.common;
 
   // Unstable SPI model: the scan, index and filter types storage providers exchange.
   exports io.github.semyonsinchenko.ladybug4j.storage;

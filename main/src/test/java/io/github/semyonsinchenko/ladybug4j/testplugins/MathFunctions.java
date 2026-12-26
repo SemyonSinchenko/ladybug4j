@@ -1,10 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.testplugins;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.function.Determinism;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionKind;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.model.Determinism;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionKind;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 import io.github.semyonsinchenko.ladybug4j.function.spi.FunctionLibrary;
 import io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition;

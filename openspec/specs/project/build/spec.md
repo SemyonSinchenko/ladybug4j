@@ -26,19 +26,19 @@ Every build, test, generated-stage, Python-harness, and Python-package dependenc
 - **THEN** the build or `check` fails naming the offending declaration or entry
 
 ### Requirement: Required JVM options at launch
-Production startup SHALL check every JVM option the engine requires (today: native access for the application and the `java.base/java.nio` opening) against one Java-side list, and fail before any query processing with one diagnostic naming each missing option exactly as passed on the command line. On the class path the options name `ALL-UNNAMED`. On the module path native access is probed on the modules that call restricted methods (`io.github.semyonsinchenko.ladybug4j.common`, `io.github.semyonsinchenko.ladybug4j.storage` and Arrow's `org.apache.arrow.c`), the `java.nio` opening on `org.apache.arrow.memory.core`, and the diagnostic names those module-path forms. The `jdk.incubator.vector` module SHALL be optional: the published launch-options resource lists `--add-modules=jdk.incubator.vector` first, launchers pass it when the runtime has the module, and all compile, test, and generated-stage test runs enable it consistently; without it startup passes and every Vector API flavour is off. Opening a database through the public Java API SHALL run the same startup validation and fail with the `STARTUP` client code.
+Production startup SHALL check every JVM option the engine requires (today: native access for the application) against one Java-side list, and fail before any query processing with one diagnostic naming each missing option exactly as passed on the command line. On the class path the options name `ALL-UNNAMED`. On the module path native access is probed on the modules that call restricted methods (`io.github.semyonsinchenko.ladybug4j.common` and `io.github.semyonsinchenko.ladybug4j.storage`), and the diagnostic names that module-path form. The engine needs no `--add-opens`: it carries no Arrow Java. The `jdk.incubator.vector` module SHALL be optional: the published launch-options resource lists `--add-modules=jdk.incubator.vector` first, launchers pass it when the runtime has the module, and all compile, test, and generated-stage test runs enable it consistently; without it startup passes and every Vector API flavour is off. Opening a database through the public Java API SHALL run the same startup validation and fail with the `STARTUP` client code.
 
 #### Scenario: Vector module missing from a jar launch
 - **WHEN** the distributable jar is started with `java -jar` and no `--add-modules jdk.incubator.vector`
 - **THEN** startup validation passes and `--version` prints the version with exit code 0
 
-#### Scenario: Several or all options
-- **WHEN** the launcher starts on the class path without native access and the `java.nio` opening, and again with every launch option on a supported JDK 25 host
-- **THEN** the first prints one diagnostic listing both options in the order of the required-option list; the second passes startup validation and executes vector operations through `jdk.incubator.vector`
+#### Scenario: Missing or all options
+- **WHEN** startup validation runs on the class path without native access, and the launcher starts again with every launch option on a supported JDK 25 host
+- **THEN** the first fails with one diagnostic naming `--enable-native-access=ALL-UNNAMED`; the second passes startup validation and executes vector operations through `jdk.incubator.vector`
 
 #### Scenario: Module-path forms
-- **WHEN** startup validation runs in a named module without native access and without the `java.nio` opening
-- **THEN** the diagnostic names `--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c` and `--add-opens=java.base/java.nio=org.apache.arrow.memory.core`
+- **WHEN** startup validation runs in a named module without native access
+- **THEN** the diagnostic names `--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage`
 
 ### Requirement: Platform validation before native file access
 Before opening any native database, WAL, or shadow file, the system SHALL validate that it runs on little-endian x86-64 Linux/POSIX, and SHALL reject an unsupported architecture or byte order with a deterministic error and no file access.
@@ -100,10 +100,10 @@ CI SHALL run smoke coverage for the standard build, the Arrow/FFM address-stabil
 
 #### Scenario: Launcher output from the jar
 - **WHEN** the smoke run starts the jar with `-jar` and `--version`, then with `--support-matrix`
-- **THEN** both exit zero, the first output names the build version, and the second equals the committed `support-matrix.json`
+- **THEN** both exit zero, the first output names the build version, and the second equals the committed `support-matrix.json` without the entries of the byte-source plugins, which the jar does not carry
 
 #### Scenario: Query with a generated stage exported through the Arrow C stream
-- **WHEN** the smoke driver opens a committed fixture database, runs one filter query whose stage is emitted as a generated class, and imports the result through the Arrow C stream
+- **WHEN** the smoke driver opens a committed fixture database, runs one filter query whose stage is emitted as a generated class, and imports the result through the Arrow C stream with a plain FFM reader, because the jar carries no Arrow library
 - **THEN** the imported rows equal the hand-checked expected rows, the profile reports at least one compiled generated stage, and every exported array is released before the JVM exits
 
 #### Scenario: Failures are reported
@@ -111,15 +111,15 @@ CI SHALL run smoke coverage for the standard build, the Arrow/FFM address-stabil
 - **THEN** the smoke run fails with the class-loading error, or is stopped and `check` fails naming the step
 
 ### Requirement: Arrow and FFM address-stability smoke
-A smoke test SHALL prove, under production module flags, that Arrow-owned fixed-width buffers keep identical addresses through bounded `MemorySegment` views and Vector API loads and stores, that buffers are released only after their final lease closes, and that a stage emitted through the JDK ClassFile API as a hidden class, or a versioned helper, can operate on them. It MUST NOT use `MemorySegment.ofAddress`, `ArrowBuf.memoryAddress()`, or internal Netty APIs from kernels.
+A smoke test SHALL prove, under production module flags, that engine-owned, Arrow-compatible fixed-width buffers keep identical addresses through bounded `MemorySegment` views and Vector API loads and stores, that buffers are released only after their final lease closes, and that a stage emitted through the JDK ClassFile API as a hidden class, or a versioned helper, can operate on them. It MUST NOT use `MemorySegment.ofAddress`, `ArrowBuf.memoryAddress()`, or internal Netty APIs from kernels.
 
 #### Scenario: Address stability and ordered release
-- **WHEN** the smoke allocates an Arrow-owned fixed-width buffer, views it through a bounded `MemorySegment`, operates on it with Vector API load/store, and closes the final lease
+- **WHEN** the smoke allocates an engine-owned fixed-width buffer, views it through a bounded `MemorySegment`, operates on it with Vector API load/store, and closes the final lease
 - **THEN** every access observed the same base address and physical release happened only after the final lease closed
 
 #### Scenario: Emitted-stage access under production flags
 - **WHEN** a stage emitted through the ClassFile API or a versioned helper runs under the production JVM flags
-- **THEN** it reads and writes the Arrow-owned buffers through the sanctioned view without falling back to forbidden APIs
+- **THEN** it reads and writes the engine-owned buffers through the sanctioned view without falling back to forbidden APIs
 
 ### Requirement: No native process or foreign library from compiled code
 No class in a subproject's main or test output SHALL start an operating-system process or load a native library outside the running JDK, except: one sanctioned test helper that starts the running JDK's `java` for scenarios needing a fresh JVM, and the benchmark worker launcher and pinning probe (below). None SHALL start a native oracle such as `lbug_cli`. A build check run by `check` SHALL scan compiled classes and fail on any other call site.
@@ -129,7 +129,7 @@ No class in a subproject's main or test output SHALL start an operating-system p
 - **THEN** `check` fails and names the class, method, and forbidden call
 
 #### Scenario: Sanctioned child JVM is allowed
-- **WHEN** a test needs a fresh JVM, such as one that exits with live exports or one that never loaded a JNI library, and starts it through the sanctioned helper
+- **WHEN** a test needs a fresh JVM, such as one that exits with live exports or one whose platform properties differ, and starts it through the sanctioned helper
 - **THEN** the scan reports no hit for the helper, the child runs the running JDK's `java` with the published required JVM options and the test class path, and a child that does not end within its bounded wait is killed and fails the test
 
 #### Scenario: Benchmark worker launcher starts only the running JDK
@@ -164,18 +164,18 @@ The repository SHALL commit a list of every external artifact (group, name, vers
 
 #### Scenario: Only needed runtime artifacts
 - **WHEN** the runtime classpath of the distributable is resolved
-- **THEN** it contains `org.antlr:antlr4-runtime` and none of `org.antlr:antlr4`, `org.antlr:ST4`, `org.antlr:antlr-runtime`, `com.ibm.icu:icu4j`, `org.abego.treelayout:org.abego.treelayout.core`, `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` or `commons-codec:commons-codec`, and every query, export, and test that passed before the exclusions still passes
+- **THEN** it contains `org.antlr:antlr4-runtime` and `com.google.flatbuffers:flatbuffers-java` only, so no `org.apache.arrow`, `com.fasterxml.jackson` or `org.slf4j` artifact, and none of `org.antlr:antlr4`, `org.antlr:ST4`, `org.antlr:antlr-runtime`, `com.ibm.icu:icu4j`, `org.abego.treelayout:org.abego.treelayout.core`, `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` or `commons-codec:commons-codec`, and every query, export, and test that passed before the exclusions still passes
 
 #### Scenario: Grammar generation is unchanged
 - **WHEN** the parser is generated twice by the build-time ANTLR tool
 - **THEN** both outputs are byte-identical and their normalized hash equals the committed generation record
 
 ### Requirement: Self-contained distributable jar
-The build SHALL produce one reproducible jar, `ladybug4j-<version>-all.jar`, containing the project's runtime classes and every allowlisted artifact, with `Main-Class` set to the launcher, `Multi-Release: true`, and the `Add-Opens` and `Enable-Native-Access` attributes the engine needs. Classes MUST NOT be minimized, shaded, or relocated. Module descriptors and jar signatures SHALL be dropped.
+The build SHALL produce one reproducible jar, `ladybug4j-<version>-all.jar`, containing the project's runtime classes and every allowlisted artifact, with `Main-Class` set to the launcher, `Multi-Release: true`, and the `Enable-Native-Access` attribute the engine needs. Classes MUST NOT be minimized, shaded, or relocated. Module descriptors and jar signatures SHALL be dropped. Byte-source plugins (such as `s3`) SHALL NOT be bundled; the committed support matrix lists their entries, generated with every first-party module present.
 
 #### Scenario: Jar runs with only the vector module flag
 - **WHEN** the jar is started as `java --add-modules jdk.incubator.vector -jar ladybug4j-<version>-all.jar --support-matrix` on the pinned JDK, and as `java -jar ladybug4j-<version>-all.jar --version` without it
-- **THEN** startup validation passes both times, and the printed matrix equals the committed `support-matrix.json` byte for byte
+- **THEN** startup validation passes both times, and the printed matrix equals byte for byte the committed `support-matrix.json` without the entries of the byte-source plugins
 
 #### Scenario: Deterministic assembly
 - **WHEN** two bundled artifacts register providers for the same `META-INF/services` interface, two inputs carry the same non-service path, and the jar is built twice from the same tree
@@ -231,10 +231,10 @@ The pytest suite SHALL run under a per-test timeout and an overall timeout of it
 - **THEN** the test fails with a timeout diagnostic naming it while the suite ends within the task's overall timeout, or the suite's guard fails it naming the attempted command or library
 
 ### Requirement: Module-path smoke
-`check` SHALL start a bounded separate JVM of the pinned JDK with every project jar and the main module's runtime dependencies on the module path, `--illegal-native-access=deny`, and the module-path forms of the required options, and run a smoke driver from the class path that reads only the exported `api` package and, through `--add-exports`, the client session. It SHALL run twice: once with `codegen`, `tools` and `jdk.incubator.vector` resolved, and once with the `codegen` and `tools` jars left off the module path and without `jdk.incubator.vector`. The two Arrow transitives the distributable excludes (`commons-codec` and `jackson-datatype-jsr310`) SHALL be added to that module path only, because `arrow-vector`'s module descriptor requires them; the distributable's runtime classpath stays without them.
+`check` SHALL start a bounded separate JVM of the pinned JDK with every project jar, the main module's runtime dependencies, and the optional Arrow Java adapter (`arrow`) with its dependencies on the module path, `--illegal-native-access=deny`, the module-path forms of the required options, and native access for `org.apache.arrow.c` and the `java.nio` opening to `org.apache.arrow.memory.core`, which the adapter's Arrow Java needs, and run a smoke driver from the class path that reads only the exported `api` package and, through `--add-exports`, the client session. It SHALL run twice: once with `codegen`, `tools`, `re2j` and `jdk.incubator.vector` resolved, and once with the `codegen`, `tools` and `re2j` jars left off the module path, without `jdk.incubator.vector`, and with the observable modules limited so that `jdk.jfr` is not resolved. The two Arrow transitives the build excludes (`commons-codec` and `jackson-datatype-jsr310`) SHALL be added to that module path only, because `arrow-vector`'s module descriptor requires them. A third launch SHALL run the launcher on the engine's own jars and runtime dependencies alone, with no Arrow library, without `codegen`, `tools` and `re2j`, and with native access for `common` and `storage` only.
 
 #### Scenario: Query through the public API and a generated stage on the module path
-- **WHEN** the smoke driver opens the `benchmark-small` fixture through the public API with eager code generation, reads a filter query through an Arrow reader, and runs the same query through a client session
+- **WHEN** the smoke driver opens the `benchmark-small` fixture through the public API with eager code generation, reads a filter query through the adapter's Arrow reader, and runs the same query through a client session
 - **THEN** both row sets equal the hand-checked IDs, the session profile reports generated batches, and no export outlives its release
 
 #### Scenario: A missing module-path option fails the smoke
@@ -242,11 +242,15 @@ The pytest suite SHALL run under a per-test timeout and an overall timeout of it
 - **THEN** the smoke fails with the illegal-native-access error naming that module
 
 #### Scenario: Launch without the optional modules
-- **WHEN** the smoke driver runs with `codegen`, `tools` and `jdk.incubator.vector` absent
-- **THEN** the default options run interpreted, a generating code-generation mode is refused with `INVALID_ARGUMENT`, the session profile reports no generated batch, and the one-row answers of the arithmetic and join check queries equal those of the launch with every module
+- **WHEN** the smoke driver runs with `codegen`, `tools`, `re2j`, `jdk.incubator.vector` and `jdk.jfr` absent
+- **THEN** the default options run interpreted, a generating code-generation mode is refused with `INVALID_ARGUMENT`, a regex call is refused with `LBJ-function-regex-functions`, the session profile reports no generated batch, and the one-row answers of the arithmetic and join check queries equal those of the launch with every module
+
+#### Scenario: The engine boots without Arrow
+- **WHEN** the launcher runs `inspect` on the engine's own module path, which holds no `arrow-` jar, without the tools module
+- **THEN** it refuses inspection naming the tools module with exit code 2, and no illegal-native-access error occurs
 
 ### Requirement: Optional modules
-The `codegen` and `tools` modules and `jdk.incubator.vector` SHALL be optional at run time: `main` and every other module SHALL require them only with `requires static`, and a launch without any of them SHALL answer every query the interpreter supports with the same results. Each class that imports `jdk.incubator.vector` SHALL be reached only behind one presence check of the module, so it is never loaded without it. Execution SHALL reach code generation only through the `processor` stage-backend interface, which has an interpreter implementation that prepares no stage. Without `codegen` a database SHALL run interpreted, every generating code-generation mode SHALL fail with `INVALID_ARGUMENT` before the database opens, and the support registry SHALL leave out the codegen catalog. Without `tools` the `inspect` and `wal inspect` commands SHALL exit 2 naming the missing module, and the registry SHALL leave out the tools catalog.
+The `codegen`, `tools` and `re2j` modules, `jdk.incubator.vector` and `jdk.jfr` SHALL be optional at run time: `main` and every other module SHALL require them only with `requires static`, and a launch without any of them SHALL answer every query the interpreter supports with the same results. Each class that imports `jdk.incubator.vector` or `re2j`, and each JFR event class, SHALL be reached only behind one presence check of its module, so it is never loaded without it. Execution SHALL reach code generation only through the `processor` stage-backend interface, which has an interpreter implementation that prepares no stage. Without `codegen` a database SHALL run interpreted, every generating code-generation mode SHALL fail with `INVALID_ARGUMENT` before the database opens, and the support registry SHALL leave out the codegen catalog. Without `tools` the `inspect` and `wal inspect` commands SHALL exit 2 naming the missing module, and the registry SHALL leave out the tools catalog. Without `re2j` every regex call SHALL fail while binding with `LBJ-function-regex-functions`. Without `jdk.jfr` no event is created and every query runs as with JFR present and no recording.
 
 #### Scenario: Interpreted launch
 - **WHEN** a database is opened through the public API on a module path without `codegen` and with default options
@@ -259,3 +263,22 @@ The `codegen` and `tools` modules and `jdk.incubator.vector` SHALL be optional a
 #### Scenario: Vector API absent
 - **WHEN** the internal-ID hash path is switched on by option, a dense arithmetic kernel runs whole words, and a filter stage compiles a comparison flavour, all in a JVM without `jdk.incubator.vector`
 - **THEN** each runs its scalar loop, no class importing `jdk.incubator.vector` is loaded, and the results equal those of a JVM with the module
+
+#### Scenario: Regex and JFR absent
+- **WHEN** a query with `=~` is prepared, and the check queries run, on a module path without `re2j` and with `jdk.jfr` not resolved
+- **THEN** the regex query fails while binding with `LBJ-function-regex-functions`, and the check queries return the answers of a launch with every module
+
+### Requirement: Published module jars and BOM
+Every runtime project (`common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `expression`, `processor`, `graph`, `main`, `tools`, `codegen`, `re2j`, and the optional Arrow Java adapter `arrow`) SHALL publish, through one standard command, its module jar, sources jar, POM and Gradle module metadata as `io.github.semyonsinchenko:ladybug4j-<project>` to the build-local Maven repository `build/repo`, with dependency versions as resolved from the locked runtime classpath and without test fixtures. A `ladybug4j-bom` platform SHALL pin every published module and every third-party artifact of the locked runtime classpath of the main module or the Arrow adapter. Only `ladybug4j-arrow` SHALL depend on an `org.apache.arrow` artifact. The published metadata SHALL keep the build's exclusions of `commons-codec` and `jackson-datatype-jsr310`; a module-path consumer adds them back. Each module a published module requires transitively SHALL be a compile-scope dependency of its POM. `check` SHALL publish, verify these rules from the published files, resolve the BOM and version-less main and Arrow adapter modules from `build/repo`, and run the module-path smoke on the resolved module path.
+
+#### Scenario: The BOM matches the published modules and the locked runtime
+- **WHEN** a runtime project is published but missing from the BOM, a BOM pin differs from the locked runtime version of the main module or the Arrow adapter, or a module other than `ladybug4j-arrow` depends on Arrow Java
+- **THEN** `check` fails naming both sets, or the module and the Arrow artifact
+
+#### Scenario: Published coordinates boot on the module path
+- **WHEN** the BOM, `ladybug4j-main` and `ladybug4j-arrow` without a version are resolved from `build/repo`
+- **THEN** the resolved files contain the `main`, `arrow`, `codegen`, `tools` and `re2j` jars and neither excluded Arrow transitive, and the module-path smoke driver run on them with the two transitives added answers like the module-path smoke
+
+#### Scenario: Transitive requirements are compile dependencies
+- **WHEN** a published module's descriptor requires a module transitively
+- **THEN** its POM lists that module's artifact with compile scope, otherwise `check` fails naming the module and the scope found

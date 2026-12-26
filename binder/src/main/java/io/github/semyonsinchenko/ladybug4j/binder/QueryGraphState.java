@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraphCollection;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

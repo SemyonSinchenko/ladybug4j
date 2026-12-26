@@ -3,14 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DistinctValues;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.PrimaryKeyIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
@@ -110,10 +110,10 @@ public final class InMemoryStatistics {
         switch (descriptor.effectiveMode()) {
           case NATIVE ->
               PrimaryKeyIndex.of(
-                  io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode.NATIVE);
+                  io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode.NATIVE);
           case REBUILT ->
               PrimaryKeyIndex.of(
-                  io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode.REBUILT);
+                  io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode.REBUILT);
           case SCAN -> PrimaryKeyIndex.scan(descriptor.unavailableReason());
         };
     return new NodeTableStatistics(

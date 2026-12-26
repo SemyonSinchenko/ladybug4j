@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
@@ -59,7 +60,7 @@ class ListResultExportTest {
   @BeforeEach
   void open() {
     consumer = new RootAllocator();
-    exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+    exportAllocatorBaseline = ArrowCData.liveBlockBytes();
     database = Database.open(LIST_DB, TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
@@ -67,7 +68,7 @@ class ListResultExportTest {
   void everythingReleased() {
     database.close();
     consumer.close();
-    assertEquals(exportAllocatorBaseline, ArrowExport.allocator().getAllocatedMemory());
+    assertEquals(exportAllocatorBaseline, ArrowCData.liveBlockBytes());
   }
 
   private record Exported(List<Field> fields, Map<Long, List<Object>> rows, long copied) {}

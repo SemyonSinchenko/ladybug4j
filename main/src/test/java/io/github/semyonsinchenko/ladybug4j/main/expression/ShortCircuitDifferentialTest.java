@@ -5,8 +5,8 @@ import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.caseOf;
 import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.column;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.util.List;
 import java.util.function.UnaryOperator;

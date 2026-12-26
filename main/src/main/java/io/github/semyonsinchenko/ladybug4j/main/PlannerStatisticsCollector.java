@@ -1,15 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
-import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
@@ -17,20 +17,20 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CycleShape;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DegreeMoments;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DegreeSlot;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.SecondaryIndex;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DegreeMoments;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DegreeSlot;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DistinctValues;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.PrimaryKeyIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.SecondaryIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.StatisticsProvider;
-import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
-import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeDegreeMoments;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
@@ -63,13 +63,17 @@ import java.util.concurrent.locks.ReentrantLock;
  * Translates native storage statistics into the optimizer's {@link PlannerStatistics}, the one
  * place that sees both the storage and the optimizer module. Statistics of a table are computed on
  * its first request and cached for the life of the storage handles: the database is read-only, so
- * they never go stale within one open file. The snapshot tag is the opened database's identity.
+ * they never go stale within one open file. Index access modes are the exception: they are read
+ * from the index descriptors on every collection, after the due denied rebuilds were retried,
+ * because first use, eviction, a denied rebuild, and a retry change them. The snapshot tag is the
+ * opened database's identity.
  *
  * <p>Node tables report their persisted cardinality, per-property HyperLogLog distinct-value
  * estimates, and primary-key index mode read from the index descriptors without loading or
- * rebuilding an index. Relationship groups report per-direction row counts, active bound nodes, and
- * maximum degrees from CSR headers, summed over their inner tables. Every value is native except
- * the distinct-value entry of a column without HyperLogLog, which is reported as a heuristic.
+ * rebuilding an index, except the retry of a denied rebuild whose back-off passed. Relationship
+ * groups report per-direction row counts, active bound nodes, and maximum degrees from CSR headers,
+ * summed over their inner tables. Every value is native except the distinct-value entry of a column
+ * without HyperLogLog, which is reported as a heuristic.
  *
  * <p>Ownership: the collector borrows the open file, catalog, metadata, tables, governor, and scope
  * of its owner, which must outlive it. Collection holds no lease, pin, or buffer after it returns;
@@ -352,6 +356,8 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
           file.requireNotStale();
           stats = node(id);
           newNodes.put(id, stats);
+        } else if (stats != null) {
+          stats = withCurrentIndexes(id, stats);
         }
         if (stats != null) {
           nodes.put(id, stats);
@@ -536,6 +542,51 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
               range ->
                   ranges.put(definition.propertyId(), new ValueRange(range.min(), range.max())));
     }
+    IndexStatistics indexes = indexes(table, payload);
+    nodePasses++;
+    return new NodeTableStatistics(
+        tableId,
+        stats.cardinality(),
+        distinct,
+        ranges,
+        indexes.primaryKey(),
+        indexes.secondary(),
+        StatisticsSource.NATIVE);
+  }
+
+  /** The index access modes of one node table at collection time. */
+  private record IndexStatistics(PrimaryKeyIndex primaryKey, List<SecondaryIndex> secondary) {}
+
+  /**
+   * Cached statistics with the table's current index access modes: an index's mode changes after
+   * its first use, an eviction, a denied rebuild, and a retry, so modes are never served from the
+   * cache. Reads descriptors only, after retrying the due denied rebuilds.
+   */
+  private NodeTableStatistics withCurrentIndexes(long tableId, NodeTableStatistics cached) {
+    CatalogEntry.NodeTablePayload payload =
+        (CatalogEntry.NodeTablePayload) catalog.tableEntriesById().get(tableId).payload();
+    IndexStatistics indexes = indexes(nodeTables.get(tableId), payload);
+    if (indexes.primaryKey().equals(cached.primaryKey())
+        && indexes.secondary().equals(cached.secondaryIndexes())) {
+      return cached;
+    }
+    return new NodeTableStatistics(
+        cached.tableId(),
+        cached.cardinality(),
+        cached.distinctValues(),
+        cached.ranges(),
+        indexes.primaryKey(),
+        indexes.secondary(),
+        cached.source());
+  }
+
+  /**
+   * The planner's access-path read of one node table: retries its denied index rebuilds whose
+   * back-off passed and whose bytes are free, then reads the primary-key and secondary index modes
+   * from the descriptors.
+   */
+  private IndexStatistics indexes(NodeTable table, CatalogEntry.NodeTablePayload payload) {
+    table.retryDeniedIndexRebuilds();
     PlannerTableStatistics.PrimaryKeyAvailability availability =
         PlannerTableStatistics.primaryKey(table);
     PrimaryKeyIndex primaryKey =
@@ -568,15 +619,7 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
                 new SecondaryIndex(propertyId, index.name(), Optional.empty(), index.reason());
           });
     }
-    nodePasses++;
-    return new NodeTableStatistics(
-        tableId,
-        stats.cardinality(),
-        distinct,
-        ranges,
-        primaryKey,
-        secondary,
-        StatisticsSource.NATIVE);
+    return new IndexStatistics(primaryKey, List.copyOf(secondary));
   }
 
   /**

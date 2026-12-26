@@ -1,11 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
-import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
-import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
-import io.github.semyonsinchenko.ladybug4j.planner.Schema;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.FactorizationGroup;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;

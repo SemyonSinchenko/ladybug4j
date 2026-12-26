@@ -1,11 +1,19 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -23,7 +31,7 @@ import java.util.TreeSet;
  * rules return only groups that are still unflat, so an operator whose inputs were flattened by the
  * planner sees an empty requirement.
  */
-final class OperatorSchemas {
+public final class OperatorSchemas {
 
   private OperatorSchemas() {}
 
@@ -135,7 +143,7 @@ final class OperatorSchemas {
    * Native {@code LogicalHashJoin::requireFlatProbeKeys} for node-ID joins: several keys, a left or
    * count join, or a build key that is not the node ID of the scan at the build side's root chain.
    */
-  static boolean requireFlatProbeKeys(LogicalOperator.HashJoin join) {
+  public static boolean requireFlatProbeKeys(LogicalOperator.HashJoin join) {
     return join.joinType() == JoinType.LEFT
         || join.joinType() == JoinType.COUNT
         || join.buildKeysMayRepeat();
@@ -146,7 +154,7 @@ final class OperatorSchemas {
    * that {@link #isUnique} cannot prove unique on the build side; with {@code byMultiplicity} also
    * through extensions over relationships of declared multiplicity {@code ONE} on the bound side.
    */
-  static boolean buildKeysMayRepeat(
+  public static boolean buildKeysMayRepeat(
       List<JoinCondition> conditions,
       LogicalOperator build,
       List<PropertyExpression> joinNodeIds,
@@ -239,7 +247,7 @@ final class OperatorSchemas {
 
   // Schema rules.
 
-  static Schema scan(
+  public static Schema scan(
       NodeExpression node, List<PropertyExpression> properties, ScanNodeTableType scanType) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
@@ -254,7 +262,7 @@ final class OperatorSchemas {
   }
 
   /** The union's columns, each once, in one new unflat group. */
-  static Schema union(List<BoundExpression> expressions) {
+  public static Schema union(List<BoundExpression> expressions) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     java.util.Set<String> names = new java.util.HashSet<>();
@@ -270,7 +278,7 @@ final class OperatorSchemas {
    * Native {@code LogicalUnwind::computeFactorizedSchema}: the child's schema with the unwound
    * variable in a new unflat group.
    */
-  static Schema unwind(Schema child, BoundExpression.VariableExpression out) {
+  public static Schema unwind(Schema child, BoundExpression.VariableExpression out) {
     SchemaBuilder schema = new SchemaBuilder(child);
     int pos = schema.createGroup();
     schema.insertToGroupAndScope(out, pos);
@@ -282,7 +290,7 @@ final class OperatorSchemas {
    * node's internal ID, the neighbour's internal ID and the relationship's path length; a tracked
    * path adds its element IDs, and a weighted shortest path its cost last.
    */
-  static Schema recursiveExtend(
+  public static Schema recursiveExtend(
       NodeExpression boundNode, NodeExpression nbrNode, RelExpression rel, boolean trackPath) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
@@ -303,7 +311,7 @@ final class OperatorSchemas {
    * Native {@code LogicalPathPropertyProbe::computeFactorizedSchema}: the child's schema with the
    * recursive relationship's value in the group of its path element IDs.
    */
-  static Schema pathPropertyProbe(Schema child, RelExpression rel) {
+  public static Schema pathPropertyProbe(Schema child, RelExpression rel) {
     SchemaBuilder schema = new SchemaBuilder(child);
     int pos = child.groupPos(PathTracking.nodeIds(rel));
     if (pos < 0) {
@@ -319,7 +327,7 @@ final class OperatorSchemas {
    * this rule; Ladybug4j makes that flatten an explicit operator below, so the rule leaves it
    * alone.
    */
-  static Schema extend(
+  public static Schema extend(
       Schema child,
       NodeExpression boundNode,
       NodeExpression nbrNode,
@@ -347,7 +355,7 @@ final class OperatorSchemas {
   }
 
   /** A flatten of an already-flat group derives an unchanged schema; validation rejects it. */
-  static Schema flatten(Schema child, int groupPos) {
+  public static Schema flatten(Schema child, int groupPos) {
     if (groupPos < 0 || groupPos >= child.groups().size()) {
       throw new PlannerInvariantException("FLATTEN of a missing group " + groupPos);
     }
@@ -359,7 +367,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema filter(Schema child) {
+  public static Schema filter(Schema child) {
     return child;
   }
 
@@ -369,7 +377,7 @@ final class OperatorSchemas {
    * single-state group; otherwise the expression joins its leading dependent group, the lowest
    * unflat one.
    */
-  static Schema projection(Schema child, List<BoundExpression> expressions) {
+  public static Schema projection(Schema child, List<BoundExpression> expressions) {
     SchemaBuilder schema = new SchemaBuilder(child);
     schema.clearScope();
     for (BoundExpression expression : expressions) {
@@ -391,7 +399,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema aggregate(
+  public static Schema aggregate(
       List<BoundExpression> keys,
       List<BoundExpression> payloads,
       List<AggregateFunctionExpression> aggregates) {
@@ -410,7 +418,7 @@ final class OperatorSchemas {
   }
 
   /** Native {@code LogicalCountRelTable::computeFactorizedSchema}: one single-state group. */
-  static Schema countRelTable(BoundExpression countExpression) {
+  public static Schema countRelTable(BoundExpression countExpression) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     schema.insertToGroupAndScope(countExpression, pos);
@@ -418,7 +426,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema distinct(List<BoundExpression> keys, List<BoundExpression> payloads) {
+  public static Schema distinct(List<BoundExpression> keys, List<BoundExpression> payloads) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     for (BoundExpression key : keys) {
@@ -430,14 +438,14 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema orderBy(Schema child) {
+  public static Schema orderBy(Schema child) {
     SchemaBuilder schema = new SchemaBuilder();
     mergeSchema(child, child.expressionsInScope(), schema);
     return schema.build();
   }
 
   /** Native {@code LogicalAccumulate::computeFactorizedSchema} without a mark. */
-  static Schema accumulate(Schema child) {
+  public static Schema accumulate(Schema child) {
     SchemaBuilder schema = new SchemaBuilder();
     mergeSchema(child, child.expressionsInScope(), schema);
     return schema.build();
@@ -453,7 +461,7 @@ final class OperatorSchemas {
    * leave the probe several per batch rather than one. When {@code uniqueBuildKey}, every build
    * expression joins the probe key's group, since the key determines it.
    */
-  static Schema hashJoin(
+  public static Schema hashJoin(
       Schema probe,
       Schema build,
       List<JoinCondition> conditions,
@@ -567,7 +575,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema intersect(
+  public static Schema intersect(
       Schema probe,
       List<Schema> builds,
       PropertyExpression intersectNodeId,
@@ -592,7 +600,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema crossProduct(Schema probe, Schema build) {
+  public static Schema crossProduct(Schema probe, Schema build) {
     SchemaBuilder schema = new SchemaBuilder(probe);
     mergeSchema(build, build.expressionsInScope(), schema);
     return schema.build();
@@ -602,7 +610,7 @@ final class OperatorSchemas {
    * Native {@code LogicalQueryPrimaryKeyLookup::computeFactorizedSchema}: the node ID and the
    * fetched properties join the key's group of the child, keeping what is already in scope.
    */
-  static Schema queryPrimaryKeyLookup(
+  public static Schema queryPrimaryKeyLookup(
       Schema child, PropertyExpression key, List<PropertyExpression> properties) {
     int pos = child.groupPos(key);
     if (pos < 0) {
@@ -623,7 +631,7 @@ final class OperatorSchemas {
   }
 
   /** Native {@code LogicalExpressionsScan::computeSchema}: one unflat group of the expressions. */
-  static Schema expressionsScan(List<BoundExpression> expressions) {
+  public static Schema expressionsScan(List<BoundExpression> expressions) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     for (BoundExpression expression : expressions) {
@@ -632,7 +640,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema dummyScan() {
+  public static Schema dummyScan() {
     SchemaBuilder schema = new SchemaBuilder();
     schema.createGroup();
     return schema.build();
@@ -675,7 +683,7 @@ final class OperatorSchemas {
   }
 
   /** Whether every property belongs to {@code variableUniqueName} and none is the internal ID. */
-  static void requireOwnProperties(
+  public static void requireOwnProperties(
       String variableUniqueName, List<PropertyExpression> properties, String operator) {
     for (PropertyExpression property : properties) {
       if (!property.variableUniqueName().equals(variableUniqueName)) {
@@ -685,7 +693,7 @@ final class OperatorSchemas {
     }
   }
 
-  static void requireNotInternalId(List<PropertyExpression> properties, String operator) {
+  public static void requireNotInternalId(List<PropertyExpression> properties, String operator) {
     for (PropertyExpression property : properties) {
       if (property.isInternalId()) {
         throw new PlannerInvariantException(operator + " scans the internal ID as a property");
@@ -694,7 +702,7 @@ final class OperatorSchemas {
   }
 
   /** The rel endpoint opposite {@code node}. */
-  static String otherEndpoint(RelExpression rel, NodeExpression node) {
+  public static String otherEndpoint(RelExpression rel, NodeExpression node) {
     return rel.srcNodeName().equals(node.uniqueName()) ? rel.dstNodeName() : rel.srcNodeName();
   }
 }

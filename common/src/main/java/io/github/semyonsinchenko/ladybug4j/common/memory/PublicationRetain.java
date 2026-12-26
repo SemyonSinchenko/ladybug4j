@@ -1,14 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments;
-import org.apache.arrow.memory.ArrowBuf;
-import org.apache.arrow.memory.BufferAllocator;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
- * The one sanctioned publication channel between the memory layer and an Arrow boundary wrapper:
- * one retained Arrow reference over an owner's buffer, with that buffer's raw address readable
- * through the audited {@code common.memory.internal} package. No other path hands out an Arrow
- * reference from an owner, and no public API probes an arbitrary buffer.
+ * The one sanctioned publication channel between the memory layer and the Arrow C Data producer
+ * ({@link ArrowCData}): one retained native reference over an owner's buffer. No other path hands
+ * an owner's bytes to a consumer, and no public API probes an arbitrary buffer.
  *
  * <p>Contract: the receiver closes this retain exactly once via {@link #close()}, never persists
  * the buffer or its address beyond the wrapper's lifetime, and never uses the address to form
@@ -24,10 +23,10 @@ public final class PublicationRetain {
 
   private final MemoryOwner owner;
   private final long allocationId;
-  private final ArrowBuf buffer;
+  private final NativeBuffer buffer;
   private boolean closed;
 
-  PublicationRetain(MemoryOwner owner, long allocationId, ArrowBuf buffer) {
+  PublicationRetain(MemoryOwner owner, long allocationId, NativeBuffer buffer) {
     this.owner = owner;
     this.allocationId = allocationId;
     this.buffer = buffer;
@@ -38,31 +37,24 @@ public final class PublicationRetain {
     return allocationId;
   }
 
-  /** The retained Arrow buffer; readable until {@link #close()} wins. */
-  public ArrowBuf buffer() {
+  /** The retained buffer; its bytes stay allocated until {@link #close()} wins. */
+  public NativeBuffer buffer() {
     return buffer;
   }
 
   /**
-   * A read-only Arrow view of {@code [offset, offset + length)} of the retained buffer, accounted
-   * by {@code allocator} as a foreign allocation that Arrow never frees. The view's own Arrow
-   * reference count is authoritative: {@code onRelease} runs exactly once, on whichever thread
-   * drops the last reference to the view or to a buffer derived from it, and never when this method
-   * throws. The view never extends this retain's lifetime, so the receiver keeps the retain open
-   * until every view has been released.
+   * The address of byte {@code offset} of the retained buffer, for one pointer of an exported C
+   * Data array, written to native memory and never stored on the heap. The receiver keeps this
+   * retain open until the consumer released the array.
    *
-   * @throws IndexOutOfBoundsException if the range is not inside the buffer; no view exists
+   * @throws IndexOutOfBoundsException if {@code [offset, offset + length)} is not inside the buffer
    * @throws IllegalStateException if this retain has closed
    */
-  public ArrowBuf exportView(
-      BufferAllocator allocator, long offset, long length, Runnable onRelease) {
-    if (allocator == null || onRelease == null) {
-      throw new IllegalArgumentException("allocator and onRelease are required");
-    }
+  long exportAddress(long offset, long length) {
     long capacity = buffer.capacity();
     if (offset < 0 || length < 0 || offset > capacity - length) {
       throw new IndexOutOfBoundsException(
-          "export view ["
+          "export range ["
               + offset
               + ", +"
               + length
@@ -77,12 +69,12 @@ public final class PublicationRetain {
         throw new IllegalStateException(
             "publication retain of allocation " + allocationId + " is closed");
       }
-      return ArrowSegments.foreignView(allocator, buffer, offset, length, onRelease);
+      return buffer.addressForDiagnostics() + offset;
     }
   }
 
   /**
-   * Releases this retain's Arrow reference and its claim on the owner, exactly once. The owner's
+   * Releases this retain's native reference and its claim on the owner, exactly once. The owner's
    * physical release and the governor's byte accounting complete when this was the last outstanding
    * authority. A failed owner-arena close is rethrown with the reference deliberately leaked.
    */
@@ -92,7 +84,7 @@ public final class PublicationRetain {
         return;
       }
       closed = true;
-      // The owner's shared arena closes before the final Arrow reference drops. If that close
+      // The owner's shared arena closes before the final native reference drops. If that close
       // fails, it throws before the reference drops: the retain deliberately leaks its reference
       // and its authority on the owner, so the bytes stay alive and accounted.
       owner.authorityClosing();
@@ -105,11 +97,61 @@ public final class PublicationRetain {
   }
 
   /**
+   * Copies {@code dest.length} bytes from {@code offset} of the retained range into {@code dest},
+   * through a segment that exists only during the call; diagnostics and tests.
+   *
+   * @throws IndexOutOfBoundsException if the range is not inside the retained buffer
+   * @throws IllegalStateException if this retain has closed
+   */
+  public void readBytes(long offset, byte[] dest) {
+    synchronized (owner) {
+      try (Arena arena = Arena.ofConfined()) {
+        MemorySegment.copy(
+            openSegment(arena, offset, dest.length),
+            ValueLayout.JAVA_BYTE,
+            0,
+            dest,
+            0,
+            dest.length);
+      }
+    }
+  }
+
+  /**
+   * Copies {@code src} into the retained range at {@code offset}, through a segment that exists
+   * only during the call; tests that build edge-case values in published buffers.
+   *
+   * @throws IndexOutOfBoundsException if the range is not inside the retained buffer
+   * @throws IllegalStateException if this retain has closed
+   */
+  public void writeBytes(long offset, byte[] src) {
+    synchronized (owner) {
+      try (Arena arena = Arena.ofConfined()) {
+        MemorySegment.copy(
+            src, 0, openSegment(arena, offset, src.length), ValueLayout.JAVA_BYTE, 0, src.length);
+      }
+    }
+  }
+
+  private MemorySegment openSegment(Arena arena, long offset, long length) {
+    if (closed) {
+      throw new IllegalStateException(
+          "publication retain of allocation " + allocationId + " is closed");
+    }
+    long capacity = buffer.capacity();
+    if (offset < 0 || offset > capacity - length) {
+      throw new IndexOutOfBoundsException(
+          "[" + offset + ", +" + length + ") out of bounds for " + capacity + " retained bytes");
+    }
+    return buffer.segment(arena).asSlice(offset, length);
+  }
+
+  /**
    * The raw address of {@link #buffer()}'s first byte, extracted inside the audited package on
    * every read and never stored. For boundary identity tests only: never persisted, never used to
    * form segments.
    */
   public long addressForDiagnostics() {
-    return ArrowSegments.addressForDiagnostics(buffer);
+    return buffer.addressForDiagnostics();
   }
 }

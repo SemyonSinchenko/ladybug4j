@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
+import io.github.semyonsinchenko.ladybug4j.storage.LocalFiles;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSourceProvider;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,22 +44,30 @@ public final class WalInspector {
 
   private WalInspector() {}
 
-  /** Inspects one active or frozen WAL artifact read-only and returns the validated report. */
+  /**
+   * Inspects one active or frozen local WAL artifact read-only and returns the validated report.
+   */
   public static Report inspect(Path walFile) {
-    requireWalPath(walFile);
+    return inspect(LocalFiles.INSTANCE, walFile.toString());
+  }
+
+  /**
+   * Inspects the active or frozen WAL artifact at {@code location}, read through {@code bytes}, and
+   * returns the validated report.
+   */
+  public static Report inspect(ByteSourceProvider bytes, String location) {
+    requireWalLocation(location);
     PlatformSupport.requireSupported();
-    try (WalInput input = WalInput.open(walFile)) {
+    try (WalInput input = WalInput.open(bytes, location)) {
       return inspect(input);
     }
   }
 
-  private static void requireWalPath(Path walFile) {
-    Path fileName = walFile.getFileName();
-    String name = fileName == null ? "" : fileName.toString();
-    if (!name.endsWith(".wal") && !name.endsWith(".wal.checkpoint")) {
+  private static void requireWalLocation(String location) {
+    if (!location.endsWith(".wal") && !location.endsWith(".wal.checkpoint")) {
       throw new FormatException(
           "unsupported WAL artifact path "
-              + walFile
+              + location
               + "; v0.22.1 active and frozen artifacts end in .wal or .wal.checkpoint");
     }
   }

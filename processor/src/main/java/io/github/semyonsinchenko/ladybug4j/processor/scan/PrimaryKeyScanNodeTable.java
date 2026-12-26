@@ -34,9 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * equals the key expression, and its projected properties. Properties are read by scanning the
  * aligned vector-capacity window holding the node and selecting its row, as native {@code
  * table.lookup} reads one row. The planned index access mode was confirmed against the opened index
- * store at mapping; the mode the lookup actually used is reported in the profile. The index read
- * scratch is the worker's {@code EXECUTION} memory, and the read window ends with each {@code
- * next}.
+ * store at mapping; the mode the lookup actually used is reported in the profile: an index whose
+ * rebuild was denied answers by scanning its key column, reported as {@code SCAN} with the denial
+ * and scan-lookup counters, instead of failing the query. The index read scratch is the worker's
+ * {@code EXECUTION} memory, and the read window ends with each {@code next}.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each execution's shared state hands
  * out the single morsel once.
@@ -216,6 +217,8 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
       profile.recordIndexMode(
           operatorId, metrics.mode() == null ? plannedMode : metrics.mode().name());
       profile.add(QueryProfile.Metric.PAGES_READ, operatorId, metrics.pagesRead());
+      profile.add(QueryProfile.Metric.INDEX_REBUILD_DENIALS, operatorId, metrics.rebuildDenials());
+      profile.add(QueryProfile.Metric.INDEX_SCAN_LOOKUPS, operatorId, metrics.scanLookups());
       if (offset < 0) {
         return false;
       }

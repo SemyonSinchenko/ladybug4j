@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.spi;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionImplementation;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.util.List;

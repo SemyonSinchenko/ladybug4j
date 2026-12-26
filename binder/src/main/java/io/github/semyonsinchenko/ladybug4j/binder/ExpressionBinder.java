@@ -1,36 +1,41 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ParameterExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.CaseExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LambdaExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ParameterExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PathExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.SubqueryExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.VariableExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionImplementation;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionKind;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
-import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.RewriteFunctionSet;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionKind;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.model.NullRule;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
@@ -38,6 +43,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 import io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition;
+import io.github.semyonsinchenko.ladybug4j.function.string.RegexSupport;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
@@ -943,6 +949,11 @@ final class ExpressionBinder {
     }
     if (overload.scalarImplementation().isNested()) {
       return bindNestedFunction(overload, children, parsed, parsed.rawName(), parsed.span());
+    }
+    if (overload.scalarImplementation().isRegex() && !RegexSupport.AVAILABLE) {
+      throw new UnsupportedFeatureException(
+          FunctionContracts.REGEX_FUNCTIONS,
+          parsed.rawName() + " needs the regex module, which this launch does not include");
     }
     if (overload.scalarImplementation().isRegex()
         || overload.scalarImplementation() == ScalarImplementation.CONCAT

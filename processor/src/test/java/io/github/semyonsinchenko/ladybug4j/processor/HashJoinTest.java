@@ -921,12 +921,9 @@ class HashJoinTest {
           if (node.layout().form() == VectorLayout.Form.DENSE_UNION || validity.retain() == null) {
             continue;
           }
-          org.apache.arrow.memory.ArrowBuf buffer = validity.retain().buffer();
-          MemorySegment bytes = MemorySegment.ofArray(new byte[(int) validity.length()]);
-          for (long i = 0; i < validity.length(); i++) {
-            bytes.set(
-                java.lang.foreign.ValueLayout.JAVA_BYTE, i, buffer.getByte(validity.offset() + i));
-          }
+          byte[] copied = new byte[(int) validity.length()];
+          validity.retain().readBytes(validity.offset(), copied);
+          MemorySegment bytes = MemorySegment.ofArray(copied);
           assertZeroBits(
               bytes, 0, validity.length(), node.length(), what + " column " + c + " node " + n);
         }

@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
 import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
@@ -28,27 +29,11 @@ import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch.Publishe
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
-import org.apache.arrow.c.ArrowArrayStream;
-import org.apache.arrow.c.Data;
-import org.apache.arrow.c.jni.JniLoader;
-import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
-import org.apache.arrow.vector.types.DateUnit;
-import org.apache.arrow.vector.types.FloatingPointPrecision;
-import org.apache.arrow.vector.types.IntervalUnit;
-import org.apache.arrow.vector.types.TimeUnit;
-import org.apache.arrow.vector.types.UnionMode;
-import org.apache.arrow.vector.types.pojo.ArrowType;
-import org.apache.arrow.vector.types.pojo.Field;
-import org.apache.arrow.vector.types.pojo.FieldType;
-import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * The Arrow C Data Interface export mapping of compatibility level A0: the one Arrow type of each
@@ -76,11 +61,9 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * <p>Native counterpart: {@code ArrowConverter} in {@code src/include/common/arrow/
  * arrow_converter.h}.
  *
- * <p>Lifetime: stateless apart from two process-wide values: the export allocator, which accounts
- * Arrow's bookkeeping and the exported views and owns no data (views never free the bytes they
- * cover, and {@code MemoryManager} remains the budget authority), and the count of live exported
- * streams and arrays. Both are process-wide because exports may outlive their session and their
- * database; the JVM must outlive every live export.
+ * <p>Lifetime: stateless apart from the process-wide count of live exported streams and arrays,
+ * process-wide because exports may outlive their session and their database; the JVM must outlive
+ * every live export. The C structs and callbacks are {@link ArrowCData}'s.
  */
 public final class ArrowExport {
 
@@ -111,19 +94,14 @@ public final class ArrowExport {
   }
 
   /**
-   * The export of one logical type: its C Data format string, Arrow type, and copy class. The bare
-   * {@code DECIMAL} mapping has the format {@code d:p,s} and no Arrow type, because both need the
+   * The export of one logical type: its C Data format string and copy class. The bare {@code
+   * DECIMAL} mapping has the placeholder format {@code d:p,s}, because the format needs the
    * precision and scale; {@link #mapping(LogicalType)} gives a decimal's own.
    */
-  public record Mapping(String format, ArrowType arrowType, Copy copy) {}
-
-  /** Native {@code ArrowConverter} exports every decimal as {@code decimal128(p, s)}. */
-  private static final int DECIMAL_BIT_WIDTH = 128;
+  public record Mapping(String format, Copy copy) {}
 
   /** The largest precision whose decimal values are narrower than 16 bytes. */
   private static final int WIDENED_PRECISION = 18;
-
-  private static final BufferAllocator ALLOCATOR = new RootAllocator(Long.MAX_VALUE);
 
   /**
    * The live exported streams, from their export until their release, and arrays, from their {@code
@@ -137,44 +115,37 @@ public final class ArrowExport {
   public static Mapping mapping(LogicalTypeId type) {
     return switch (type) {
       // Native ArrowConverter exports SERIAL as int64: it is a stored INT64 column.
-      case INT64, SERIAL -> new Mapping("l", new ArrowType.Int(64, true), Copy.ZERO_COPY);
-      case INT32 -> new Mapping("i", new ArrowType.Int(32, true), Copy.ZERO_COPY);
-      case INT16 -> new Mapping("s", new ArrowType.Int(16, true), Copy.ZERO_COPY);
-      case INT8 -> new Mapping("c", new ArrowType.Int(8, true), Copy.ZERO_COPY);
-      case UINT64 -> new Mapping("L", new ArrowType.Int(64, false), Copy.ZERO_COPY);
-      case UINT32 -> new Mapping("I", new ArrowType.Int(32, false), Copy.ZERO_COPY);
-      case UINT16 -> new Mapping("S", new ArrowType.Int(16, false), Copy.ZERO_COPY);
-      case UINT8 -> new Mapping("C", new ArrowType.Int(8, false), Copy.ZERO_COPY);
+      case INT64, SERIAL -> new Mapping("l", Copy.ZERO_COPY);
+      case INT32 -> new Mapping("i", Copy.ZERO_COPY);
+      case INT16 -> new Mapping("s", Copy.ZERO_COPY);
+      case INT8 -> new Mapping("c", Copy.ZERO_COPY);
+      case UINT64 -> new Mapping("L", Copy.ZERO_COPY);
+      case UINT32 -> new Mapping("I", Copy.ZERO_COPY);
+      case UINT16 -> new Mapping("S", Copy.ZERO_COPY);
+      case UINT8 -> new Mapping("C", Copy.ZERO_COPY);
       // Native ArrowConverter exports INT128 as decimal128(38, 0): the same 16 bytes.
-      case INT128 ->
-          new Mapping("d:38,0", new ArrowType.Decimal(38, 0, DECIMAL_BIT_WIDTH), Copy.ZERO_COPY);
-      case DECIMAL -> new Mapping("d:p,s", null, Copy.DECIMAL_WIDENING);
-      case DOUBLE ->
-          new Mapping(
-              "g", new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE), Copy.ZERO_COPY);
-      case FLOAT ->
-          new Mapping(
-              "f", new ArrowType.FloatingPoint(FloatingPointPrecision.SINGLE), Copy.ZERO_COPY);
-      case DATE -> new Mapping("tdD", new ArrowType.Date(DateUnit.DAY), Copy.ZERO_COPY);
+      case INT128 -> new Mapping("d:38,0", Copy.ZERO_COPY);
+      case DECIMAL -> new Mapping("d:p,s", Copy.DECIMAL_WIDENING);
+      case DOUBLE -> new Mapping("g", Copy.ZERO_COPY);
+      case FLOAT -> new Mapping("f", Copy.ZERO_COPY);
+      case DATE -> new Mapping("tdD", Copy.ZERO_COPY);
       // Native ArrowConverter exports each timestamp type's raw INT64 count in its own unit.
-      case TIMESTAMP -> timestamp(TimeUnit.MICROSECOND, null);
-      case TIMESTAMP_SEC -> timestamp(TimeUnit.SECOND, null);
-      case TIMESTAMP_MS -> timestamp(TimeUnit.MILLISECOND, null);
-      case TIMESTAMP_NS -> timestamp(TimeUnit.NANOSECOND, null);
-      case TIMESTAMP_TZ -> timestamp(TimeUnit.MICROSECOND, "UTC");
+      case TIMESTAMP -> new Mapping("tsu:", Copy.ZERO_COPY);
+      case TIMESTAMP_SEC -> new Mapping("tss:", Copy.ZERO_COPY);
+      case TIMESTAMP_MS -> new Mapping("tsm:", Copy.ZERO_COPY);
+      case TIMESTAMP_NS -> new Mapping("tsn:", Copy.ZERO_COPY);
+      case TIMESTAMP_TZ -> new Mapping("tsu:UTC", Copy.ZERO_COPY);
       // Native's tDu cannot hold months and days; the contract keeps it as the record of native.
-      case INTERVAL ->
-          new Mapping(
-              "tin", new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO), Copy.INTERVAL_NANOS);
-      case BOOL -> new Mapping("b", ArrowType.Bool.INSTANCE, Copy.INTEROP);
-      case STRING -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
+      case INTERVAL -> new Mapping("tin", Copy.INTERVAL_NANOS);
+      case BOOL -> new Mapping("b", Copy.INTEROP);
+      case STRING -> new Mapping("U", Copy.ZERO_COPY);
       // Native exports BLOB as binary over the string buffers, and refuses JSON,
       // whose values are UTF-8 text by construction, exported here as a string beyond native.
-      case BLOB -> new Mapping("Z", ArrowType.LargeBinary.INSTANCE, Copy.ZERO_COPY);
-      case JSON -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
+      case BLOB -> new Mapping("Z", Copy.ZERO_COPY);
+      case JSON -> new Mapping("U", Copy.ZERO_COPY);
       // Native exports UUID as fixed-size binary 16 with the arrow.uuid extension, big-endian.
-      case UUID -> new Mapping("w:16", new ArrowType.FixedSizeBinary(16), Copy.UUID_BYTES);
-      case INTERNAL_ID -> new Mapping("+s", ArrowType.Struct.INSTANCE, Copy.ZERO_COPY);
+      case UUID -> new Mapping("w:16", Copy.UUID_BYTES);
+      case INTERNAL_ID -> new Mapping("+s", Copy.ZERO_COPY);
       case ANY,
           NODE,
           REL,
@@ -191,29 +162,15 @@ public final class ArrowExport {
     };
   }
 
-  private static Mapping timestamp(TimeUnit unit, String timeZone) {
-    String format =
-        switch (unit) {
-          case SECOND -> "tss:";
-          case MILLISECOND -> "tsm:";
-          case MICROSECOND -> "tsu:";
-          case NANOSECOND -> "tsn:";
-        };
-    return new Mapping(
-        timeZone == null ? format : format + timeZone,
-        new ArrowType.Timestamp(unit, timeZone),
-        Copy.ZERO_COPY);
-  }
-
   /**
    * The export mapping of the scalar {@code type}, a decimal's with its own precision and scale, or
    * {@code null} when the type is not exportable as a scalar column.
    */
   public static Mapping mapping(LogicalType type) {
     if (type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal) {
+      // Native ArrowConverter exports every decimal as decimal128(p, s), the format's default.
       return new Mapping(
           "d:" + decimal.precision() + "," + decimal.scale(),
-          new ArrowType.Decimal(decimal.precision(), decimal.scale(), DECIMAL_BIT_WIDTH),
           decimal.precision() > WIDENED_PRECISION ? Copy.ZERO_COPY : Copy.DECIMAL_WIDENING);
     }
     return mapping(type.id());
@@ -264,8 +221,8 @@ public final class ArrowExport {
    *     without a mapping
    * @throws IllegalArgumentException for an invalid nested shape, such as a union of no members
    */
-  static Schema schema(List<String> names, List<LogicalType> types) {
-    List<Field> fields = new ArrayList<>(names.size());
+  static ArrowCData.Schema schema(List<String> names, List<LogicalType> types) {
+    List<ArrowCData.Schema> fields = new ArrayList<>(names.size());
     for (int c = 0; c < names.size(); c++) {
       LogicalType type = types.get(c);
       if ((type.id() == LogicalTypeId.NODE
@@ -281,7 +238,7 @@ public final class ArrowExport {
       }
       fields.add(field(names.get(c), names.get(c), type, false));
     }
-    return new Schema(fields);
+    return new ArrowCData.Schema("+s", "", Map.of(), false, fields);
   }
 
   private static boolean isNested(LogicalType type) {
@@ -312,34 +269,27 @@ public final class ArrowExport {
    * The field {@code name} of {@code type} in column {@code column}; {@code inside} for a
    * descendant of a nested column, whose leaves use the nested storage formats.
    */
-  private static Field field(String column, String name, LogicalType type, boolean inside) {
+  private static ArrowCData.Schema field(
+      String column, String name, LogicalType type, boolean inside) {
     return switch (type.extraTypeInfo()) {
       case LogicalType.ListTypeInfo list ->
           type.id() == LogicalTypeId.MAP
               ? mapField(column, name, list.child())
-              : new Field(
-                  name,
-                  FieldType.nullable(ArrowType.List.INSTANCE),
-                  List.of(listElement(column, type, list.child(), inside)));
+              : ArrowCData.Schema.of("+l", name, listElement(column, type, list.child(), inside));
       case LogicalType.ArrayTypeInfo array ->
-          new Field(
-              name,
-              FieldType.nullable(new ArrowType.FixedSizeList((int) array.numElements())),
-              List.of(field(column, "l", array.child(), true)));
+          ArrowCData.Schema.of(
+              "+w:" + array.numElements(), name, field(column, "l", array.child(), true));
       case LogicalType.StructTypeInfo struct -> {
         if (type.id() == LogicalTypeId.RECURSIVE_REL) {
           if (inside || struct.fields().isEmpty()) {
             throw unmapped(column, type);
           }
-          List<Field> lists = new ArrayList<>(2);
+          List<ArrowCData.Schema> lists = new ArrayList<>(2);
           for (LogicalType.StructField list : struct.fields()) {
             lists.add(field(column, list.name(), list.type(), false));
           }
-          yield new Field(
-              name,
-              new FieldType(
-                  true, ArrowType.Struct.INSTANCE, null, Map.of(GRAPH_VALUE_METADATA, "path")),
-              lists);
+          yield new ArrowCData.Schema(
+              "+s", name, Map.of(GRAPH_VALUE_METADATA, "path"), true, lists);
         }
         boolean graph = type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL;
         if (graph && (inside || struct.fields().isEmpty())) {
@@ -350,7 +300,7 @@ public final class ArrowExport {
         }
         // A native union's first field is its tag, which the dense union carries as type IDs.
         int first = type.id() == LogicalTypeId.UNION ? 1 : 0;
-        List<Field> children = new ArrayList<>(struct.fields().size());
+        List<ArrowCData.Schema> children = new ArrayList<>(struct.fields().size());
         for (int i = first; i < struct.fields().size(); i++) {
           LogicalType.StructField member = struct.fields().get(i);
           children.add(field(column, member.name(), member.type(), true));
@@ -358,24 +308,22 @@ public final class ArrowExport {
         if (graph) {
           Map<String, String> metadata =
               Map.of(GRAPH_VALUE_METADATA, type.id() == LogicalTypeId.NODE ? "node" : "rel");
-          yield new Field(
-              name, new FieldType(true, ArrowType.Struct.INSTANCE, null, metadata), children);
+          yield new ArrowCData.Schema("+s", name, metadata, true, children);
         }
         if (type.id() == LogicalTypeId.STRUCT) {
-          yield new Field(name, FieldType.nullable(ArrowType.Struct.INSTANCE), children);
+          yield new ArrowCData.Schema("+s", name, Map.of(), true, children);
         }
-        int[] typeIds = new int[children.size()];
-        for (int i = 0; i < typeIds.length; i++) {
-          typeIds[i] = i;
+        StringBuilder format = new StringBuilder("+ud:");
+        for (int i = 0; i < children.size(); i++) {
+          format.append(i == 0 ? "" : ",").append(i);
         }
-        yield new Field(
-            name, FieldType.nullable(new ArrowType.Union(UnionMode.Dense, typeIds)), children);
+        yield new ArrowCData.Schema(format.toString(), name, Map.of(), true, children);
       }
       case LogicalType.DecimalTypeInfo decimal -> {
         if (inside) {
           throw unmapped(column, type);
         }
-        yield new Field(name, FieldType.nullable(mapping(type).arrowType()), null);
+        yield ArrowCData.Schema.of(mapping(type).format(), name);
       }
       case LogicalType.None none -> leaf(column, name, type.id(), inside);
     };
@@ -386,7 +334,7 @@ public final class ArrowExport {
    * level or as a path's field, which call it with {@code inside} unset; any other element as a
    * nested descendant. A graph list below another type has no export.
    */
-  private static Field listElement(
+  private static ArrowCData.Schema listElement(
       String column, LogicalType list, LogicalType element, boolean inside) {
     if (!TypeAdmission.isGraphList(list)) {
       return field(column, "l", element, true);
@@ -401,66 +349,53 @@ public final class ArrowExport {
    * A node or relationship value field: {@code +s} of its fields in type order, marked with {@link
    * #GRAPH_VALUE_METADATA}; the element of a graph list and the top-level value use it alike.
    */
-  private static Field graphValueField(String column, String name, LogicalType value) {
+  private static ArrowCData.Schema graphValueField(String column, String name, LogicalType value) {
     List<LogicalType.StructField> fields = CastRules.fields(value);
     if (fields.isEmpty()) {
       throw unmapped(column, value);
     }
-    List<Field> children = new ArrayList<>(fields.size());
+    List<ArrowCData.Schema> children = new ArrayList<>(fields.size());
     for (LogicalType.StructField field : fields) {
       children.add(field(column, field.name(), field.type(), true));
     }
     Map<String, String> metadata =
         Map.of(GRAPH_VALUE_METADATA, value.id() == LogicalTypeId.NODE ? "node" : "rel");
-    return new Field(
-        name, new FieldType(true, ArrowType.Struct.INSTANCE, null, metadata), children);
+    return new ArrowCData.Schema("+s", name, metadata, true, children);
   }
 
   /**
    * Native {@code ArrowConverter}'s map: {@code +m} of a non-nullable {@code entries} struct of a
    * non-nullable {@code KEY} and a nullable {@code VALUE}, over the map's list storage.
    */
-  private static Field mapField(String column, String name, LogicalType entry) {
+  private static ArrowCData.Schema mapField(String column, String name, LogicalType entry) {
     List<LogicalType.StructField> fields = CastRules.fields(entry);
-    Field key = field(column, fields.get(0).name(), fields.get(0).type(), true);
-    Field value = field(column, fields.get(1).name(), fields.get(1).type(), true);
-    Field entries =
-        new Field(
-            "entries",
-            FieldType.notNullable(ArrowType.Struct.INSTANCE),
-            List.of(notNullable(key), value));
-    return new Field(name, FieldType.nullable(new ArrowType.Map(false)), List.of(entries));
+    ArrowCData.Schema key = field(column, fields.get(0).name(), fields.get(0).type(), true);
+    ArrowCData.Schema value = field(column, fields.get(1).name(), fields.get(1).type(), true);
+    ArrowCData.Schema entries =
+        new ArrowCData.Schema("+s", "entries", Map.of(), false, List.of(key.notNullable(), value));
+    return ArrowCData.Schema.of("+m", name, entries);
   }
 
-  private static Field notNullable(Field field) {
-    return new Field(
-        field.getName(),
-        new FieldType(false, field.getType(), field.getDictionary(), field.getMetadata()),
-        field.getChildren());
-  }
-
-  private static Field leaf(String column, String name, LogicalTypeId type, boolean inside) {
+  private static ArrowCData.Schema leaf(
+      String column, String name, LogicalTypeId type, boolean inside) {
     Mapping mapping = mapping(type);
-    if (mapping == null || mapping.arrowType() == null) {
+    if (mapping == null || type == LogicalTypeId.DECIMAL) {
       throw unmapped(column, LogicalType.of(type));
     }
     if (type == LogicalTypeId.INTERNAL_ID) {
-      return new Field(
-          name,
-          FieldType.nullable(mapping.arrowType()),
-          List.of(idChild("offset"), idChild("table")));
+      return ArrowCData.Schema.of(mapping.format(), name, idChild("offset"), idChild("table"));
     }
     // Nested strings carry 32-bit offsets.
-    ArrowType arrowType =
+    String format =
         !inside
-            ? mapping.arrowType()
+            ? mapping.format()
             : type == LogicalTypeId.STRING || type == LogicalTypeId.JSON
-                ? ArrowType.Utf8.INSTANCE
-                : type == LogicalTypeId.BLOB ? ArrowType.Binary.INSTANCE : mapping.arrowType();
+                ? "u"
+                : type == LogicalTypeId.BLOB ? "z" : mapping.format();
     if (type == LogicalTypeId.UUID) {
-      return new Field(name, new FieldType(true, arrowType, null, UUID_METADATA), null);
+      return new ArrowCData.Schema(format, name, UUID_METADATA, true, List.of());
     }
-    return new Field(name, FieldType.nullable(arrowType), null);
+    return ArrowCData.Schema.of(format, name);
   }
 
   /** The canonical {@code arrow.uuid} extension of a {@code UUID} field, as native writes it. */
@@ -473,8 +408,8 @@ public final class ArrowExport {
         "column '" + column + "' has logical type " + type + ", which has no export");
   }
 
-  private static Field idChild(String name) {
-    return new Field(name, FieldType.notNullable(new ArrowType.Int(64, true)), null);
+  private static ArrowCData.Schema idChild(String name) {
+    return ArrowCData.Schema.of("l", name).notNullable();
   }
 
   /**
@@ -489,50 +424,48 @@ public final class ArrowExport {
    *     the address is untouched
    * @throws IllegalArgumentException for address zero
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
-   *     LBJ-main-arrow-export-type} for a column without an export mapping
-   * @throws ClientException with code {@code LBJ-main-arrow-jni-load} if the Arrow C Data JNI
-   *     library cannot be loaded. On every failure {@code result} stays with the caller as it was
+   *     LBJ-main-arrow-export-type} for a column without an export mapping. On every failure {@code
+   *     result} stays with the caller as it was
    */
   public static void exportStream(
       QueryResult result, Database database, long arrowArrayStreamAddress) {
     if (arrowArrayStreamAddress == 0) {
       throw new IllegalArgumentException("the ArrowArrayStream address is zero");
     }
-    exportStream(result, database, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+    exportStream(result, database, ArrowCData.streamStruct(arrowArrayStreamAddress));
   }
 
-  /** As {@link #exportStream(QueryResult, Database, long)}, into an allocated stream struct. */
-  public static void exportStream(QueryResult result, Database database, ArrowArrayStream stream) {
+  /**
+   * As {@link #exportStream(QueryResult, Database, long)}, into the consumer-allocated stream
+   * struct {@code stream}, a segment of at least {@link ArrowCData#STREAM_BYTES} bytes.
+   */
+  public static void exportStream(QueryResult result, Database database, MemorySegment stream) {
+    if (stream.byteSize() < ArrowCData.STREAM_BYTES) {
+      throw new IllegalArgumentException(
+          "an ArrowArrayStream needs " + ArrowCData.STREAM_BYTES + " bytes");
+    }
     result.claimExport();
-    ResultStreamReader reader;
+    ResultStream producer;
     try {
-      reader = resultStream(result, database.memory());
+      producer = resultStream(result, database.memory());
     } catch (Throwable failure) {
       result.unclaimExport();
       throw failure;
     }
     try {
-      Data.exportArrayStream(allocator(), reader, stream);
+      ArrowCData.exportStream(producer, stream);
     } catch (Throwable failure) {
-      abandon(reader);
+      abandon(producer);
       result.unclaimExport();
       throw failure;
     }
     result.markLiveExport();
-    reader.export().commit();
+    producer.export().commit();
   }
 
   /** Closes an export the consumer never received; its source stays with the caller. */
-  static void abandon(ResultStreamReader reader) {
-    reader.export().abandon(false);
-    try {
-      reader.close();
-    } catch (Exception | Error closeFailure) {
-      if (closeFailure instanceof VirtualMachineError error) {
-        throw error;
-      }
-      // The export above already closed everything it holds.
-    }
+  static void abandon(ResultStream producer) {
+    producer.export().abandon(false);
   }
 
   /**
@@ -545,10 +478,8 @@ public final class ArrowExport {
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
    *     LBJ-main-arrow-export-type} before anything is allocated
-   * @throws ClientException with code {@code LBJ-main-arrow-jni-load} when the Arrow C Data JNI
-   *     library cannot be loaded
    */
-  static ResultStreamReader resultStream(QueryResult result, MemoryManager memory) {
+  static ResultStream resultStream(QueryResult result, MemoryManager memory) {
     List<String> names = new ArrayList<>(result.columnCount());
     List<LogicalType> types = new ArrayList<>(result.columnCount());
     for (int c = 0; c < result.columnCount(); c++) {
@@ -563,19 +494,18 @@ public final class ArrowExport {
    * #resultStream(QueryResult, MemoryManager)} describes; {@code release} lets go of the source
    * when the stream is released, and {@code holder} reserves the batches' and the export's bytes.
    */
-  static ResultStreamReader resultStream(
+  static ResultStream resultStream(
       List<String> names,
       List<LogicalType> types,
       Supplier<ResultBatch> next,
       Runnable release,
       ResultHolder holder,
       MemoryManager memory) {
-    Schema schema = schema(names, types);
-    ensureLoaded();
+    ArrowCData.Schema schema = schema(names, types);
     holder.acquire();
     ExportedResult export =
-        new ExportedResult(memory, new LiveSource(next, release, types), holder, allocator());
-    return new ResultStreamReader(allocator(), schema, export);
+        new ExportedResult(memory, new LiveSource(next, release, types), holder);
+    return new ResultStream(schema, export);
   }
 
   /** The batches of a running query, converted to exported columns one batch at a time. */
@@ -620,7 +550,7 @@ public final class ArrowExport {
     }
 
     @Override
-    public ResultStreamReader.Table next(ExportedResult.Batch into) {
+    public ResultStream.Table next(ExportedResult.Batch into) {
       ResultBatch batch = next.get();
       if (batch == null) {
         return null;
@@ -855,13 +785,13 @@ public final class ArrowExport {
     };
   }
 
-  private static ResultStreamReader.Table table(
+  private static ResultStream.Table table(
       ResultBatch.Published published, List<LogicalType> types, ExportedResult.Batch into) {
     long rows = published.rows();
-    List<ResultStreamReader.Column> columns = new ArrayList<>(published.columns().size());
+    List<ResultStream.Column> columns = new ArrayList<>(published.columns().size());
     for (int c = 0; c < published.columns().size(); c++) {
       ResultBatch.PublishedColumn column = published.columns().get(c);
-      ResultStreamReader.Column exported =
+      ResultStream.Column exported =
           switch (column.form()) {
             case FIXED ->
                 types.get(c).id() == LogicalTypeId.INTERVAL
@@ -871,7 +801,7 @@ public final class ArrowExport {
                         : column.width() < DECIMAL_BYTES
                                 && types.get(c).id() == LogicalTypeId.DECIMAL
                             ? widenedDecimals(column, rows, into)
-                            : new ResultStreamReader.Column(
+                            : new ResultStream.Column(
                                 fixedLayout(column.width(), types.get(c).id()),
                                 column.validity(),
                                 column.values(),
@@ -883,12 +813,12 @@ public final class ArrowExport {
               PublishedBuffer bits = into.allocate(bitmapBytes(rows));
               packBits(column.values().segment(), bits.segment(), rows);
               into.recordInteropCopy((rows + 7) >>> 3);
-              yield new ResultStreamReader.Column(
-                  ResultStreamReader.Layout.BITS, column.validity(), bits, null, null, null, 0);
+              yield new ResultStream.Column(
+                  ResultStream.Layout.BITS, column.validity(), bits, null, null, null, 0);
             }
             case STRING ->
-                new ResultStreamReader.Column(
-                    ResultStreamReader.Layout.LARGE_UTF8,
+                new ResultStream.Column(
+                    ResultStream.Layout.LARGE_UTF8,
                     column.validity(),
                     column.bytes(),
                     column.offsets(),
@@ -897,8 +827,8 @@ public final class ArrowExport {
                     column.stringBytes());
             case INTERNAL_ID ->
                 // Published internal IDs hold table IDs in values and node offsets in offsets.
-                new ResultStreamReader.Column(
-                    ResultStreamReader.Layout.ID_STRUCT,
+                new ResultStream.Column(
+                    ResultStream.Layout.ID_STRUCT,
                     column.validity(),
                     column.offsets(),
                     null,
@@ -910,7 +840,7 @@ public final class ArrowExport {
       columns.add(exported);
     }
     into.recordIntervalNanosCopy();
-    return new ResultStreamReader.Table(rows, columns);
+    return new ResultStream.Table(rows, columns);
   }
 
   private static final int DECIMAL_BYTES = 16;
@@ -930,14 +860,14 @@ public final class ArrowExport {
    * The {@code arrow.uuid} bytes of a top-level {@code UUID} column in an export-owned buffer,
    * noted for the UUID copy count; the validity stays the batch's own.
    */
-  private static ResultStreamReader.Column uuidBytes(
+  private static ResultStream.Column uuidBytes(
       ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
     long bytes = MemorySizes.checkedMultiply(rows, UUID_BYTES);
     PublishedBuffer converted = into.allocate(Math.max(1, bytes));
     convertUuids(column.values().segment(), 0, converted.segment(), rows);
     into.addUuidCopy(bytes);
-    return new ResultStreamReader.Column(
-        ResultStreamReader.Layout.FIXED_16, column.validity(), converted, null, null, null, 0);
+    return new ResultStream.Column(
+        ResultStream.Layout.FIXED_16, column.validity(), converted, null, null, null, 0);
   }
 
   private static final int UUID_BYTES = 16;
@@ -960,7 +890,7 @@ public final class ArrowExport {
     }
   }
 
-  private static ResultStreamReader.Column intervalNanos(
+  private static ResultStream.Column intervalNanos(
       ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
     long bytes = MemorySizes.checkedMultiply(rows, INTERVAL_BYTES);
     PublishedBuffer nanos = into.allocate(Math.max(1, bytes));
@@ -970,8 +900,8 @@ public final class ArrowExport {
       throw intervalRange();
     }
     into.addIntervalNanosCopy(bytes);
-    return new ResultStreamReader.Column(
-        ResultStreamReader.Layout.FIXED_16, column.validity(), nanos, null, null, null, 0);
+    return new ResultStream.Column(
+        ResultStream.Layout.FIXED_16, column.validity(), nanos, null, null, null, 0);
   }
 
   /**
@@ -1061,7 +991,7 @@ public final class ArrowExport {
    * decimal128} values, counted as a decimal-widening copy; the validity stays the batch's own.
    * Null rows widen whatever bytes they hold, which consumers never read.
    */
-  private static ResultStreamReader.Column widenedDecimals(
+  private static ResultStream.Column widenedDecimals(
       ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
     long bytes = MemorySizes.checkedMultiply(rows, DECIMAL_BYTES);
     PublishedBuffer wide = into.allocate(Math.max(1, bytes));
@@ -1094,15 +1024,15 @@ public final class ArrowExport {
               "a DECIMAL result column has values of " + column.width() + " bytes");
     }
     into.recordDecimalWideningCopy(bytes);
-    return new ResultStreamReader.Column(
-        ResultStreamReader.Layout.FIXED_16, column.validity(), wide, null, null, null, 0);
+    return new ResultStream.Column(
+        ResultStream.Layout.FIXED_16, column.validity(), wide, null, null, null, 0);
   }
 
   /**
    * A nested column over its published nodes, with the export's shared all-valid child bitmap when
    * an internal-ID leaf needs it. Adds no copy: every node's buffers are the batch's own.
    */
-  private static ResultStreamReader.Column nested(
+  private static ResultStream.Column nested(
       List<NestedPublication.Node> nodes, ExportedResult.Batch into) {
     long idRows = -1;
     for (int n = 0; n < nodes.size(); n++) {
@@ -1112,17 +1042,17 @@ public final class ArrowExport {
       }
     }
     PublishedBuffer childValidity = idRows >= 0 ? into.childValidity(Math.max(1, idRows)) : null;
-    return new ResultStreamReader.Column(
-        ResultStreamReader.Layout.NESTED, null, null, null, null, childValidity, 0, nodes);
+    return new ResultStream.Column(
+        ResultStream.Layout.NESTED, null, null, null, null, childValidity, 0, nodes);
   }
 
-  private static ResultStreamReader.Layout fixedLayout(int width, LogicalTypeId type) {
+  private static ResultStream.Layout fixedLayout(int width, LogicalTypeId type) {
     return switch (width) {
-      case 16 -> ResultStreamReader.Layout.FIXED_16;
-      case 8 -> ResultStreamReader.Layout.FIXED_8;
-      case 4 -> ResultStreamReader.Layout.FIXED_4;
-      case 2 -> ResultStreamReader.Layout.FIXED_2;
-      case 1 -> ResultStreamReader.Layout.FIXED_1;
+      case 16 -> ResultStream.Layout.FIXED_16;
+      case 8 -> ResultStream.Layout.FIXED_8;
+      case 4 -> ResultStream.Layout.FIXED_4;
+      case 2 -> ResultStream.Layout.FIXED_2;
+      case 1 -> ResultStream.Layout.FIXED_1;
       default ->
           throw new IllegalStateException(
               "a " + type + " result column has values of " + width + " bytes");
@@ -1197,11 +1127,6 @@ public final class ArrowExport {
     }
   }
 
-  /** The process-wide allocator of exported views and of Arrow's C structs and private data. */
-  static BufferAllocator allocator() {
-    return ALLOCATOR;
-  }
-
   /** The live exported streams and arrays of the process; never blocks. */
   static long liveExportCount() {
     return LIVE_EXPORTS.get();
@@ -1213,41 +1138,5 @@ public final class ArrowExport {
 
   static void liveExportEnded() {
     LIVE_EXPORTS.decrementAndGet();
-  }
-
-  /**
-   * Loads the C Data JNI library on the first export; a failure surfaces before any stream is
-   * touched.
-   *
-   * @throws ClientException with code {@code LBJ-main-arrow-jni-load}, naming {@code
-   *     java.io.tmpdir}, the directory the library is extracted into, and whether it exists and is
-   *     writable
-   */
-  static void ensureLoaded() {
-    try {
-      JniLoader.get().ensureLoaded();
-    } catch (RuntimeException | LinkageError failure) {
-      throw jniLoadFailure(failure);
-    }
-  }
-
-  /** The named client failure of loading the Arrow C Data JNI library. */
-  static ClientException jniLoadFailure(Throwable failure) {
-    String directory = System.getProperty("java.io.tmpdir");
-    Path path = directory == null ? null : Path.of(directory);
-    boolean exists = path != null && Files.isDirectory(path);
-    boolean writable = exists && Files.isWritable(path);
-    return new ClientException(
-        MainContracts.ARROW_JNI_LOAD,
-        MainContracts.ARROW_JNI_LOAD
-            + ": the Arrow C Data JNI library could not be extracted or loaded from"
-            + " java.io.tmpdir '"
-            + directory
-            + "' (exists: "
-            + exists
-            + ", writable: "
-            + writable
-            + "): "
-            + failure);
   }
 }

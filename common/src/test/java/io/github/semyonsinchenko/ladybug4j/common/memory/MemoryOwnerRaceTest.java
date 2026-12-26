@@ -16,7 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -30,7 +29,7 @@ class MemoryOwnerRaceTest {
   void noLeaseIsCreatedAfterClosureWinsAndReleaseHappensExactlyOnce(SegmentLifetimeMode mode)
       throws Exception {
     for (int round = 0; round < 20; round++) {
-      RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+      NativeAllocator allocator = new NativeAllocator();
       try {
         MemoryScope scope = MemoryScope.create("race-" + round, ScopeRole.WORKER);
         MemoryMetrics metrics = new MemoryMetrics();
@@ -59,7 +58,7 @@ class MemoryOwnerRaceTest {
         assertEquals(snapshot.leasesRetained(), snapshot.leasesReleased());
         assertEquals(0, snapshot.leasesOutstanding());
         assertEquals(0, snapshot.arenasOutstanding());
-        assertEquals(0, allocator.getAllocatedMemory());
+        assertEquals(0, allocator.allocatedBytes());
         scope.close();
       } finally {
         allocator.close();
@@ -108,7 +107,7 @@ class MemoryOwnerRaceTest {
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
   void concurrentFinalReleaseReleasesExactlyOnce(SegmentLifetimeMode mode) throws Exception {
-    RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    NativeAllocator allocator = new NativeAllocator();
     try {
       MemoryScope scope = MemoryScope.create("final-release", ScopeRole.WORKER);
       MemoryMetrics metrics = new MemoryMetrics();
@@ -143,7 +142,7 @@ class MemoryOwnerRaceTest {
       ExecutionEnd.release(governor);
       assertEquals(1, metrics.snapshot().ownersReleased());
       assertEquals(0, metrics.snapshot().arenasOutstanding());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       scope.close();
     } finally {
       allocator.close();
@@ -156,7 +155,7 @@ class MemoryOwnerRaceTest {
   void savedSegmentRacingTheFinalCloseNeverReadsReleasedMemory(SegmentLifetimeMode mode)
       throws Exception {
     for (int round = 0; round < 50; round++) {
-      RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+      NativeAllocator allocator = new NativeAllocator();
       try {
         MemoryScope scope = MemoryScope.create("saved-" + round, ScopeRole.WORKER);
         MemoryMetrics metrics = new MemoryMetrics();
@@ -193,7 +192,7 @@ class MemoryOwnerRaceTest {
         }
         assertEquals(1, metrics.snapshot().ownersReleased());
         assertEquals(0, metrics.snapshot().arenasOutstanding());
-        assertEquals(0, allocator.getAllocatedMemory());
+        assertEquals(0, allocator.allocatedBytes());
         scope.close();
       } finally {
         allocator.close();

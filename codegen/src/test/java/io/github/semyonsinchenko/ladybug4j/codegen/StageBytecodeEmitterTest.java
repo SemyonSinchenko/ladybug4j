@@ -315,7 +315,7 @@ class StageBytecodeEmitterTest {
     assertEquals(
         HOSTILE,
         new String(
-            ((io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant)
+            ((io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant)
                     compiled.ir.slots().getFirst().value())
                 .copyBytes(),
             StandardCharsets.UTF_8));

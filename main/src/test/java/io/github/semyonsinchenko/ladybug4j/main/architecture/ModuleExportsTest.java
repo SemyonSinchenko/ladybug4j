@@ -27,29 +27,47 @@ class ModuleExportsTest {
 
   /** Each project's unqualified exports; every other export is qualified to named modules. */
   private static final Map<String, Set<String>> UNQUALIFIED_EXPORTS =
+      Map.ofEntries(
+          Map.entry("main", Set.of(PREFIX + "api")),
+          Map.entry("optimizer", Set.of(PREFIX + "optimizer.estimate", PREFIX + "optimizer.spi")),
+          Map.entry("planner", Set.of(PREFIX + "planner.plan")),
+          Map.entry("binder", Set.of(PREFIX + "binder.bound", PREFIX + "binder.spi")),
+          Map.entry("catalog", Set.of(PREFIX + "catalog")),
+          Map.entry("processor", Set.of(PREFIX + "processor.spi")),
+          Map.entry("storage", Set.of(PREFIX + "storage", PREFIX + "storage.spi")),
+          Map.entry("function", Set.of(PREFIX + "function.model", PREFIX + "function.spi")),
+          // Byte-source plugins export their provider and configuration.
+          Map.entry("s3", Set.of(PREFIX + "s3")),
+          Map.entry("webhdfs", Set.of(PREFIX + "webhdfs")),
+          // The optional Arrow Java adapter exports its one reader entry point.
+          Map.entry("arrow", Set.of(PREFIX + "arrow")),
+          // The optional Bolt plugin exports its session, format and authenticator.
+          Map.entry("bolt", Set.of(PREFIX + "bolt")),
+          Map.entry(
+              "common",
+              Set.of(
+                  PREFIX + "common.types",
+                  PREFIX + "common.contract",
+                  PREFIX + "common.vector",
+                  PREFIX + "common.memory")));
+
+  /**
+   * Packages the SPI closure still reaches although they are not exported, each with the reason.
+   * The list only shrinks: a package that is no longer reached fails the test until it is removed.
+   */
+  private static final Map<String, String> KNOWN_CLOSURE_LEAKS =
       Map.of(
-          "main",
-          Set.of(PREFIX + "api"),
-          "optimizer",
-          Set.of(PREFIX + "optimizer", PREFIX + "optimizer.spi"),
-          "planner",
-          Set.of(PREFIX + "planner"),
-          "binder",
-          Set.of(PREFIX + "binder", PREFIX + "binder.spi"),
-          "catalog",
-          Set.of(PREFIX + "catalog"),
-          "processor",
-          Set.of(PREFIX + "processor.spi"),
-          "storage",
-          Set.of(PREFIX + "storage", PREFIX + "storage.spi"),
-          "function",
-          Set.of(PREFIX + "function", PREFIX + "function.spi"),
-          "common",
-          Set.of(
-              PREFIX + "common.types",
-              PREFIX + "common.contract",
-              PREFIX + "common.vector",
-              PREFIX + "common.memory"));
+          "parser",
+          "bound expressions keep the source span of their parsed expression",
+          "parser.expression",
+          "bound expressions reuse the parser's expression and subquery kinds and keep the parsed"
+              + " lambda body",
+          "parser.query",
+          "bound match clauses and path semantics reuse the parser's pattern vocabulary",
+          "common.compat",
+          "value vectors expose internal IDs and copy reasons their stable codes",
+          "common.compat.ser",
+          "logical types convert to and from their serialized native form");
 
   /** Non-JDK packages an SPI signature may name besides the unqualified exports. */
   private static final List<String> SPI_EXTERNAL_ALLOWED = List.of("java/", "org/apache/arrow/");
@@ -57,6 +75,26 @@ class ModuleExportsTest {
   /** Non-JDK packages a public API signature may name besides the API's own. */
   private static final List<String> API_EXTERNAL_ALLOWED =
       List.of("java/", "org/apache/arrow/memory/", "org/apache/arrow/vector/ipc/");
+
+  /**
+   * Requirement "Engine-owned native memory": only the optional adapter and the benchmark tool,
+   * both Arrow C Data consumers, require Arrow Java.
+   */
+  @Test
+  void noEngineModuleRequiresArrowJava() throws IOException {
+    Set<String> offenders = new TreeSet<>();
+    for (String project : projects()) {
+      if (project.equals("arrow") || project.equals("benchmark")) {
+        continue;
+      }
+      for (ModuleDescriptor.Requires requires : descriptor(project).requires()) {
+        if (requires.name().startsWith("org.apache.arrow")) {
+          offenders.add(project + " -> " + requires.name());
+        }
+      }
+    }
+    assertEquals(Set.of(), offenders);
+  }
 
   @Test
   void theUnqualifiedExportsAreTheApiTheSpisAndTheirModel() throws IOException {
@@ -135,6 +173,152 @@ class ModuleExportsTest {
     }
     assertTrue(spiTypes >= 2, "only " + spiTypes + " spi types found");
     assertEquals(Set.of(), offenders, "spi signatures naming unexported engine types");
+  }
+
+  /**
+   * Every engine type reachable from a public {@code spi} type, through supertypes, permitted
+   * subclasses, public nested types and public or protected member signatures and exceptions, lies
+   * in an unqualified export, apart from the listed known leaks.
+   */
+  @Test
+  void theSpiClosureStaysInsideTheUnqualifiedExports() throws IOException {
+    Map<String, ClassFileRef> classes = new TreeMap<>();
+    for (String project : projects()) {
+      Path dir = Path.of("..", project, "build", "classes", "java", "main");
+      for (ClassFileRef ref : DependencyScanner.classesOf(dir)) {
+        classes.put(ref.internalName(), ref);
+      }
+    }
+    Set<String> exported = new TreeSet<>();
+    for (Set<String> packages : UNQUALIFIED_EXPORTS.values()) {
+      exported.addAll(packages);
+    }
+    java.util.ArrayDeque<String> work = new java.util.ArrayDeque<>();
+    Map<String, String> reachedFrom = new TreeMap<>();
+    for (ClassFileRef ref : classes.values()) {
+      if (ref.publicType() && packageOf(ref.internalName()).endsWith(".spi")) {
+        reachedFrom.put(ref.internalName(), "spi");
+        work.add(ref.internalName());
+      }
+    }
+    while (!work.isEmpty()) {
+      String name = work.poll();
+      Set<String> targets = new TreeSet<>(classes.get(name).publicApiReferences());
+      for (ClassFileRef nested : classes.values()) {
+        if (nested.publicType() && nested.internalName().startsWith(name + "$")) {
+          targets.add(nested.internalName());
+        }
+      }
+      for (String target : targets) {
+        String element = DependencyScanner.arrayElementType(target);
+        if (element != null && classes.containsKey(element) && !reachedFrom.containsKey(element)) {
+          reachedFrom.put(element, name);
+          work.add(element);
+        }
+      }
+    }
+    Set<String> offenders = new TreeSet<>();
+    Set<String> leakedPackages = new TreeSet<>();
+    for (var entry : reachedFrom.entrySet()) {
+      String pkg = packageOf(entry.getKey());
+      if (exported.contains(pkg)) {
+        continue;
+      }
+      String relative = pkg.substring(PREFIX.length());
+      leakedPackages.add(relative);
+      if (!KNOWN_CLOSURE_LEAKS.containsKey(relative)) {
+        offenders.add(entry.getKey() + " <- " + entry.getValue());
+      }
+    }
+    assertTrue(reachedFrom.size() >= 50, "only " + reachedFrom.size() + " spi closure types found");
+    assertEquals(Set.of(), offenders, "spi closure reaching unexported engine types");
+    assertEquals(
+        new TreeSet<>(KNOWN_CLOSURE_LEAKS.keySet()),
+        leakedPackages,
+        "known closure leaks out of date");
+  }
+
+  /**
+   * A consumer that requires one module must read every type that module's exported public
+   * signatures name: each other project module, and each Arrow module, named there is {@code
+   * requires transitive} (the build declares the same projects {@code api}, so the published
+   * metadata puts them on the consumer's compile classpath).
+   */
+  @Test
+  void modulesNamedInExportedSignaturesAreRequiredTransitively() throws IOException {
+    Map<String, String> projectOfClass = new TreeMap<>();
+    Map<String, List<ClassFileRef>> classesOfProject = new TreeMap<>();
+    for (String project : projects()) {
+      Path dir = Path.of("..", project, "build", "classes", "java", "main");
+      List<ClassFileRef> refs = DependencyScanner.classesOf(dir);
+      classesOfProject.put(project, refs);
+      for (ClassFileRef ref : refs) {
+        projectOfClass.put(ref.internalName(), project);
+      }
+    }
+    Set<String> missing = new TreeSet<>();
+    for (String project : projects()) {
+      ModuleDescriptor module = descriptor(project);
+      Set<String> exported = new TreeSet<>();
+      for (ModuleDescriptor.Exports exports : module.exports()) {
+        if (!exports.isQualified()) {
+          exported.add(exports.source());
+        }
+      }
+      Set<String> transitive = new TreeSet<>();
+      for (ModuleDescriptor.Requires requires : module.requires()) {
+        if (requires.modifiers().contains(ModuleDescriptor.Requires.Modifier.TRANSITIVE)) {
+          transitive.add(requires.name());
+        }
+      }
+      for (ClassFileRef ref : classesOfProject.get(project)) {
+        if (!ref.publicType() || !exported.contains(packageOf(ref.internalName()))) {
+          continue;
+        }
+        for (String target : ref.publicApiReferences()) {
+          String element = DependencyScanner.arrayElementType(target);
+          if (element == null) {
+            continue;
+          }
+          String needed = requiredModule(element, projectOfClass);
+          if (needed != null && !needed.equals(module.name()) && !transitive.contains(needed)) {
+            missing.add(
+                project
+                    + " requires transitive "
+                    + needed
+                    + " ("
+                    + ref.internalName()
+                    + " -> "
+                    + element
+                    + ")");
+          }
+        }
+      }
+    }
+    assertEquals(Set.of(), missing, "exported signatures naming modules a consumer cannot read");
+  }
+
+  /** The module a consumer must read for {@code internalName}, or null for the JDK. */
+  private static String requiredModule(String internalName, Map<String, String> projectOfClass) {
+    String project = projectOfClass.get(internalName);
+    if (project != null) {
+      return PREFIX + project;
+    }
+    for (var arrow :
+        Map.of(
+                "org/apache/arrow/c/", "org.apache.arrow.c",
+                "org/apache/arrow/memory/", "org.apache.arrow.memory.core",
+                "org/apache/arrow/vector/", "org.apache.arrow.vector")
+            .entrySet()) {
+      if (internalName.startsWith(arrow.getKey())) {
+        return arrow.getValue();
+      }
+    }
+    return null;
+  }
+
+  private static String packageOf(String internalName) {
+    return internalName.substring(0, internalName.lastIndexOf('/')).replace('/', '.');
   }
 
   /** Whether {@code internalName} is a class of exactly the package {@code prefix} names. */

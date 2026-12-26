@@ -104,7 +104,8 @@ public final class FunctionContracts {
           "v0.22.1 REGEXP_FULL_MATCH (and =~), REGEXP_MATCHES, REGEXP_REPLACE, REGEXP_EXTRACT,"
               + " REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's escape, rewrite,"
               + " empty-match and invalid-pattern rules; patterns compile with RE2/J 1.9, whose"
-              + " corner cases may differ from native RE2, once per evaluator and pattern text");
+              + " corner cases may differ from native RE2, once per evaluator and pattern text;"
+              + " without the optional re2j module every regex call fails while binding");
 
   /** Native text forms of BLOB and UUID. */
   public static final SupportEntry BLOB_UUID_TEXT =

@@ -464,9 +464,10 @@ public final class ProcessorContracts {
           "ResultFormat",
           "LBJ-processor-result-format",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "the result-format extension interface: a named format that opens one writer per root"
-              + " worker; the built-in Arrow format and plugin formats implement it, registered per"
-              + " database and selected per connection");
+          "the result-format extension interface: a named format that checks the result columns"
+              + " before a query runs and opens one writer per root worker; the built-in Arrow"
+              + " format and plugin formats implement it, registered per database and selected per"
+              + " connection");
 
   /** ResultWriter. */
   public static final SupportEntry RESULT_WRITER =
@@ -516,7 +517,8 @@ public final class ProcessorContracts {
           "LBJ-processor-arrow-result-format",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "the built-in default result format `arrow`: result batches of at most 16,384 rows or 8"
-              + " MiB of one string column, opened only on the engine's own result context");
+              + " MiB of one string column, opened only on the engine's own result context; the"
+              + " registered instance checks columns with the Arrow export mapping");
 
   /** ResultStream. */
   public static final SupportEntry RESULT_STREAM =
@@ -538,7 +540,8 @@ public final class ProcessorContracts {
           Set.of(),
           "first worker failure with operator and pipeline IDs, the stable memory-limit diagnostic"
               + " LBJ-processor-memory-limit, the stable spill diagnostic"
-              + " LBJ-processor-spill-failed, or the stable cancellation diagnostic"
+              + " LBJ-processor-spill-failed, the stable admission diagnostic"
+              + " LBJ-processor-admission-timeout, or the stable cancellation diagnostic"
               + " LBJ-processor-execution-cancelled");
 
   /** ExecutionTimeoutException. */

@@ -189,7 +189,7 @@ These rules are mandatory, including in prototype code.
 
 ### Arrow, FFM, and mapped storage
 
-- Arrow-owned memory is the initial execution mode. Arrow reference counts remain authoritative.
+- Execution memory is Arrow-compatible, not owned by Arrow Java: buffers use the Arrow physical layout, and the engine's own owners and leases are authoritative. Arrow Java is optional (an adapter module, not a core dependency); where it is used, it wraps engine bytes and never owns them (maintainer decision of 2026-12-26, change 305).
 - Results cross into Python through the Arrow C Data Interface. The `ArrowArray` release callback is the only way the client gives up result leases. Export must not copy fixed-width or offsets+data buffers, except the counted conversions, at the top level and in nested leaves, of INTERVAL values to Arrow month_day_nano and of UUID values to the big-endian bytes of `arrow.uuid` (maintainer decision of 2026-12-10, change 158). Factorized results are flattened at this boundary only, and the copy is counted and reported.
 - Create bounded FFM views only through the sanctioned adapter established by the feasibility spike.
 - Do not use unbounded raw-address segments, internal Netty APIs, or direct `ArrowBuf.memoryAddress()` calls from kernels.
@@ -215,7 +215,7 @@ These rules apply from change 31 (memory manager) and change 137 (spilling) onwa
 - One database-level `MemoryManager` owns the budget. Per-query governors and worker credits draw from it. Do not create a second, independent budget or allocator.
 - Every data-sized allocation — page frames, operator state, exported client results, rebuilt indexes, projected CSR graphs, and algorithm state — is leased through it under a named pool.
 - Blocking operators register as spillable consumers from the start; do not write an operator that can only fail on memory pressure when the operator class supports spilling.
-- Spilled data uses Arrow IPC files written from the existing Arrow-owned buffers. Do not introduce Kryo, Fory, Java serialization, or any object serializer for operator state; state that needs one is a contract violation (it is a Java object graph).
+- Spilled data uses Arrow IPC files written from the existing Arrow-compatible buffers. Do not introduce Kryo, Fory, Java serialization, or any object serializer for operator state; state that needs one is a contract violation (it is a Java object graph).
 - Spill files live under the configured spill directory, count against the disk quota, are deleted on query close or failure, and are never confused with database files. Stale spill files are removed at open.
 - Waits for memory carry finite timeouts and fail with a managed memory error.
 

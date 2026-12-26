@@ -18,11 +18,11 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
-import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
-import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
-import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.model.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.util.List;
 import java.util.Set;
@@ -244,7 +244,8 @@ class StageIRTest {
             case LITERAL, PARAMETER -> StageIR.ValiditySource.CONSTANT;
             case CALL ->
                 node.kernel().implementation()
-                        == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.AND
+                        == io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation
+                            .AND
                     ? StageIR.ValiditySource.KERNEL
                     : StageIR.ValiditySource.PROPAGATED;
             case CASE -> StageIR.ValiditySource.KERNEL;

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import java.util.ArrayList;
@@ -13,8 +14,9 @@ import java.util.List;
  */
 public final class ResultFormats {
 
+  // The registered Arrow format rejects at prepare every column the client export cannot carry.
   private static final ResultFormats BUILT_IN =
-      new ResultFormats(List.of(ArrowResultFormat.INSTANCE));
+      new ResultFormats(List.of(ArrowResultFormat.checkedBy(ArrowExport::requireExportable)));
 
   private final List<ResultFormat> formats;
 

@@ -633,6 +633,75 @@ class DatabaseMemoryTest {
     }
   }
 
+  /**
+   * A rebuild the {@code DERIVED} share denies during a primary-key lookup degrades the running
+   * query to a scan of the key column, disclosed as {@code SCAN} with its counters; the next plan
+   * scans; once the back-off passed and the bytes are free, the planner's access-path read retries
+   * the rebuild and the lookup reads it again.
+   */
+  @Test
+  @Timeout(60)
+  void aRebuildDeniedDuringAQueryDegradesToAScanAndIsRetriedAtPrepare() throws Exception {
+    try (Database database =
+            Database.open(indexDatabase(), options(1, 64 * MIB, Duration.ofSeconds(20)));
+        Connection connection = database.connect()) {
+      // Collect the table's statistics first, so the full share does not deny them.
+      try (QueryResults.Rows warm =
+          QueryResults.materialize(connection.query("MATCH (n:StringPk) RETURN count(*)"))) {
+        assertEquals(1, warm.rowCount());
+      }
+      MemoryManager memory = database.memory();
+      MemoryManager.Holder hog = memory.createHolder("derived hog", MemoryPool.DERIVED);
+      memory.reserve(
+          hog, memory.shareBytes(MemoryPool.DERIVED) - memory.currentBytes(MemoryPool.DERIVED));
+      long started = System.nanoTime();
+      try (QueryResults.Rows result = QueryResults.materialize(connection.query(STRING_PK_QUERY))) {
+        assertEquals(1, result.rowCount());
+        assertEquals("beta", result.getString(0, 0));
+        String profile = result.renderProfile();
+        assertTrue(profile.contains("PRIMARY_KEY_SCAN_NODE_TABLE"), profile);
+        assertTrue(profile.contains("indexMode=SCAN"), profile);
+        assertTrue(profile.contains("index_rebuild_denials=1"), profile);
+        assertTrue(profile.contains("index_scan_lookups=1"), profile);
+      }
+      assertEquals(0, holderBytes(database.memoryStatus(), "rebuilt indexes"));
+      long tableId = -1;
+      for (NodeTableSource table : database.storage().nodeTables().values()) {
+        if (table.tableName().equals("StringPk")) {
+          tableId = table.tableId();
+        }
+      }
+      String reason = database.indexDescriptors(tableId).getFirst().accessPath().reason();
+      assertTrue(reason.startsWith("rebuild denied; retry after "), reason);
+      memory.release(hog, hog.bytes());
+      hog.close();
+      if (System.nanoTime() - started < TimeUnit.SECONDS.toNanos(1)) {
+        // Before the back-off ends the plan scans with a filter, with the same row.
+        try (QueryResults.Rows result =
+            QueryResults.materialize(connection.query(STRING_PK_QUERY))) {
+          assertEquals("beta", result.getString(0, 0));
+          String profile = result.renderProfile();
+          assertFalse(profile.contains("PRIMARY_KEY_SCAN_NODE_TABLE"), profile);
+          assertFalse(profile.contains("indexMode=REBUILT"), profile);
+        }
+      }
+      long waitNanos = TimeUnit.SECONDS.toNanos(1) - (System.nanoTime() - started);
+      if (waitNanos > 0) {
+        Thread.sleep(TimeUnit.NANOSECONDS.toMillis(waitNanos) + 50);
+      }
+      try (QueryResults.Rows result = QueryResults.materialize(connection.query(STRING_PK_QUERY))) {
+        assertEquals("beta", result.getString(0, 0));
+        String profile = result.renderProfile();
+        assertTrue(profile.contains("indexMode=REBUILT"), profile);
+        assertFalse(profile.contains("index_scan_lookups"), profile);
+      }
+      assertTrue(holderBytes(database.memoryStatus(), "rebuilt indexes") > 0);
+      assertEquals(
+          "rebuilt on retry after a denied rebuild",
+          database.indexDescriptors(tableId).getFirst().accessPath().reason());
+    }
+  }
+
   @Test
   @Timeout(60)
   void resultBatchesAreReservedOnlyUnderTheirOwnClientResultsHolder() {

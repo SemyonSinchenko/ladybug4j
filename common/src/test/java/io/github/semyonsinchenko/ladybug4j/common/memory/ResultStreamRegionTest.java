@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ class ResultStreamRegionTest {
 
   @Test
   void membersAreZeroedBoundedSlicesThatNeverOverlap() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
       List<MemoryOwner> owners = new ArrayList<>();
@@ -65,13 +66,13 @@ class ResultStreamRegionTest {
       }
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void aPublishedMemberViewsExactlyItsRangeAndKeepsItsEpochOpen() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    try (NativeAllocator allocator = new NativeAllocator();
         RootAllocator exportAllocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
@@ -87,11 +88,11 @@ class ResultStreamRegionTest {
       assertEquals(64, retain.buffer().capacity(), "the retain covers only the member");
       assertEquals(secondAddress, retain.addressForDiagnostics());
       int[] released = new int[1];
-      ArrowBuf view = retain.exportView(exportAllocator, 8, 8, () -> released[0]++);
+      ArrowBuf view = ArrowForeignViews.view(retain, exportAllocator, 8, 8, () -> released[0]++);
       assertEquals(0x1122334455667788L, view.getLong(0));
       assertThrows(
           IndexOutOfBoundsException.class,
-          () -> retain.exportView(exportAllocator, 60, 8, () -> {}));
+          () -> ArrowForeignViews.view(retain, exportAllocator, 60, 8, () -> {}));
       first.close();
       second.close();
       assertEquals(1, metrics.arenasCreated());
@@ -105,14 +106,14 @@ class ResultStreamRegionTest {
       governor.close();
       assertEquals(1, metrics.arenasClosed());
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, exportAllocator.getAllocatedMemory());
     }
   }
 
   @Test
   void manyBatchesShareOneArenaThatClosesOnceAtTheEnd() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
@@ -136,13 +137,13 @@ class ResultStreamRegionTest {
       assertEquals(1, metrics.arenasClosed());
       assertEquals(0, metrics.regionSnapshot().closedUnreleasedBytes());
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void aStreamsChunksDoubleFromASmallFirstChunk() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
@@ -164,13 +165,13 @@ class ResultStreamRegionTest {
       scope.close();
       governor.close();
       assertEquals(1, metrics.arenasClosed());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void savedSegmentsReadUntilTheRegionClosesAndFailAfter() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
@@ -191,14 +192,14 @@ class ResultStreamRegionTest {
       assertThrows(
           IllegalStateException.class,
           () -> MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope));
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void theRetentionCapRollsEpochsAndARetiredEpochClosesWithItsLastMember() {
     ResultStreamRegion.Settings capped = new ResultStreamRegion.Settings(CHUNK, 2 * CHUNK);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       ResultStreamRegion region = governor.resultRegion();
@@ -235,7 +236,7 @@ class ResultStreamRegionTest {
       governor.close();
       assertEquals(2, metrics.arenasClosed());
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       List<MemoryStatus.ArenaCount> census = governor.holder().manager().status().arenas();
       assertEquals(1, opened(census, ArenaReason.RESULT_STREAM_REGION), census.toString());
       assertEquals(1, opened(census, ArenaReason.RESULT_RETENTION_CAP), census.toString());
@@ -245,7 +246,7 @@ class ResultStreamRegionTest {
   @Test
   void anEmptyRetiredEpochClosesAtOnce() {
     ResultStreamRegion.Settings capped = new ResultStreamRegion.Settings(CHUNK, CHUNK);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
@@ -261,14 +262,14 @@ class ResultStreamRegionTest {
       scope.close();
       governor.close();
       assertEquals(metrics.arenasCreated(), metrics.arenasClosed());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void requestsAtTheCapAndChunksOverTheLimitUseOwnerArenas() {
     ResultStreamRegion.Settings capped = new ResultStreamRegion.Settings(CHUNK, 4 * CHUNK);
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
@@ -285,7 +286,7 @@ class ResultStreamRegionTest {
       big.close();
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
 
       MemoryMetrics limited = new MemoryMetrics();
       // The first chunk (4 KiB) does not fit the 2 KiB limit; the 1 KiB request alone does.
@@ -299,13 +300,13 @@ class ResultStreamRegionTest {
       result.close();
       small.close();
       assertEquals(0, small.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void membersCannotBeTransferredToAnotherResult() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
@@ -317,13 +318,13 @@ class ResultStreamRegionTest {
       scope.close();
       result.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void openMembersAtTheEndLeaveTheRegionAccountedAsLeaked() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
@@ -332,13 +333,13 @@ class ResultStreamRegionTest {
       IllegalStateException leak = assertThrows(IllegalStateException.class, governor::close);
       assertTrue(leak.getMessage().contains("64 bytes of open members"), leak.getMessage());
       long first = ResultStreamRegion.FIRST_CHUNK_BYTES;
-      assertEquals(first, allocator.getAllocatedMemory(), "a leaked region is never freed");
+      assertEquals(first, allocator.allocatedBytes(), "a leaked region is never freed");
       assertEquals(first, governor.outstandingBytes());
       // A late release, then a later close, releases the region.
       retain.close();
       scope.close();
       governor.close();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, governor.outstandingBytes());
     }
   }
@@ -354,7 +355,7 @@ class ResultStreamRegionTest {
     int releasers = 4;
     int batches = 2_000;
     Object end = new Object();
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
       MemoryScope scope = MemoryScope.create("result", ScopeRole.RESULT);
@@ -405,7 +406,7 @@ class ResultStreamRegionTest {
       assertTrue(snapshot.arenasCreated() < batches / 10, "epochs, not batches: " + snapshot);
       assertEquals(snapshot.ownersAllocated(), snapshot.ownersReleased());
       assertEquals(0, governor.outstandingBytes());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 

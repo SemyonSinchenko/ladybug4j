@@ -59,7 +59,7 @@ Internal validity SHALL use Arrow polarity, bit `1` valid. Native null bits SHAL
 For supported fixed-width vectors, Arrow views, bounded FFM views, Vector API operations, and generated-stage access SHALL observe the same physical data and validity buffers. Crossing these boundaries MUST NOT copy data solely for interoperation or create a field vector per expression or operator, except for the counted client-export conversions that `main/arrow-export` names.
 
 #### Scenario: Fixed-width round trip
-- **WHEN** an Arrow-owned nullable fixed-width vector, also sliced with nulls and a final partial SIMD width, is viewed through FFM, modified with the Vector API, passed through a generated-stage-shaped boundary, and exposed again as Arrow
+- **WHEN** an engine-owned nullable fixed-width vector, also sliced with nulls and a final partial SIMD width, is viewed through FFM, modified with the Vector API, passed through a generated-stage-shaped boundary, and exposed again as Arrow, by the C Data export or a test's Arrow Java view over the same bytes
 - **THEN** every boundary observes identical buffer addresses and values, loads and stores stay in bounds, and the interop-copy counter remains zero
 
 #### Scenario: Interval export conversion is the named exception

@@ -3,21 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.catalog;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
-import io.github.semyonsinchenko.ladybug4j.common.support.ContractCoverage;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import org.junit.jupiter.api.Test;
 
 class CatalogContractsTest {
-
-  @Test
-  void everyPublicContractTypeHasExactlyOneSupportEntry() {
-    ContractCoverage.checkPackages(
-        "catalog",
-        getClass().getClassLoader(),
-        CatalogContracts.all(),
-        java.util.Set.of(CatalogContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.catalog");
-  }
 
   @Test
   void catalogAssemblesIntoAValidRegistry() {

@@ -11,11 +11,11 @@ import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph;
 import io.github.semyonsinchenko.ladybug4j.main.planner.LogicalPlanInterpreter;
 import io.github.semyonsinchenko.ladybug4j.main.planner.StorageGraphLoader;
 import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
-import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
-import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
@@ -344,7 +344,7 @@ class HashJoinPipelineTest {
     LogicalOperator.SemiMasker masker =
         new LogicalOperator.SemiMasker(
             SemiMaskKeyType.NODE,
-            io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType.SCAN_NODE,
+            io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType.SCAN_NODE,
             key,
             target.tableIds(),
             flattened);

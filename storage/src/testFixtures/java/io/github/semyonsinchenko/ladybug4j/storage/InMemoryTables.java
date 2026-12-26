@@ -825,6 +825,7 @@ public final class InMemoryTables implements AutoCloseable {
           mode,
           indexed,
           false,
+          false,
           0,
           indexed ? "" : SCAN_REASON,
           new IndexDescriptor.IndexAccessPath(

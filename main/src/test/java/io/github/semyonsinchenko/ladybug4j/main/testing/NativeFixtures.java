@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.testing;
 
-import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
-import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
@@ -10,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase;
@@ -157,7 +157,8 @@ public final class NativeFixtures {
             // A list of JSON values, typed as native types a list parameter.
             case "LIST" ->
                 new BoundValue.ListValue(
-                    io.github.semyonsinchenko.ladybug4j.function.ListConstant.of((List<?>) value));
+                    io.github.semyonsinchenko.ladybug4j.function.model.ListConstant.of(
+                        (List<?>) value));
             case "BOOL" -> new BoundValue.BooleanValue((Boolean) value);
             case "INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8" ->
                 // A UINT64 value above the long range is read as a BigInteger; its low 64 bits

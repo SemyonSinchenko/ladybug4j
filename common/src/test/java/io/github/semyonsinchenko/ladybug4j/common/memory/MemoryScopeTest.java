@@ -16,7 +16,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,7 +42,7 @@ class MemoryScopeTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void normalCloseIsQuietAndIdempotent(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner owner =
@@ -55,7 +54,7 @@ class MemoryScopeTest {
       scope.close();
       assertTrue(scope.isClosed());
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertThrows(IllegalStateException.class, () -> scope.createChild("late", ScopeRole.WORKER));
     }
   }
@@ -63,7 +62,7 @@ class MemoryScopeTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void childrenCloseInReverseRegistrationOrderAndParentsCleanUp(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope parent = MemoryScope.create("parent", ScopeRole.QUERY);
       MemoryScope first = parent.createChild("first", ScopeRole.WORKER);
@@ -80,7 +79,7 @@ class MemoryScopeTest {
       assertTrue(owner.isClosed());
       assertTrue(childOwner.isClosed());
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       // Idempotent parent close stays quiet even with children already closed.
       parent.close();
     }
@@ -90,7 +89,7 @@ class MemoryScopeTest {
   @EnumSource(SegmentLifetimeMode.class)
   void escapedLeasesAreReportedWithAllocationAndScopeIdentityAfterCleanup(
       SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("leaky", ScopeRole.WORKER);
       MemoryOwner owner =
@@ -110,19 +109,19 @@ class MemoryScopeTest {
       assertTrue(owner.isClosed());
       assertTrue(escaped.isClosed());
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       // Close is idempotent: the leak is reported once.
       scope.close();
       escaped.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void resultScopesDoNotReportHandoffLeakDiagnostics(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
       MemoryOwner owner =
@@ -133,7 +132,7 @@ class MemoryScopeTest {
       assertTrue(owner.isClosed());
       retained.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -141,7 +140,7 @@ class MemoryScopeTest {
   @EnumSource(SegmentLifetimeMode.class)
   void childFailureBecomesRootCauseAndSiblingLeakDiagnosticsAreSuppressed(
       SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope parent = MemoryScope.create("parent", ScopeRole.QUERY);
       MemoryScope child = parent.createChild("child", ScopeRole.WORKER);
@@ -167,13 +166,13 @@ class MemoryScopeTest {
       childLeak.close();
       parentLeak.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
   @Test
   void closedChildrenLeaveTheirParentAndTheRestStillCloseWithIt() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       MemoryScope parent = MemoryScope.create("operator", ScopeRole.QUERY);
       MemoryScope kept = null;
@@ -191,14 +190,14 @@ class MemoryScopeTest {
       parent.close();
       assertTrue(kept.isClosed());
       assertTrue(keptOwner.isClosed());
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       governor.close();
     }
   }
 
   @Test
   void transferRequiresAResultScope() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope worker = MemoryScope.create("worker", ScopeRole.WORKER);
       assertThrows(IllegalArgumentException.class, () -> query.transferToResult(worker));
@@ -211,7 +210,7 @@ class MemoryScopeTest {
   @EnumSource(SegmentLifetimeMode.class)
   void transferredBuffersStayReadableUntilResultClose(SegmentLifetimeMode mode) {
     assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
@@ -235,7 +234,7 @@ class MemoryScopeTest {
       }
       result.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, metrics.currentBytes());
     }
   }
@@ -244,7 +243,7 @@ class MemoryScopeTest {
   @EnumSource(SegmentLifetimeMode.class)
   void midTransferFailureRollsBackRetainsAndKeepsQueryResponsibility(SegmentLifetimeMode mode) {
     assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
@@ -267,7 +266,7 @@ class MemoryScopeTest {
       assertTrue(good.isClosed());
       assertTrue(other.isClosed());
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -275,7 +274,7 @@ class MemoryScopeTest {
   @EnumSource(SegmentLifetimeMode.class)
   void closedOwnersLeaveTheScopeAndNeverBlockATransfer(SegmentLifetimeMode mode) {
     assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
@@ -298,7 +297,7 @@ class MemoryScopeTest {
       query.close();
       result.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -307,7 +306,7 @@ class MemoryScopeTest {
   void resultScopeCloseRacingTheTransferStaysTransactional(SegmentLifetimeMode mode)
       throws Exception {
     assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       for (int round = 0; round < 200; round++) {
         MemoryGovernor governor = governor(new MemoryMetrics(), mode);
         MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
@@ -347,14 +346,14 @@ class MemoryScopeTest {
           result.close();
         }
         endExecutions();
-        assertEquals(0, allocator.getAllocatedMemory(), "round " + round);
+        assertEquals(0, allocator.allocatedBytes(), "round " + round);
       }
     }
   }
 
   @Test
   void aScopeCannotTransferIntoItself() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
       assertThrows(IllegalArgumentException.class, () -> result.transferToResult(result));
       result.close();
@@ -366,7 +365,7 @@ class MemoryScopeTest {
   void aPublicationRetainIsClosedExactlyOnceAndCountsTowardTheOwnersAuthority(
       SegmentLifetimeMode mode) {
     assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be published");
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner owner =
@@ -382,7 +381,7 @@ class MemoryScopeTest {
       assertEquals(0L, metrics.currentBytes());
       scope.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
     }
   }
 
@@ -395,7 +394,7 @@ class MemoryScopeTest {
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
   void fiftyThousandLeasesUnregisterInRandomOrder(SegmentLifetimeMode mode) {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+    try (NativeAllocator allocator = new NativeAllocator()) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("many", ScopeRole.WORKER);
       MemoryOwner owner =
@@ -420,7 +419,7 @@ class MemoryScopeTest {
       assertEquals(1, scope.registeredOwners());
       scope.close();
       endExecutions();
-      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, allocator.allocatedBytes());
       assertEquals(0, metrics.snapshot().arenasOutstanding());
     }
   }
