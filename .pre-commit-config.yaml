@@ -1,0 +1,36 @@
+# Install once with `pre-commit install`; CI runs `pre-commit run --all-files`.
+# Fixtures, vendored third-party files and generated reports keep their exact bytes (their
+# checksums are pinned), so the whitespace hooks skip them.
+exclude: |
+  (?x)^(
+    ladybug/|
+    fixtures/|
+    licenses/|
+    LICENSE-APACHE$|
+    benchmark/harness/workload/|
+    benchmark/harness/fixtures/(data|oracle)/|
+    parser/src/antlr4/|
+    re2j/src/
+  )
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: detect-private-key
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=no]

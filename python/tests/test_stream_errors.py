@@ -19,7 +19,7 @@ PAGE_SIZE = 4096
 
 
 def rewrite_page(path) -> None:
-    """Writes page 1 back unchanged, which moves the file's modification time, as change 38's tests do."""
+    """Writes page 1 back unchanged, which moves the file's modification time."""
     with open(path, "r+b") as file:
         file.seek(PAGE_SIZE)
         page = file.read(PAGE_SIZE)

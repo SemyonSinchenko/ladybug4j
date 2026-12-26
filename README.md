@@ -101,9 +101,29 @@ The native binary is a test/oracle tool only; it never ships with the
 distribution and is never a Java runtime dependency. See
 `benchmark/harness/README.md` for the oracle runner.
 
+## Releases
+
+Each GitHub release has these downloads:
+
+- the self-contained jar
+- the launcher distribution
+- the Maven repository with every module and the BOM
+- the Bolt server distribution
+- the Python wheel
+- one-file `ladybug4j-cli` and `ladybug4j-tui` executables for Linux x86-64 (glibc 2.28 or newer)
+
+`SHA256SUMS` lists the checksum of every file.
+
+## Contributing
+
+Install the git hooks once with `pre-commit install`. They check for secrets
+(gitleaks), whitespace, and file sizes. CI runs the same hooks, the format check,
+and `check` split into parallel jobs.
+
 ## Licensing
 
-Original code: WTFPL version 2 (`LICENSE`). Third-party material (Ladybug MIT,
+Original code: your choice of the Apache License 2.0 (`LICENSE-APACHE`) or the
+WTFPL version 2 (`LICENSE-WTFPL`); see `LICENSE`. Third-party material (Ladybug MIT,
 openCypher Apache-2.0, MIT benchmark workload, LDBC/GDC CC BY 4.0 data) is
 covered in `THIRD_PARTY_NOTICES.md` with vendored license texts under
 `licenses/`.

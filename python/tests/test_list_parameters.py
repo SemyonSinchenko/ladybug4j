@@ -1,4 +1,4 @@
-"""Change 156.3: list values as query parameters."""
+"""List values as query parameters."""
 
 from __future__ import annotations
 

@@ -80,7 +80,7 @@ def test_a_result_up_to_the_cap_has_no_cut_notice(jvm, tmp_path, max_rows):
 def test_repeated_queries_do_not_accumulate(jvm, tmp_path):
     # One worker gives every run the same batches, so one query's bytes are comparable.
     database = ladybug4j.Database(BULK_DB, threads=1)
-    # Change 135.20: the TUI cuts the result at max_rows and closes it; the batches production made
+    # The TUI cuts the result at max_rows and closes it; the batches production made
     # before the close stay reserved in the result's region until its shown batches go, and how
     # many there are depends on timing. One query's bytes are therefore bounded by the same query
     # read to its end, which allocates every batch a cut run can allocate.

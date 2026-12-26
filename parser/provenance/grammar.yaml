@@ -45,7 +45,7 @@ copied:
         change: the six notify* members are declared protected; bodies stay no-op and no rule or action changes
       - id: action-member-access
         reason: C++ pointer syntax is invalid Java
-        change: "$ctx->start -> $ctx.start" in two embedded parser actions (oC_SingleQuery/return-check and comparison-chain check)
+        change: '"$ctx->start -> $ctx.start" in two embedded parser actions (oC_SingleQuery/return-check and comparison-chain check)'
       - id: action-string-compare
         reason: C++ operator== on std::string is invalid Java
         change: the escaped-symbolic-name lexer action now uses String.equals for the backtick-empty check

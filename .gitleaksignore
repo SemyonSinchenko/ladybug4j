@@ -1,0 +1,6 @@
+# Reviewed false positives of the full-history scan: prose such as "keys, <word> joins" matches
+# the generic-api-key rule. One fingerprint per line: <commit>:<file>:<rule>:<line>.
+4d17e8c4d1cafa1c34dd6392f91bb60e8e5aa207:openspec/changes/20-add-id-hash-join-and-semi-masks/design.md:generic-api-key:44
+4d17e8c4d1cafa1c34dd6392f91bb60e8e5aa207:openspec/changes/20-add-id-hash-join-and-semi-masks/proposal.md:generic-api-key:31
+4d17e8c4d1cafa1c34dd6392f91bb60e8e5aa207:openspec/README.md:generic-api-key:65
+d39308e37c499c5ac34fb8905b7ec48c5e99473e:openspec/changes/10-add-index-subsystem/tasks.md:generic-api-key:5

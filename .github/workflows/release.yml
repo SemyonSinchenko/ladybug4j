@@ -1,0 +1,182 @@
+name: release
+
+# Pushing a tag v<version> builds every artifact and publishes them as one GitHub release.
+# The tag must match the version in build.gradle.kts and python/pyproject.toml.
+# A manual run (workflow_dispatch) builds and uploads the artifacts to the run without releasing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: |
+          gradle_version=$(sed -n 's/^ *version = "\(.*\)"$/\1/p' build.gradle.kts | head -n 1)
+          python_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/pyproject.toml | head -n 1)
+          test -n "$gradle_version" || { echo "no version in build.gradle.kts"; exit 1; }
+          test "$gradle_version" = "$python_version" || {
+            echo "build.gradle.kts has $gradle_version but python/pyproject.toml has $python_version"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REF_NAME" = "v$gradle_version" || {
+              echo "tag $GITHUB_REF_NAME does not match version $gradle_version"; exit 1; }
+          fi
+          echo "version=$gradle_version" >> "$GITHUB_OUTPUT"
+
+  core:
+    # The engine: the self-contained jar, the launcher distribution, and every module with its
+    # sources and the BOM as a Maven repository.
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - run: timeout 1500 ./gradlew :main:fatJar distZip publishAllPublicationsToBuildRepository
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp "main/build/libs/ladybug4j-${VERSION}-all.jar" out/
+          cp "build/distributions/ladybug4j-${VERSION}.zip" "out/ladybug4j-launcher-${VERSION}.zip"
+          (cd build/repo && zip -qr "../../out/ladybug4j-maven-repository-${VERSION}.zip" .)
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core
+          path: out/*
+          if-no-files-found: error
+
+  server:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - run: timeout 1500 ./gradlew :server:distZip :server:distTar
+      - run: ls -l server/build/distributions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: |
+            server/build/distributions/ladybug4j-server-${{ env.VERSION }}.zip
+            server/build/distributions/ladybug4j-server-${{ env.VERSION }}.tar
+          if-no-files-found: error
+
+  python-wheel:
+    # One pure-Python wheel with the engine jar inside; it needs a JDK 25 named by JAVA_HOME.
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - run: timeout 1500 ./gradlew pythonWheel -Ppython=python3
+      - name: Smoke test the installed wheel
+        run: |
+          python3 -m venv "$RUNNER_TEMP/smoke"
+          timeout 600 "$RUNNER_TEMP/smoke/bin/pip" install --disable-pip-version-check \
+            --require-hashes -r python/requirements.lock
+          timeout 120 "$RUNNER_TEMP/smoke/bin/pip" install --disable-pip-version-check --no-deps build/python/dist/*.whl
+          cd "$RUNNER_TEMP"
+          timeout 120 "$RUNNER_TEMP/smoke/bin/ladybug4j" --help
+          timeout 120 "$RUNNER_TEMP/smoke/bin/python" -I -c "import ladybug4j"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-wheel
+          path: build/python/dist/*.whl
+          if-no-files-found: error
+
+  executables:
+    # One-file ladybug4j-cli and ladybug4j-tui with Python and a trimmed Java runtime inside.
+    # Built in a manylinux_2_28 image so they run on glibc 2.28 and newer.
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PYTHON: /opt/python/cp312-cp312/bin/python3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: timeout 2400 make cli-py python-tui JDK_HOME="$JAVA_HOME" PYTHON="$PYTHON"
+      - name: Smoke test and collect
+        run: |
+          mkdir -p out
+          for tool in cli tui; do
+            env -u JAVA_HOME timeout 120 "build/cli-py/dist/ladybug4j-$tool" --help > /dev/null
+            cp "build/cli-py/dist/ladybug4j-$tool" "out/ladybug4j-$tool-${VERSION}-linux-x86_64"
+          done
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: executables-linux-x86_64
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, core, server, python-wheel, executables]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}

@@ -1,4 +1,4 @@
-"""Change 156.1: native's regex functions through the packaged jar."""
+"""Native's regex functions through the packaged jar."""
 
 from __future__ import annotations
 

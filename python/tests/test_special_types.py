@@ -1,4 +1,4 @@
-"""Change 158: BLOB, UUID and JSON results and parameters over the native fixture
+"""BLOB, UUID and JSON results and parameters over the native fixture
 special-types-db."""
 
 from __future__ import annotations

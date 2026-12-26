@@ -7,7 +7,7 @@ plugins {
 
 description = "Ladybug4j server: a Spring Boot application that serves one database to Bolt drivers"
 
-// The server distribution (change 314) is a class-path Spring Boot application, not a named
+// The server distribution is a class-path Spring Boot application, not a named
 // module: it only wires the engine and the Bolt plugin with configuration, listeners and
 // operations endpoints. No engine module or plugin depends on it, and its dependencies stay out
 // of runtime-dependencies.json; server-dependencies.json lists them.
@@ -89,7 +89,7 @@ tasks.named("check") { dependsOn(checkServerDependencies) }
 distributions {
     main {
         contents {
-            from(rootProject.file("LICENSE"), rootProject.file("THIRD_PARTY_NOTICES.md"), serverDependenciesFile)
+            from(rootProject.files("LICENSE", "LICENSE-APACHE", "LICENSE-WTFPL", "THIRD_PARTY_NOTICES.md"), serverDependenciesFile)
             from(rootProject.file("licenses")) { into("licenses") }
         }
     }

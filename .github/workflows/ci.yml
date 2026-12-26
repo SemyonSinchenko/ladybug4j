@@ -2,46 +2,137 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  # Only main writes the Gradle cache; branches and pull requests read it.
+  GRADLE_CACHE_READ_ONLY: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  smoke:
-    # Stage-01 smoke suite. No benchmarks, no native builds, no SF1 data:
-    # those run on the maintainer's AWS environment only.
+  pre-commit:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: python -m pip install --disable-pip-version-check pre-commit==4.7.0
+      - run: timeout 900 pre-commit run --all-files --show-diff-on-failure
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
+  secrets:
+    # The pre-commit hook scans staged changes only; this scans the whole history.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          timeout 120 curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/gitleaks" && tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - run: timeout 300 "$RUNNER_TEMP/gitleaks/gitleaks" git --no-banner --redact --verbose .
+
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ env.GRADLE_CACHE_READ_ONLY }}
+      - run: timeout 600 ./gradlew checkFormat
 
-      - name: Standard build (includes provenance, attribution, dynamic-version,
-          and manifest checks)
-        run: ./gradlew build
-
-      - name: Smoke - ownership/zero-copy spike and emitted-stage access
-        run: >-
-          ./gradlew :spike:test
-          --tests "*ArrowSegmentAdapterTest"
-          --tests "*ClassFileEmittedStageTest"
-
-      - name: Smoke - Vector API launch with and without the incubator module
+  # The union of these groups and `repo-checks` is `./gradlew check`.
+  java-tests:
+    name: java-tests (${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: frontend
+            projects: common parser re2j catalog binder function planner optimizer expression
+          - group: storage
+            projects: storage s3 webhdfs arrow tools
+          - group: execution
+            projects: processor graph codegen
+          - group: main
+            projects: main bolt server bom benchmark
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ env.GRADLE_CACHE_READ_ONLY }}
+      - name: Check ${{ matrix.group }}
+        env:
+          PROJECTS: ${{ matrix.projects }}
         run: |
-          ./gradlew installShellDist
-          build/install/ladybug4j/bin/ladybug4j
-          set +e
-          output=$(java -cp "build/install/ladybug4j/lib/*" \
-            io.github.semyonsinchenko.ladybug4j.main.Launcher 2>&1)
-          status=$?
-          set -e
-          test "$status" -ne 0
-          grep -F "missing required module jdk.incubator.vector" <<<"$output"
+          tasks=()
+          for project in $PROJECTS; do tasks+=(":$project:check"); done
+          timeout 3300 ./gradlew --continue "${tasks[@]}"
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.group }}
+          path: '*/build/reports/tests/'
+          retention-days: 7
 
-      - name: Smoke - ANTLR generation of the copied grammar
-        run: ./gradlew :parser:generateGrammarSource
-
-      - name: Smoke - attribution-file presence
-        run: ./gradlew checkAttributionFiles
+  repo-checks:
+    # The root project's check: fixture and provenance verifiers, attribution, build manifest,
+    # runtime dependencies, build-logic tests, and the Python package tests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ env.GRADLE_CACHE_READ_ONLY }}
+      - run: timeout 3300 ./gradlew --continue :check -Ppython=python3
+      - name: Upload pytest reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-reports
+          path: build/python/*.xml
+          retention-days: 7

@@ -106,8 +106,8 @@ tasks.register("benchmark") {
     doLast {
         throw GradleException(
             "Full benchmark runs (30-query warm/cold matrix, SF1) run on the maintainer's AWS " +
-                "environment, not locally. See openspec/changes/24-run-ldbc-benchmark and the " +
-                "benchmark stage documentation for the reproducible procedure."
+                "environment, not locally. See `make help` (bench-matrix, bench-report) and " +
+                "benchmark/harness/README.md for the reproducible procedure."
         )
     }
 }
@@ -125,7 +125,7 @@ distributions {
     main {
         contents {
             from(project(":main").layout.buildDirectory.dir("install/ladybug4j"))
-            from("LICENSE", "THIRD_PARTY_NOTICES.md", "build-manifest.json")
+            from("LICENSE", "LICENSE-APACHE", "LICENSE-WTFPL", "THIRD_PARTY_NOTICES.md", "build-manifest.json")
             from("licenses") { into("licenses") }
             from("parser/provenance") { into("provenance/grammar") }
             from("benchmark/harness/workload/provenance.yaml") {
@@ -160,6 +160,8 @@ val checkAttributionFiles = tasks.register("checkAttributionFiles") {
     doLast {
         val required = listOf(
             "LICENSE",
+            "LICENSE-APACHE",
+            "LICENSE-WTFPL",
             "THIRD_PARTY_NOTICES.md",
             "licenses/ladybug-MIT.txt",
             "licenses/openCypher-Apache-2.0.txt",
@@ -642,6 +644,7 @@ tasks.register("pythonWheel") {
     inputs.files(vendorPythonJar).withPropertyName("vendoredJar")
     inputs.dir(pythonDir.dir("src")).withPropertyName("sources")
     inputs.files(pythonDir.file("pyproject.toml"), pythonDir.file("hatch_build.py")).withPropertyName("buildFiles")
+    inputs.files("LICENSE", "LICENSE-APACHE", "LICENSE-WTFPL", "THIRD_PARTY_NOTICES.md").withPropertyName("licenseFiles")
     val dist = pythonBuildDir.map { it.dir("dist") }
     outputs.dir(dist)
     doLast {

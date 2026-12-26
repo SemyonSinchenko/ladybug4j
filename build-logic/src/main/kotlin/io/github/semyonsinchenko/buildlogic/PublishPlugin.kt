@@ -31,6 +31,11 @@ class PublishPlugin : Plugin<Project> {
                     name.set("ladybug4j-${project.name}")
                     description.set(project.description ?: "Ladybug4j ${project.name} module")
                     licenses {
+                        // Dual-licensed: the user may choose either license.
+                        license {
+                            name.set("Apache-2.0")
+                            url.set("https://www.apache.org/licenses/LICENSE-2.0")
+                        }
                         license {
                             name.set("WTFPL")
                             url.set("http://www.wtfpl.net/about/")

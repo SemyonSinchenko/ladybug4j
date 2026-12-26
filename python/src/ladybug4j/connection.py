@@ -346,4 +346,3 @@ def _close_handle(session: _bridge.Session, handle: int) -> None:
         _bridge.close_result(session, handle)
     except Ladybug4jError:
         pass  # The session may have closed the handle already.
-

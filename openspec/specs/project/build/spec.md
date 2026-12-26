@@ -48,7 +48,7 @@ Before opening any native database, WAL, or shadow file, the system SHALL valida
 - **THEN** it fails with a deterministic unsupported-platform error before opening the file
 
 ### Requirement: Licensing and attribution
-Original Ladybug4j code SHALL be licensed under WTFPL version 2. The repository SHALL contain `THIRD_PARTY_NOTICES.md` plus vendored license texts covering Ladybug MIT material, openCypher Apache-2.0 material, the MIT-licensed benchmark workload, and LDBC/GDC data attribution under CC BY 4.0. Copied or adapted third-party material MUST retain its upstream notices and provenance.
+Original Ladybug4j code SHALL be dual-licensed under the Apache License 2.0 or WTFPL version 2, at the user's option (SPDX `Apache-2.0 OR WTFPL`; maintainer decision of 2026-12-26). The repository SHALL contain `LICENSE` stating the choice, both full texts as `LICENSE-APACHE` and `LICENSE-WTFPL`, and every distribution, published POM and wheel SHALL carry or name both. The repository SHALL also contain `THIRD_PARTY_NOTICES.md` plus vendored license texts covering Ladybug MIT material, openCypher Apache-2.0 material, the MIT-licensed benchmark workload, and LDBC/GDC data attribution under CC BY 4.0. Copied or adapted third-party material MUST retain its upstream notices and provenance.
 
 #### Scenario: Attribution files present in a fresh checkout
 - **WHEN** the CI attribution check runs on a clean checkout

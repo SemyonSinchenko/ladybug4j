@@ -108,7 +108,7 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
 - Valhalla (JEP 401) is not adopted: change 010 found no data-sized use (public value arrays do not flatten entries above 32 bits; flat arrays would be ungoverned heap) and one candidate, small records returned across calls, once JEP 401 is final in an LTS
 - First storage provider and reference oracle: Ladybug tag `v0.22.1`, storage version 49 (further storage versions through format profiles, change 319)
-- Original Ladybug4j code license: WTFPL version 2
+- Original Ladybug4j code license: Apache-2.0 OR WTFPL version 2, at the user's option (maintainer decision of 2026-12-26)
 - Copied/adapted third-party material retains its upstream notices and license obligations
 
 Dependencies are pinned and locked. “Latest stable” is resolved only through a reviewed dependency-update change, never dynamically during a build.

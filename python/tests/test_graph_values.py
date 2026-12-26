@@ -113,7 +113,7 @@ def test_every_capture_is_compared():
 
 
 # The subquery correlated through a property: native returns its rows, while Ladybug4j fails at
-# mapping, because value-keyed joins have no owning change yet (change 117).
+# mapping, because value-keyed joins are not supported yet.
 VALUE_KEYED_SUBQUERY = "subquery-property-correlated"
 
 
@@ -155,7 +155,7 @@ OPTIONAL_LABELS = [label for label in CAPTURE_LABELS if label.startswith("option
 
 @pytest.mark.parametrize("threads", [1, 3])
 def test_optional_captures_agree_with_one_and_three_workers(jvm, threads):
-    # Change 116 "Captured optional queries": null-extended rows may tie on their ordering
+    # Captured OPTIONAL MATCH queries: null-extended rows may tie on their ordering
     # columns, so they compare as multisets.
     assert len(OPTIONAL_LABELS) == 11, OPTIONAL_LABELS
     with ladybug4j.Database(GRAPH_DB, threads=threads) as database, ladybug4j.Connection(database) as connection:
@@ -172,7 +172,7 @@ SUBQUERY_LABELS = [
 
 @pytest.mark.parametrize("threads", [1, 3])
 def test_subquery_captures_agree_with_one_and_three_workers(jvm, threads):
-    # Change 117 "Captured subquery queries", compared as multisets.
+    # Captured subquery queries, compared as multisets.
     assert len(SUBQUERY_LABELS) == 12, SUBQUERY_LABELS
     with ladybug4j.Database(GRAPH_DB, threads=threads) as database, ladybug4j.Connection(database) as connection:
         for label in SUBQUERY_LABELS:
@@ -182,7 +182,7 @@ def test_subquery_captures_agree_with_one_and_three_workers(jvm, threads):
 
 
 def test_a_null_correlated_node_gets_false_and_zero(graph):
-    # Change 117 "Null correlated node": the rows whose optional match null-extended the
+    # A null correlated node: the rows whose optional match null-extended the
     # subquery's correlated node read False and 0, as native returns.
     query, _ = captured("subquery-null-correlated-node")
     rows = ladybug4j.Connection(graph).execute(query).get_as_arrow().to_pylist()

@@ -11,39 +11,37 @@ build/
 .eclipse/
 *#
 
-# Native fixture build cache (never committed)
+# Native fixture build cache and downloaded datasets (never committed)
 .build-cache/
 
 # Python
 __pycache__/
 *.pyc
 .venv/
+# Python package: the vendored jar is built by ./gradlew vendorPythonJar
+python/src/ladybug4j/jars/*.jar
 
-# Logs
+# Logs and local query history (the native lbug_cli shell writes history.txt)
 *.log
+.lb4j-logs/
+history.txt
 
-# ladybug ref
-.gitmodules
+# Local databases
+*.lbdb
 
-# agents
+# Agent tooling and scratch: notes, findings, local measurements; never authoritative (see AGENTS.md)
 .agents
-.dsh
+.agents-memory/
 .agent-shell
 .claude
 .claude-container
-# Python package: the vendored jar is built by ./gradlew vendorPythonJar
-python/src/ladybug4j/jars/*.jar
-.lb4j-logs/
-
-# test dbs
-*.lbdb
-
-# Agent scratch: notes, findings, local measurements; never authoritative (see AGENTS.md)
-.agents-memory/
-
-# CLI
-agent-key.pem
 .codex-container
 .dsh
-# Scoped AWS credentials for starting and stopping the benchmark hosts (never committed)
+.mas/
+
+# Credentials (never committed)
+*.pem
+.env
+.env.*
+# Scoped AWS credentials for starting and stopping the benchmark hosts
 .aws-bench/

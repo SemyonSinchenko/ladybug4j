@@ -301,7 +301,7 @@ val fatJar = tasks.register<Jar>("fatJar") {
         exclude(fatJarExcludes)
     }
     from(mergeJarMetadata)
-    from(rootProject.layout.projectDirectory.file("LICENSE")) { into("META-INF") }
+    from(rootProject.layout.projectDirectory.files("LICENSE", "LICENSE-APACHE", "LICENSE-WTFPL")) { into("META-INF") }
     from(rootProject.layout.projectDirectory.file("THIRD_PARTY_NOTICES.md")) { into("META-INF") }
     from(rootProject.layout.projectDirectory.dir("licenses")) { into("META-INF/licenses") }
     duplicatesStrategy = DuplicatesStrategy.FAIL

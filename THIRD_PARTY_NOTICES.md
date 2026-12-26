@@ -1,6 +1,7 @@
 # Third-party notices
 
-Ladybug4j original code is licensed under the WTFPL version 2 (see `LICENSE`).
+Ladybug4j original code is dual-licensed under the Apache License 2.0 or the WTFPL
+version 2, at your option (see `LICENSE`, `LICENSE-APACHE` and `LICENSE-WTFPL`).
 This file records the third-party material the repository carries, why it is
 here, and where its license text lives. Copied files retain their upstream
 notices; nothing in this table substitutes for the vendored full texts under

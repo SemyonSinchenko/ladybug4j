@@ -22,7 +22,7 @@ ITERATIONS = 50
 BULK_QUERY = "MATCH (b:bulk) RETURN b.id"
 # Every batch of a narrow decimal is widened into an export-owned decimal128 buffer.
 WIDENED_QUERY = "MATCH (b:bulk) RETURN CAST(b.id AS DECIMAL(18, 2))"
-# A list parameter (change 156.3) of 131,080 values, unwound into the same multi-batch stream.
+# A list parameter of 131,080 values, unwound into the same multi-batch stream.
 LIST_QUERY = "UNWIND $p AS x RETURN x"
 PARAMETERS = {LIST_QUERY: {"p": list(range(131_080))}}
 QUERIES = pytest.mark.parametrize(

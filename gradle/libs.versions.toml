@@ -17,7 +17,7 @@ slf4j = "2.0.17"
 jackson = "2.21.0"
 jackson-annotations = "2.21"
 flatbuffers = "25.2.10"
-# The server distribution only (change 314); no engine module or plugin depends on Spring.
+# The server distribution only; no engine module or plugin depends on Spring.
 spring-boot = "4.2.1"
 # Server tests only: the official Bolt driver checks the server end to end.
 neo4j-java-driver = "6.5.0"
