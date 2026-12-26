@@ -20,8 +20,8 @@ import org.neo4j.driver.exceptions.Neo4jException;
  * A multi-client load driver for a running Bolt server, through the official Java driver: for each
  * client count, that many threads each run the query in a loop on their own session for a warm-up
  * and then a measured period, reading every record. Prints one tab-separated line per client count:
- * clients, completed queries, failed queries, queries per second, rows per second, and the p50,
- * p99 and maximum latency in milliseconds. Run with {@code make server-load}.
+ * clients, completed queries, failed queries, queries per second, rows per second, and the p50, p99
+ * and maximum latency in milliseconds. Run with {@code make server-load}.
  *
  * <p>Arguments: {@code uri query clients seconds [warmupSeconds] [user password]}; {@code clients}
  * is a comma-separated list such as {@code 1,4,16,64}.
