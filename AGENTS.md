@@ -387,12 +387,12 @@ The `full` preset is maintainer-run.
 
 ## Change completion and git hygiene
 
-OpenSpec state and git state are different things. Archiving a change under `openspec/changes/archive/` does not deliver it. A change may be delivered over several commits, but every commit must build on its own. The change counts as done only when the committed tree contains:
+OpenSpec state and git state are different things. Archiving a change (its history rows written, its spec deltas synced, its directory deleted; there is no archive directory) does not deliver it. A change may be delivered over several commits, but every commit must build on its own. The change counts as done only when the committed tree contains:
 
 - the implementation and its tests;
 - committed fixtures with their manifests;
-- the archived change documents and any synced `openspec/specs/` deltas;
-- its row in `openspec/history/changes.md`, and its entries in `openspec/history/decisions.md` (and `measurements.md` when it measured something worth keeping), so the archive directory can be compacted away later;
+- its spec deltas synced into `openspec/specs/` and its change directory removed;
+- its row in `openspec/history/changes.md`, and its entries in `openspec/history/decisions.md` (and `measurements.md` when it measured something worth keeping), which are the only record of the change once its directory is gone;
 - the regenerated `support-matrix.json` and `build-manifest.json`.
 
 Never commit dependents without the code they reference. A commit where tracked code imports untracked classes, or whose committed support matrix claims behavior the committed code cannot perform, is a broken delivery even when the working tree builds. Before reporting a change complete, run `git status --porcelain` and confirm nothing belonging to the change is left untracked, and verify that the committed tree alone — not the working tree — builds and passes its tests. A green working-tree build says nothing about what a fresh clone sees.

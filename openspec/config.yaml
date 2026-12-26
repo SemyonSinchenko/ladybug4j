@@ -9,8 +9,9 @@ context: |
   human-only and never normative; .agents-memory/ is git-ignored agent scratch and never
   authoritative. The LDBC 30-query workload is a regression and profiling
   set, not an acceptance target.
-  Changes run strictly one at a time in the order table of openspec/README.md (numbered
-  from 25; stages 01-21 are the archived baseline; former stages 22-24 were withdrawn).
+  Changes run strictly one at a time in the order table of openspec/README.md (open changes
+  numbered from 301 since 2026-12-26; implemented changes are indexed in openspec/history and
+  their directories are deleted at archive time; former stages 22-24 were withdrawn).
   Semantic behavior is pinned by self-contained unit tests; native-captured expectations
   are reserved for format, storage, and a small compatibility suite; no test run by
   `check` invokes a native binary. Vector API kernels and generated stages require a

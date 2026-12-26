@@ -14,7 +14,7 @@ Ladybug4j tests whether a JVM engine whose execution is generated from one kerne
 
 1. **Parity on popular benchmarks, warm JVM:** geomean Ladybug4j/native <= 1.0 on LDBC and LSQB at the scales and worker counts of change 005 (change 007).
 2. **Wins outside them:** find and prove the areas where code generation, fusion and more aggressive optimization win: hub extends with sparse filters, deep expressions, DECIMAL and INT128 math, temporal, boolean, strings (scenario workloads of change 006, mechanisms of changes 009 and 013-1..013-5). Join-heavy suites are where every engine is already overfitted; little outside them has been measured, by native or by us.
-3. **A plugin shop:** storage providers, optimizer rules, functions and execution flags are all plugins behind public SPIs, and the built-ins (the native Ladybug provider, the in-memory sources, the built-in rules and functions) are the first plugins, dog-fooding those SPIs. Every rule or flag that pays on some scenarios and not on others is an opt-in catalog entry with its evidence, bundled into presets (changes 016, 017, 018, 019, 020, 021); further storage formats, types and plan alternatives arrive as shop entries.
+3. **A plugin shop:** storage providers, optimizer rules, functions and execution flags are all plugins behind public SPIs, and the built-ins (the native Ladybug provider, the in-memory sources, the built-in rules and functions) are the first plugins, dog-fooding those SPIs. Every rule or flag that pays on some scenarios and not on others is an opt-in catalog entry with its evidence, bundled into presets (changes 016, 017, 018, 019, 333, 325); further storage formats, types and plan alternatives arrive as shop entries.
 
 Code generation never receives credit for an algorithmic or data-structure win; ablations attribute every gain.
 
@@ -29,7 +29,7 @@ Accepted outcomes:
 - **Change 104** (2026-11-02): fused plain Java beats the tuned interpreter by 1.4-2.2x at expression depth >= 4 in steady state; per-query compilation repays only after long runs, so the build-time generated kernels are the hot path for short queries (now tiered by 200 ms of measured interpreted time, change 151.2); Vector API code only in kernels with a decision record; execution chooses kernel loops per batch from exact batch facts, not from estimates.
 
 To revisit (maintainer decision 2026-12-13):
-- **Legacy change 151** (proposed 2026-11-28, a truncated gate built from earlier sessions): the class A, class C and not-claimed results above. It is re-measured on the change 005 matrix: classes A and B in 005's first session (interpreted 0.63, adaptive 0.48 of native at 1 worker), class C and the mechanism ablation in draft 035. Whatever the verdict, its mechanisms stay available: the time-respecting rewrite stays on by default (an algorithmic win); the time-ordered adjacency (its gain is on narrow, sparse time windows; it already switches on only below a selectivity threshold) and generated temporal regions become opt-in optimizer rules (change 016) if they lose as defaults, as the generated top-k stage did.
+- **Legacy change 151** (proposed 2026-11-28, a truncated gate built from earlier sessions): the class A, class C and not-claimed results above. It is re-measured on the change 005 matrix: classes A and B in 005's first session (interpreted 0.63, adaptive 0.48 of native at 1 worker), class C and the mechanism ablation in draft 324. Whatever the verdict, its mechanisms stay available: the time-respecting rewrite stays on by default (an algorithmic win); the time-ordered adjacency (its gain is on narrow, sparse time windows; it already switches on only below a selectivity threshold) and generated temporal regions become opt-in optimizer rules (change 016) if they lose as defaults, as the generated top-k stage did.
 
 ## Document authority
 
@@ -106,7 +106,7 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - Initial platform: little-endian x86-64 Linux/POSIX
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
 - Valhalla (JEP 401) is not adopted: change 010 found no data-sized use (public value arrays do not flatten entries above 32 bits; flat arrays would be ungoverned heap) and one candidate, small records returned across calls, once JEP 401 is final in an LTS
-- First storage provider and reference oracle: Ladybug tag `v0.22.1`, storage version 49 (further storage versions through format profiles, change 025)
+- First storage provider and reference oracle: Ladybug tag `v0.22.1`, storage version 49 (further storage versions through format profiles, change 319)
 - Original Ladybug4j code license: WTFPL version 2
 - Copied/adapted third-party material retains its upstream notices and license obligations
 
@@ -143,149 +143,54 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (043 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). Renumbered and reordered on 2026-12-15 (maintainer: the memory-model changes, whose outcome may redesign the memory model, run before the public API and SPIs, which would freeze the surfaces they change): 029 -> 010, 027 -> 011, 036 -> 012, 018 -> 013, 010-017 -> 014-021, 019-025 -> 022-028, 026 -> 029, 028 -> 030, unplaced drafts 030-035 -> 031-036; history and proposals cite the new ids, except "order 001-028" in the 001 history row. The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 029, 183 -> 030, 184 -> 011, 205 -> 010, 206 -> 008, 207 -> 013 (split on 2026-12-16 into 013-1..013-5; candidate ids C1-C49 kept), 166 -> 014, 167 -> 015, 168 -> 017, 169-172 -> 022-025, 173 -> 018, 174 -> 019, 175 -> 016, 176 -> 020, 177-179 -> 026-028. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
+Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (342 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
+
+Ordered on 2026-12-26 (maintainer) around this sequence: A finish the modular core (public SPIs that the built-ins use); B remote storage (byte sources for S3, HDFS and Ozone, with the local source on the same SPI); C a Bolt result sink beside the Arrow one; D a small Bolt server (core plus the Bolt plugin) and multi-client performance and memory budgeting; E the benchmark as a separate project with standard and own workloads, a newer native release, and the gaps they find; F a competitor matrix at SF 0.1, 1 and 10; G further formats (Parquet, GraphAr, icebug-disk, Lance) and types.
+
+Ids: the open changes were renumbered from 301 on 2026-12-26, so that they cannot be confused with the three-digit ids of implemented changes (001-140, 200, 201, indexed in `openspec/history/changes.md`). Earlier draft ids map as: 150 -> 301, 143 -> 302, 033 -> 303, 146 -> 304, 145 -> 305, 142 -> 306, 157 -> 307, 202 -> 308, 203 -> 309, 156 -> 310, 152 -> 311, 205 -> 312, 204 -> 313, 206 -> 314, 163 -> 315, 148 -> 316, 025 -> 319, 026 -> 320, 027 -> 321, 141 -> 322, 029 -> 323, 021 -> 325, 022 -> 326, 024 -> 327, 023 -> 328, 162 -> 329, 153 -> 330, 155 -> 331, 154 -> 332, 020 -> 333, 028 -> 334, and the unplaced 031 -> 335, 147 -> 336, 149 -> 337, 151 -> 338, 159 -> 339, 160 -> 340, 161 -> 341. Drafts 035 and 036 were folded into 324 and 318; draft 032 (query test harnesses) was dropped. Ids without a leading zero (01-161 and dotted forms such as 104.5) remain the legacy ids of the first 182 changes, cited as `legacy 104.5`. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
 
 | # | Change | Milestone |
 |---|---|---|
-| 001 | `001-reset-roadmap-and-compact-specs` (archived 2026-12-13) | R reset |
-| 002 | `002-split-test-tiers-and-fix-flaky-tests` (archived 2026-12-13) | R reset |
-| 003 | `003-strip-narration-and-restructure-packages` (archived 2026-12-13) | R reset |
-| 004 | `004-generate-per-type-kernel-families` (archived 2026-12-13) | R reset |
-| 005 | `005-add-continuous-benchmark-matrix` (archived 2026-12-14) | M measure |
-| 006 | `006-add-scenario-workloads-beyond-joins` (archived 2026-12-14) | M measure |
-| 007 | `007-close-popular-benchmark-gaps` (archived 2026-12-15) | G1 parity |
-| 008 | `008-retain-operator-state-across-executions` (archived 2026-12-15) | G1 parity |
-| 009 | `009-fuse-decode-word-at-a-time` (archived 2026-12-16) | G2 wins beyond joins |
-| 010 | `010-spike-valhalla-value-objects` (archived 2026-12-16) | X memory model (may redesign it) |
-| 011 | `011-spill-probes-and-recursive-state` (archived 2026-12-16) | X memory model (may redesign it) |
-| 012 | `012-cut-flat-tuple-overhead-and-probe-layout` (archived 2026-12-16) | X memory model (may redesign it) |
-| 013-1 | `013-1-place-recursive-extends-and-dedup-expansion` (archived 2026-12-16) | G1 plans (parity-blocking: ic03/ic05/ic06/ic09) |
-| 013-2 | `013-2-revisit-join-order-and-join-methods` (archived 2026-12-16) | G1/G2 plans |
-| 013-3 | `013-3-rewrite-aggregation-and-counting` (archived 2026-12-17) | G1/G2 plans |
-| 013-4 | `013-4-form-stages-and-probe-shapes` (archived 2026-12-17) | G2 plans |
-| 013-5 | `013-5-add-optional-catalog-rules` (archived 2026-12-17) | G3 catalog |
-| 034 | `034-fix-recursive-pk-scan-invariant` (archived 2026-12-17) | G1 parity (placed 2026-12-17) |
-| 037 | `037-fuse-filter-then-lazy-decode` (archived 2026-12-17) | G2 wins beyond joins (placed 2026-12-17) |
-| 038 | `038-revisit-string-layout-and-zone-maps` (archived 2026-12-17) | G2 wins beyond joins (placed 2026-12-17) |
-| 039 | `039-speed-up-time-respecting-step` (archived 2026-12-17) | G2 wins beyond joins (placed 2026-12-17) |
-| 040 | `040-spill-accumulated-tables-and-recursive-state` (archived 2026-12-17) | X memory model: spilling (placed 2026-12-17) |
-| 041 | `041-retire-execution-region-memory-under-pressure` (archived 2026-12-17) | X memory model: spilling (placed 2026-12-17) |
-| 042 | `042-group-spillable-state-arenas` (archived 2026-12-17) | X memory model: spilling (placed 2026-12-17) |
-| 043 | `043-cut-one-row-batch-decode-and-view-costs` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
-| 044 | `044-deduplicate-and-parallelize-recursive-expansion` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
-| 045 | `045-scale-intersection-plans-across-workers` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-17) |
-| 046 | `046-cost-lookup-joins-with-index-access` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-18) |
-| 047 | `047-group-by-node-id-before-join-order` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
-| 048 | `048-implement-count-rel-table` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
-| 049 | `049-aggregate-small-key-domains-without-hashing` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
-| 050 | `050-batch-aggregate-and-distinct-input` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
-| 051 | `051-split-hub-adjacency-lists-across-workers` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
-| 052 | `052-evaluate-relation-predicates-inside-the-second-extend` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
-| 053 | `053-batch-hash-probes-for-memory-parallelism` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
-| 054 | `054-form-fused-stages-across-operators` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
-| 055 | `055-reshape-plans-beyond-native-operators` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
-| 056 | `056-adapt-execution-to-observed-work` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
-| 057 | `057-strength-reduce-constant-operands-and-vector-arithmetic` (archived 2026-12-20) | G2 wins beyond joins (placed 2026-12-18) |
-| 058 | `058-choose-the-dense-span-gap-per-density` (archived 2026-12-20) | G2 wins beyond joins (placed 2026-12-18) |
-| 059 | `059-share-decoded-runs-across-predicate-stages` (archived 2026-12-20) | G2 wins beyond joins (placed 2026-12-18) |
-| 060 | `060-own-node-scan-predicates-by-estimated-pass-fraction` (archived 2026-12-20) | G2 wins beyond joins (placed 2026-12-18) |
-| 061 | `061-prune-chunks-on-floating-and-int128-statistics` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-18) |
-| 062 | `062-cut-string-payload-copies` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-18) |
-| 063 | `063-cut-random-csr-reads-in-time-respecting-steps` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-18) |
-| 064 | `064-dominate-across-time-respecting-levels` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-18) |
-| 065 | `065-stop-aggregate-seal-thrash-under-small-shares` (archived 2026-12-22) | X memory model: spilling (placed 2026-12-18) |
-| 066 | `066-spill-recursive-output` (archived 2026-12-22) | X memory model: spilling (placed 2026-12-18) |
-| 067 | `067-attribute-the-cost-of-spilling-on` (archived 2026-12-22) | X memory model: spilling (placed 2026-12-18) |
-| 068 | `068-sort-an-unflat-key-group-with-flat-broadcast` (archived 2026-12-22) | G1 parity (placed 2026-12-18) |
-| 069 | `069-batch-bound-nodes-through-chained-flat-extends` (archived 2026-12-22) | G1 parity (placed 2026-12-18) |
-| 070 | `070-overlap-flat-probe-directory-reads-and-skip-grown-prefix-zeroing` (archived 2026-12-22) | G1 parity (placed 2026-12-18) |
-| 071 | `071-carry-walk-counts-instead-of-repeated-rows` (archived 2026-12-22) | G1 parity (placed 2026-12-18) |
-| 072 | `072-look-up-a-small-build-side-instead-of-hashing` (archived 2026-12-22) | G1 parity (placed 2026-12-22) |
-| 073 | `073-group-statistics-bounded-key-domains-without-hashing` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-22) |
-| 074 | `074-count-a-whole-relationship-table-from-metadata` (archived 2026-12-22) | G1 parity (placed 2026-12-22) |
-| 075 | `075-count-neighbours-per-group-from-list-lengths` (archived 2026-12-22) | G1/G2 plans (placed 2026-12-22) |
-| 076 | `076-aggregate-eagerly-below-a-reducing-join` (archived 2026-12-22) | G1/G2 plans (placed 2026-12-22) |
-| 077 | `077-evaluate-filters-over-probe-output-inside-the-probe` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-22) |
-| 078 | `078-bound-string-structural-and-partial-fusion-on-a-workload` (archived 2026-12-22) | G2 wins beyond joins (placed 2026-12-22) |
-| 079 | `079-filter-top-k-rows-before-a-row-multiplying-join` (archived 2026-12-22) | G1/G2 plans (placed 2026-12-22) |
-| 080 | `080-calibrate-cost-constants-from-measured-operator-costs` (archived 2026-12-22) | G1/G2 plans (placed 2026-12-22) |
-| 101 | `101-switch-on-weighted-walks-and-top-k-boundaries-by-default` (archived 2026-12-22) | G1/G2 plans (placed 2026-12-22) |
-| 081 | `081-add-vector-arithmetic-flavors` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 082 | `082-publish-owned-dense-node-scan-batches-as-a-selection` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 083 | `083-divide-int128-by-a-constant-through-its-reciprocal` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 084 | `084-spread-fanned-out-rows-across-idle-workers` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 085 | `085-choose-the-bfs-direction-per-level` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 086 | `086-count-anti-edge-chains-across-workers` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 087 | `087-split-every-node-table-by-default` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 088 | `088-push-comparisons-through-order-preserving-property-casts` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 089 | `089-keep-strings-as-dictionary-or-view-vectors` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 090 | `090-overlap-csr-reads-of-a-level` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 091 | `091-batch-bound-nodes-and-narrow-the-first-header-window` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 092 | `092-keep-a-flat-probes-key-group-unflat-below-a-sort` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 093 | `093-make-grant-checks-and-copy-counters-cheap-when-nothing-spills` (archived 2026-12-23) | X memory model: spilling (placed 2026-12-23) |
-| 094 | `094-keep-batch-weights-in-hash-join-builds` (archived 2026-12-23) | G1/G2 plans (placed 2026-12-23) |
-| 095 | `095-trim-the-fixed-costs-of-a-small-hash-join-build` (archived 2026-12-23) | G1 parity (placed 2026-12-23) |
-| 096 | `096-count-neighbours-as-a-degree-column` (archived 2026-12-23) | G1/G2 plans (placed 2026-12-23) |
-| 097 | `097-count-chains-with-unequal-ends-without-rows` (archived 2026-12-23) | G1/G2 plans (placed 2026-12-23) |
-| 098 | `098-make-fused-arithmetic-and-sum-updates-as-cheap-as-kernel-loops` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 099 | `099-match-literal-prefix-regex-patterns-without-the-regex-machine` (archived 2026-12-23) | G2 wins beyond joins (placed 2026-12-23) |
-| 100 | `100-cost-joins-by-batches-and-bytes` (archived 2026-12-23) | G1/G2 plans (placed 2026-12-23) |
-| 102 | `102-spread-skewed-fan-out-of-many-source-rows` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 103 | `103-stop-a-shortest-path-search-at-its-destinations` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 104 | `104-keep-scanned-strings-as-view-or-dictionary-vectors` (archived 2026-12-24) | G2 wins beyond joins (placed 2026-12-24) |
-| 105 | `105-decode-short-csr-runs-cheaply` (archived 2026-12-24) | G2 wins beyond joins (placed 2026-12-24) |
-| 106 | `106-expand-several-bound-nodes-per-chained-extend-batch` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 107 | `107-keep-spillable-state-in-the-execution-region-until-it-spills` (archived 2026-12-24) | X memory model: spilling (placed 2026-12-24) |
-| 108 | `108-store-each-walk-tuple-once-in-a-hash-join-build` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24) |
-| 110 | `110-scale-unequal-end-count-chains-across-workers` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24) |
-| 111 | `111-cost-joins-by-estimated-batches-and-bytes` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24) |
-| 115 | `115-keep-semi-masked-node-scans-in-whole-groups` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 116 | `116-vectorize-double-arithmetic-of-interpreter-dense-loops` (archived 2026-12-24) | G2 wins beyond joins (placed 2026-12-24) |
-| 117 | `117-search-a-single-pair-shortest-path-from-both-ends` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 118 | `118-publish-string-views-over-pinned-pages` (archived 2026-12-24) | G2 wins beyond joins (placed 2026-12-24) |
-| 119 | `119-address-pinned-pages-through-block-segments` (archived 2026-12-25) | G2 wins beyond joins (placed 2026-12-24) |
-| 120 | `120-serve-chained-extends-as-dependent-groups` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 125 | `125-weighted-builds-for-unflat-probe-keys` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24) |
-| 126 | `126-rewrite-count-chains-only-over-stored-directions` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24) |
-| 128 | `128-cost-semi-masked-probes-in-join-order` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24; before 127: it fixes 111's masked-probe cost that 127 measures against) |
-| 127 | `127-estimate-correlated-and-skewed-join-outputs` (archived 2026-12-24) | G1/G2 plans (placed 2026-12-24) |
-| 129 | `129-hand-off-fanned-out-batches-to-idle-workers` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 130 | `130-size-spillable-state-like-resident-state` (archived 2026-12-24) | X memory model: spilling (placed 2026-12-24) |
-| 131 | `131-start-large-semi-masks-as-bitmaps` (archived 2026-12-24) | G1 parity (placed 2026-12-24) |
-| 132 | `132-slice-small-expanding-node-scans-whose-pushed-predicate-is-exact` (archived 2026-12-25) | G1 parity (placed 2026-12-24, maintainer: start the next batch) |
-| 133 | `133-persist-statistics-for-correlated-closing-joins-and-recursive-expansions` (archived 2026-12-25) | G1/G2 plans (placed 2026-12-24, maintainer: start the next batch) |
-| 134 | `134-decode-the-csr-headers-of-an-ascending-bound-run-in-one-pass` (archived 2026-12-25) | G1 parity (placed 2026-12-24, maintainer: start the next batch) |
-| 135 | `135-find-the-column-segment-of-a-random-position-without-a-linear-scan` (archived 2026-12-25) | G2 wins beyond joins (placed 2026-12-24, maintainer: start the next batch) |
-| 136 | `136-attribute-inlined-frames-in-matrix-profiles` (archived 2026-12-25) | M measure (placed 2026-12-24, maintainer: start the next batch) |
-| 139 | `139-keep-the-bidirectional-shortest-path-under-batch-and-byte-costs` (archived 2026-12-25) | G1/G2 plans (placed 2026-12-24, maintainer: start the next batch) |
-| 137 | `137-return-spilled-region-members-before-the-execution-ends` (archived 2026-12-25) | X memory model: spilling (placed 2026-12-25, maintainer: perf consolidation; memory-rule change subject to its gate) |
-| 138 | `138-sample-closing-joins-for-closure-fractions` (archived 2026-12-25) | G1/G2 plans (placed 2026-12-25, maintainer: perf consolidation) |
-| 140 | `140-publish-projected-strings-as-views-over-pinned-pages` (archived 2026-12-25) | G2 wins beyond joins (placed 2026-12-25, maintainer: perf consolidation; re-open condition first) |
-| 014 | `014-add-public-api-and-jpms-modules` (archived 2026-12-25) | B public boundary |
-| 015 | `015-relax-platform-and-optional-modules` (archived 2026-12-25) | B public boundary |
-| 016 | `016-add-optimizer-rule-spi-v2` (archived 2026-12-25) | G3 plugin shop |
-| 200 | `200-add-result-sink-spi` (archived 2026-12-25) | G3 plugin shop (placed 2026-12-25, maintainer: SPI refactoring run in the order 016, 200, 017, 201, 018, 019, 030) |
-| 017 | `017-add-storage-provider-spi` (archived 2026-12-25) | G3 plugin shop |
-| 201 | `201-add-byte-source-spi-for-remote-storage` (archived 2026-12-25) | G3 plugin shop (placed 2026-12-25, maintainer: SPI refactoring run in the order 016, 200, 017, 201, 018, 019, 030) |
-| 018 | `018-add-function-spi` (archived 2026-12-25) | G3 plugin shop |
-| 019 | `019-add-aggregate-and-table-function-spi` (archived 2026-12-25) | G3 plugin shop |
-| 030 | `030-decide-lance-and-remote-io` (archived 2026-12-25) | G3 shop entries: storage (placed 2026-12-25, maintainer: SPI refactoring run in the order 016, 200, 017, 201, 018, 019, 030) |
-| 020 | `020-add-extension-types-and-arrow-breadth` | G3 plugin shop |
-| 021 | `021-add-optimization-catalog-and-presets` | G3 plugin shop |
-| 022 | `022-add-parquet-reader` | G3 shop entries: storage |
-| 023 | `023-add-icebug-disk-provider` | G3 shop entries: storage |
-| 024 | `024-add-graphar-provider` | G3 shop entries: storage |
-| 025 | `025-add-native-format-profiles` | G3 shop entries: storage |
-| 026 | `026-add-numeric-function-library` | F functional gaps |
-| 027 | `027-add-value-keyed-hash-joins` | F functional gaps |
-| 028 | `028-add-spatial-types-and-functions` | G3 shop entries: types |
-| 029 | `029-cut-cold-start-and-prepare-time` | E runtime |
+| 301 | `301-carve-spi-model-packages` | A modular core |
+| 302 | `302-compact-support-registry-to-exported-surface` | A modular core |
+| 303 | `303-split-large-classes-and-hot-method-rules` | A modular core |
+| 304 | `304-make-jfr-and-regex-optional` | A modular core |
+| 305 | `305-produce-arrow-c-data-through-ffm` | A modular core |
+| 306 | `306-publish-module-jars-and-bom` | A modular core |
+| 307 | `307-add-remote-byte-source-behaviour` | B remote storage |
+| 308 | `308-add-s3-byte-source-plugin` | B remote storage |
+| 309 | `309-add-hdfs-byte-source-plugin` | B remote storage |
+| 310 | `310-retry-denied-index-rebuilds` | B remote storage |
+| 311 | `311-extend-result-format-spi` | C Bolt sink |
+| 312 | `312-admit-concurrent-sessions-under-one-memory-budget` | D server |
+| 313 | `313-add-bolt-protocol-plugin` | C Bolt sink |
+| 314 | `314-add-server-distribution` | D server |
+| 315 | `315-add-server-scheduling-modes` | D server |
+| 316 | `316-share-one-memory-budget-across-databases` | D server |
+| 317 | `317-move-benchmark-to-separate-project` | E benchmarks |
+| 318 | `318-add-benchmark-workloads` | E benchmarks |
+| 319 | `319-add-native-format-profiles` | E benchmarks |
+| 320 | `320-add-numeric-function-library` | E benchmarks: workload gaps |
+| 321 | `321-add-value-keyed-hash-joins` | E benchmarks: workload gaps |
+| 322 | `322-estimate-skewed-single-key-join-sizes` | E benchmarks: performance |
+| 323 | `323-cut-cold-start-and-prepare-time` | E benchmarks: performance |
+| 324 | `324-run-competitor-matrix` | F matrix |
+| 325 | `325-add-optimization-catalog-and-presets` | F matrix |
+| 326 | `326-add-parquet-reader` | G formats |
+| 327 | `327-add-graphar-provider` | G formats |
+| 328 | `328-add-icebug-disk-provider` | G formats |
+| 329 | `329-prototype-pure-java-lance-reader` | G formats |
+| 330 | `330-add-arrow-in-memory-provider` | G formats |
+| 331 | `331-let-providers-choose-node-group-geometry` | G formats |
+| 332 | `332-measure-provider-read-paths` | G formats |
+| 333 | `333-add-extension-types-and-arrow-breadth` | G formats: types |
+| 334 | `334-add-spatial-types-and-functions` | G formats: types |
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`. Drafts 046-071 were placed after 045 and before 014 on 2026-12-18 (maintainer: execution and memory-model work runs before the public-API refactoring). Drafts 072-080 were placed after 071 on 2026-12-22 (maintainer: work on 071-080). Change 101 was placed after 080 on 2026-12-22 (maintainer: turn `TopKBoundaryFlatten` and `WeightedRecursiveWalks` on by default). Drafts 081-100 were placed after 101 on 2026-12-23 (maintainer: work on 081-100). Drafts 102-108, 110, 111, 115 and 116 (from changes 081-100) were placed after 100 on 2026-12-24 (maintainer: work on 102-116). Drafts 117-120 and 125-131 (from changes 102-115) were placed after 116 on 2026-12-24 (maintainer: work on 117-131). From changes 117-131 (2026-12-24): all placed in the order table (132-136 and 139 on 2026-12-24, 137, 138 and 140 on 2026-12-25). From change 138 (2026-12-25): `141-estimate-skewed-single-key-join-sizes`. From change 014 (2026-12-25): `142-publish-module-jars-and-bom`, `143-compact-support-registry-to-exported-surface`. Server track (maintainer request, 2026-12-24; the core, the byte-source plugins and the Bolt plugin stand alone, the server only wires them; 200 and 201 were placed in the order table on 2026-12-25): `202-add-s3-byte-source-plugin`, `203-add-hdfs-byte-source-plugin`, `204-add-bolt-protocol-plugin`, `205-admit-concurrent-sessions-under-one-memory-budget`, `206-add-server-distribution`. From change 015 (2026-12-25): `145-produce-arrow-c-data-through-ffm`, `146-make-jfr-and-regex-optional`, `147-assess-android-and-native-image`, `148-share-one-memory-budget-across-databases`, `149-accept-little-endian-64-bit-platforms`. From change 016 (2026-12-25): `150-carve-spi-model-packages`, `151-add-optimizer-cost-profile-and-expression-rules`. From change 200 (2026-12-25): `152-extend-result-format-spi`. From change 017 (2026-12-25): `153-add-arrow-in-memory-provider`, `154-measure-provider-read-paths`, `155-let-providers-choose-node-group-geometry`, `156-retry-denied-index-rebuilds`. From change 201 (2026-12-25): `157-add-remote-byte-source-behaviour`. From change 018 (2026-12-25): `159-generate-and-fuse-plugin-function-kernels`. From change 019 (2026-12-25): `160-add-run-time-table-functions`, `161-add-plugin-rewrite-functions`. From change 030 (2026-12-25): `162-prototype-pure-java-lance-reader`, `163-let-hosts-supply-the-worker-pool`.
+Unplaced drafts (the maintainer places them in the order table): `335-slim-native-fixtures`, `336-assess-android-and-native-image`, `337-accept-little-endian-64-bit-platforms`, `338-add-optimizer-cost-profile-and-expression-rules`, `339-generate-and-fuse-plugin-function-kernels`, `340-add-run-time-table-functions`, `341-add-plugin-rewrite-functions`.
 
-Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 029), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
+Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 323), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 
 Parked (no change exists; reconsider only by maintainer decision): writes; WAL replay (change 71 decided to require a checkpointed database); an Arrow Flight server; FTS and vector-index extensions; concurrent reading of a database a native process is writing; a JGraphT adapter; Android (needs a buffer layer without `java.lang.foreign` and no run-time class definition).
 
