@@ -14,9 +14,15 @@ GRADLE := ./gradlew --no-daemon
 # --foreground keeps commands in the terminal's foreground process group. Plain timeout moves
 # them into a background group, where Gradle hangs after a build run from an interactive shell.
 TIMEOUT := timeout --foreground
+# make server-load defaults.
+comma := ,
+LOAD_URI = $(if $(URI),$(URI),bolt://localhost:7687)
+LOAD_CLIENTS = $(if $(CLIENTS),$(CLIENTS),1$(comma)4$(comma)16$(comma)64)
+LOAD_SECONDS = $(if $(SECONDS),$(SECONDS),30)
+LOAD_WARMUP = $(if $(WARMUP),$(WARMUP),5)
 
 .DEFAULT_GOAL := help
-.PHONY: help check-jdk build test allocation-test gc-test capacity-test integration-test check slow-check format check-format \
+.PHONY: help check-jdk build test server-dist server-run server-load allocation-test gc-test capacity-test integration-test check slow-check format check-format \
 	compatibility-fixtures differential-test dist fat-jar publish-local inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
@@ -43,6 +49,12 @@ help:
 	@echo "  dist                    launcher distribution in build/install/ladybug4j"
 	@echo "  fat-jar                 main/build/libs/ladybug4j-<version>-all.jar"
 	@echo "  publish-local           module jars, sources and a BOM in the Maven repository build/repo"
+	@echo "  server-dist             Bolt server distribution in server/build/install/ladybug4j-server"
+	@echo "  server-run DB=<dir> [USERS=\"name=password ...\"] [PORT=7687] [ARGS=\"...\"]"
+	@echo "                          serve a database to Bolt drivers (no USERS: anyone may connect)"
+	@echo "  server-load QUERY=<text> [URI=bolt://localhost:7687] [CLIENTS=1,4,16,64] [SECONDS=30] [WARMUP=5]"
+	@echo "              [LOAD_USER=<name> LOAD_PASSWORD=<pw>]"
+	@echo "                          queries per second and latency of many clients against a running server"
 	@echo "  inspect DB=<file>       offline format and catalog report of a database file"
 	@echo "  support-matrix          regenerate support-matrix.json"
 	@echo "  build-manifest          regenerate build-manifest.json"
@@ -143,6 +155,22 @@ fat-jar: check-jdk
 publish-local: check-jdk
 	$(TIMEOUT) 900s $(GRADLE) publishAllPublicationsToBuildRepository
 	@echo "repository: build/repo (group io.github.semyonsinchenko, BOM ladybug4j-bom)"
+
+server-dist: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) :server:installDist
+	@echo "server: server/build/install/ladybug4j-server/bin/ladybug4j-server"
+
+server-run: server-dist
+	@test -n "$(DB)" || { echo "usage: make server-run DB=<database dir> [USERS=\"name=password ...\"] [PORT=7687]"; exit 2; }
+	JAVA_HOME=$(JDK_HOME) server/build/install/ladybug4j-server/bin/ladybug4j-server \
+	  --ladybug4j.database.path=$(DB) --ladybug4j.bolt.port=$(or $(PORT),7687) \
+	  $(if $(USERS),$(foreach u,$(USERS),--ladybug4j.auth.users.$(firstword $(subst =, ,$(u)))=$(word 2,$(subst =, ,$(u)))),--ladybug4j.auth.mode=none) \
+	  $(ARGS)
+
+server-load: check-jdk
+	@test -n "$(QUERY)" || { echo "usage: make server-load QUERY=<text> [URI=...] [CLIENTS=1,4,16,64] [SECONDS=30]"; exit 2; }
+	$(TIMEOUT) 3600s $(GRADLE) -q :server:boltLoad \
+	  "-PloadArgs=$(LOAD_URI)|$(QUERY)|$(LOAD_CLIENTS)|$(LOAD_SECONDS)|$(LOAD_WARMUP)$(if $(LOAD_USER),|$(LOAD_USER)|$(LOAD_PASSWORD))"
 
 inspect: inspect-usage dist
 	$(TIMEOUT) 300s build/install/ladybug4j/bin/ladybug4j inspect "$(DB)"

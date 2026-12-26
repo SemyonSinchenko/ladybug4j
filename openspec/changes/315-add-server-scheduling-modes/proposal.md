@@ -32,3 +32,12 @@ already owns a pool cannot lend it.
 ## Impact
 
 `processor`, `main`, the server distribution.
+
+## Scope narrowed (2026-12-26)
+
+The maintainer asked for a minimal working Bolt server first (changes 314 and 315 together). This
+change ships the bounded admission queue (`max_queued_queries`, with an immediate retryable
+refusal), the server's admission settings and meters, and a multi-client load command with a
+local smoke. The fair pool across sessions, the I/O executor for remote reads, a scheduler
+interface and the measured comparison at 1, 4, 16 and 64 clients on the maintainer's hosts move to
+draft 356.

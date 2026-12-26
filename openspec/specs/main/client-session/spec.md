@@ -439,3 +439,24 @@ A database SHALL bound the executions of all its connections whose production ru
 #### Scenario: A waiting execution is cancelled
 - **WHEN** an execution waits for a slot and its connection is interrupted, or the database closes
 - **THEN** it fails with `LBJ-processor-execution-cancelled`, leaves the queue, and holds no slot
+
+### Requirement: Starting an execution without waiting
+The public `Connection` SHALL start an execution of a prepared statement and return its result without waiting for the first unit; the first `nextUnit` then waits as for any result. The public `QueryResult` SHALL answer, without waiting, whether its production ended successfully and every unit was taken.
+
+#### Scenario: A started result reports its end only when known
+- **WHEN** a query is started, then read unit by unit
+- **THEN** the start returns before production ends, the result is not exhausted while units remain, and it is exhausted once `nextUnit` returned the end
+
+### Requirement: Cause codes of client errors
+A `ClientException` SHALL carry a cause code: for an execution failure, `LBJ-client-value-overflow` for an aggregate overflow or an overflowing function value, `LBJ-client-value-conversion` or `LBJ-client-value-runtime` for the other function value errors, `LBJ-client-unsupported` when an unsupported-feature exception is anywhere in its cause chain, and otherwise the engine's diagnostic id; for every other error, its own error code. An unsupported feature reported before execution SHALL also carry `LBJ-client-unsupported`.
+
+#### Scenario: A division by zero keeps its value-error identity
+- **WHEN** a query divides an integer by zero while it runs
+- **THEN** the client error's code is the execution failure and its cause code is a `LBJ-client-value-` code
+
+### Requirement: Admission status through the public API
+The public `Database` SHALL report, without waiting, its query admission counters: the running limit, the executions running and queued now, and the executions admitted and timed out since open.
+
+#### Scenario: Admission counters grow with queries
+- **WHEN** a database without a running limit runs a query and then another
+- **THEN** its admission status shows limit 0, no running execution once the first result was read to its end, and more admitted executions after the second query than before

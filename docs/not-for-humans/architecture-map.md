@@ -33,6 +33,7 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
 | `:webhdfs` | byte-source plugin | `webhdfs://` and `swebhdfs://` byte sources (WebHDFS REST over the JDK HTTP client: HDFS name nodes, Apache Ozone HttpFS gateways); depends only on `:storage` and `:common`; only `:main` reads it, statically, for its support catalog; the distributable jar does not carry it |
 | `:arrow` | optional adapter | Arrow Java reader over the engine's Arrow C stream export (`ArrowResults.reader`); depends on `:main`; no engine module depends on it and the distributable jar does not carry it |
 | `:bolt` | optional plugin | Bolt 5.0-5.4 protocol over host-provided streams (`BoltConnection`) and the `bolt` result format; depends on `:main`; no engine module depends on it and the distributable jar does not carry it |
+| `:server` | distribution | Spring Boot application serving one database over Bolt (`BoltServer`), with TLS from SSL bundles, static users, health and metrics; a class-path application without a module descriptor or support entries; its runtime artifacts are listed in `server/server-dependencies.json` |
 | `:bom` | build/support project | published `java-platform` BOM pinning the published runtime modules and their locked third-party versions; no code, outside the runtime graph |
 | `build-logic` | build/support (included build) | convention plugins; not a runtime module |
 

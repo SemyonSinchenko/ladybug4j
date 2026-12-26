@@ -77,10 +77,12 @@ val scannedClassDirs = provider {
 }
 
 // ExhaustiveSwitchArchitectureTest analyzes the hand-written main sources of every Java subproject;
-// generated source directories under a build directory and the vendored :re2j are excluded.
+// generated source directories under a build directory, the vendored :re2j and the Spring Boot
+// :server distribution (compiled against Spring, which this test classpath does not carry) are
+// excluded.
 val scannedSourceRoots = provider {
     rootProject.subprojects
-        .filter { it.pluginManager.hasPlugin("java") && it.path != ":re2j" }
+        .filter { it.pluginManager.hasPlugin("java") && it.path != ":re2j" && it.path != ":server" }
         .flatMap { subproject ->
             val buildDir = subproject.layout.buildDirectory.get().asFile
             subproject.extensions.getByType<SourceSetContainer>().getByName("main").java.srcDirs

@@ -47,6 +47,7 @@ include("webhdfs")
 // The Arrow Java adapter: an optional module over the engine's own C Data export.
 include("arrow")
 include("bolt")
+include("server")
 // The published bill of materials (java-platform); see build-logic PublishPlugin.
 include("bom")
 

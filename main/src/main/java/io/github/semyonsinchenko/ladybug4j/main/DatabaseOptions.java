@@ -44,6 +44,9 @@ import java.time.Duration;
  * @param maxRunningQueries how many executions of all connections may produce results at once;
  *     later ones wait in arrival order for at most {@code memoryWaitTimeout}. {@code 0}, the
  *     default, admits every execution at once
+ * @param maxQueuedQueries how many executions may wait for a running slot at once; one more fails
+ *     at once with {@code LBJ-processor-admission-rejected}. {@code 0}, the default, bounds no
+ *     queue
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -59,7 +62,8 @@ public record DatabaseOptions(
     StorageProviders storageProviders,
     ByteSources byteSources,
     FunctionLibraries functionLibraries,
-    int maxRunningQueries) {
+    int maxRunningQueries,
+    int maxQueuedQueries) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -90,6 +94,10 @@ public record DatabaseOptions(
     if (memoryBudgetBytes <= 0) {
       throw new IllegalArgumentException(
           "memoryBudgetBytes must be positive: " + memoryBudgetBytes);
+    }
+    if (maxQueuedQueries < 0) {
+      throw new IllegalArgumentException(
+          "maxQueuedQueries must not be negative: " + maxQueuedQueries);
     }
     if (maxRunningQueries < 0) {
       throw new IllegalArgumentException(
@@ -125,6 +133,7 @@ public record DatabaseOptions(
         StorageProviders.builtIn(),
         ByteSources.builtIn(),
         FunctionLibraries.builtIn(),
+        0,
         0);
   }
 
@@ -186,7 +195,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -205,7 +215,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -224,7 +235,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -243,7 +255,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code codegen}. */
@@ -262,7 +275,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -281,7 +295,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
@@ -300,7 +315,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code optimizerRules}; see {@link OptimizerRules}. */
@@ -319,7 +335,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code resultFormats}; see {@link ResultFormats}. */
@@ -338,7 +355,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code storageProviders}; see {@link StorageProviders}. */
@@ -357,7 +375,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code spill}. */
@@ -376,7 +395,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code byteSources}; see {@link ByteSources}. */
@@ -395,7 +415,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with {@code functionLibraries}; see {@link FunctionLibraries}. */
@@ -414,7 +435,8 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 
   /** These options with at most {@code maxRunningQueries} executions running at once. */
@@ -433,6 +455,27 @@ public record DatabaseOptions(
         storageProviders,
         byteSources,
         functionLibraries,
-        maxRunningQueries);
+        maxRunningQueries,
+        maxQueuedQueries);
+  }
+
+  /** These options with at most {@code maxQueuedQueries} executions waiting for a slot. */
+  public DatabaseOptions withMaxQueuedQueries(int maxQueuedQueries) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries,
+        maxRunningQueries,
+        maxQueuedQueries);
   }
 }

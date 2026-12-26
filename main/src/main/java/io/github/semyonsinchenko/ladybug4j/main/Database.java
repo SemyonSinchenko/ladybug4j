@@ -120,7 +120,9 @@ public final class Database implements AutoCloseable {
       SpillManager spill) {
     this.options = options;
     this.memory = memory;
-    this.admission = new QueryAdmission(options.maxRunningQueries(), options.memoryWaitTimeout());
+    this.admission =
+        new QueryAdmission(
+            options.maxRunningQueries(), options.maxQueuedQueries(), options.memoryWaitTimeout());
     this.storageContext = storageContext;
     this.scope = scope;
     this.storageHandle = storageHandle;

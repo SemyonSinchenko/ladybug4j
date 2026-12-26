@@ -41,6 +41,9 @@ public class QueryExecutionException extends RuntimeException {
    */
   public static final String ADMISSION_TIMEOUT = "LBJ-processor-admission-timeout";
 
+  /** The stable diagnostic of an execution refused because the admission queue was full. */
+  public static final String ADMISSION_REJECTED = "LBJ-processor-admission-rejected";
+
   /** The stable diagnostic of an external cancellation or interrupt. */
   public static final String CANCELLED = "LBJ-processor-execution-cancelled";
 
@@ -162,6 +165,12 @@ public class QueryExecutionException extends RuntimeException {
    * An execution refused before it started because no admission slot freed within the wait; {@code
    * detail} names the limit and the wait.
    */
+  public static QueryExecutionException admissionRejected(String detail) {
+    return new QueryExecutionException(
+        ADMISSION_REJECTED, ADMISSION_REJECTED + ": " + detail, NO_OPERATOR, NO_PIPELINE, null);
+  }
+
+  /** An execution that waited for a running slot longer than the wait timeout. */
   public static QueryExecutionException admissionTimedOut(String detail) {
     return new QueryExecutionException(
         ADMISSION_TIMEOUT, ADMISSION_TIMEOUT + ": " + detail, NO_OPERATOR, NO_PIPELINE, null);

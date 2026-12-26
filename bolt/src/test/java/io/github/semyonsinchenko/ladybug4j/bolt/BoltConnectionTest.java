@@ -190,7 +190,8 @@ class BoltConnectionTest {
         responses, SUCCESS, SUCCESS, SUCCESS, RECORD, RECORD, SUCCESS, RECORD, RECORD, RECORD,
         SUCCESS);
     Map<String, Object> hello = responses.get(1).metadata();
-    assertTrue(((String) hello.get("server")).startsWith("Ladybug4j/"));
+    assertTrue(((String) hello.get("server")).startsWith("Neo4j/5.26.0 compatible"));
+    assertTrue(((String) hello.get("server")).contains("Ladybug4j/"));
     assertTrue(((String) hello.get("connection_id")).startsWith("bolt-"));
     assertEquals(List.of("id"), responses.get(3).metadata().get("fields"));
     assertEquals(List.of(1_000_000L), responses.get(4).values());

@@ -20,6 +20,7 @@ final class BoltErrors {
   static final String TIMED_OUT = "Neo.ClientError.Transaction.TransactionTimedOut";
   static final String MEMORY = "Neo.TransientError.General.TransactionMemoryLimit";
   static final String BUSY = "Neo.TransientError.Statement.ExecutionTimeout";
+  static final String QUEUE_FULL = "Neo.TransientError.Request.NoThreadsAvailable";
   static final String EXECUTION_FAILED = "Neo.DatabaseError.Statement.ExecutionFailed";
   static final String UNKNOWN = "Neo.DatabaseError.General.UnknownError";
   static final String UNAUTHORIZED = "Neo.ClientError.Security.Unauthorized";
@@ -48,6 +49,7 @@ final class BoltErrors {
       case "LBJ-processor-execution-timeout" -> TIMED_OUT;
       case "LBJ-processor-memory-limit" -> MEMORY;
       case "LBJ-processor-admission-timeout" -> BUSY;
+      case "LBJ-processor-admission-rejected" -> QUEUE_FULL;
       case "LBJ-processor-execution-failed" -> EXECUTION_FAILED;
       default -> UNKNOWN;
     };

@@ -83,6 +83,30 @@ public final class Database implements AutoCloseable {
     }
   }
 
+  /**
+   * The query admission counters: the {@code max_running_queries} limit ({@code 0} for none), the
+   * executions producing now and waiting for a slot, and the executions admitted, rejected because
+   * the queue was full, and timed out since open.
+   */
+  public record AdmissionStatus(
+      int limit, int running, int queued, long admitted, long rejected, long timedOut) {}
+
+  /** The database's query admission counters now; never waits. */
+  public AdmissionStatus admissionStatus() {
+    try {
+      var status = engine.admissionStatus();
+      return new AdmissionStatus(
+          status.limit(),
+          status.running(),
+          status.queued(),
+          status.admitted(),
+          status.rejected(),
+          status.timedOut());
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
   /** Closes the database; results already read stay valid until closed. Idempotent. */
   @Override
   public void close() {

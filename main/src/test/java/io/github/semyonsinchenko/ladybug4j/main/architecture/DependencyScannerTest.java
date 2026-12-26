@@ -434,6 +434,8 @@ class DependencyScannerTest {
     }
     // bom is the published java-platform project: no sources, no module descriptor.
     included.remove("bom");
+    // server is the Spring Boot distribution: a class-path application without a module descriptor.
+    included.remove("server");
     assertEquals(new TreeSet<>(PROJECT_MODULES), included);
   }
 

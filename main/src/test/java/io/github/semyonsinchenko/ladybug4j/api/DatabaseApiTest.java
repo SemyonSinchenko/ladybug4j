@@ -306,6 +306,13 @@ class DatabaseApiTest {
         assertEquals(250, rows);
         assertTrue(result.isExhausted());
       }
+      Database.AdmissionStatus admission = database.admissionStatus();
+      assertEquals(0, admission.limit());
+      assertEquals(0, admission.running());
+      assertTrue(admission.admitted() >= 1);
+      try (QueryResult ignored = connection.query("MATCH (p:Person) RETURN p.ID")) {
+        assertTrue(database.admissionStatus().admitted() > admission.admitted());
+      }
     }
   }
 

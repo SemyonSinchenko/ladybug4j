@@ -24,18 +24,18 @@ class QueryAdmissionTest {
 
   @Test
   void withoutALimitEveryExecutionIsAdmittedAtOnceAndCounted() {
-    QueryAdmission admission = new QueryAdmission(0, LONG_WAIT);
+    QueryAdmission admission = new QueryAdmission(0, 0, LONG_WAIT);
     admission.acquire(new QueryAdmission.Waiter());
     admission.acquire(new QueryAdmission.Waiter());
-    assertEquals(new QueryAdmission.Status(0, 2, 0, 2, 0), admission.status());
+    assertEquals(new QueryAdmission.Status(0, 2, 0, 2, 0, 0), admission.status());
     admission.release();
     admission.release();
-    assertEquals(new QueryAdmission.Status(0, 0, 0, 2, 0), admission.status());
+    assertEquals(new QueryAdmission.Status(0, 0, 0, 2, 0, 0), admission.status());
   }
 
   @Test
   void waitersGetFreedSlotsInArrivalOrder() throws Exception {
-    QueryAdmission admission = new QueryAdmission(1, LONG_WAIT);
+    QueryAdmission admission = new QueryAdmission(1, 0, LONG_WAIT);
     admission.acquire(new QueryAdmission.Waiter());
     CompletableFuture<Void> first = acquireAsync(admission, new QueryAdmission.Waiter());
     awaitTrue(() -> admission.status().queued() == 1);
@@ -44,18 +44,38 @@ class QueryAdmissionTest {
 
     admission.release();
     first.get(10, TimeUnit.SECONDS);
-    assertEquals(new QueryAdmission.Status(1, 1, 1, 2, 0), admission.status());
+    assertEquals(new QueryAdmission.Status(1, 1, 1, 2, 0, 0), admission.status());
     assertTrue(!second.isDone(), "the second waiter still waits behind the first");
 
     admission.release();
     second.get(10, TimeUnit.SECONDS);
     admission.release();
-    assertEquals(new QueryAdmission.Status(1, 0, 0, 3, 0), admission.status());
+    assertEquals(new QueryAdmission.Status(1, 0, 0, 3, 0, 0), admission.status());
+  }
+
+  @Test
+  void aFullQueueRejectsAtOnce() throws Exception {
+    QueryAdmission admission = new QueryAdmission(1, 1, LONG_WAIT);
+    admission.acquire(new QueryAdmission.Waiter());
+    CompletableFuture<Void> waiting = acquireAsync(admission, new QueryAdmission.Waiter());
+    awaitTrue(() -> admission.status().queued() == 1);
+    long start = System.nanoTime();
+    QueryExecutionException failure =
+        assertThrows(
+            QueryExecutionException.class, () -> admission.acquire(new QueryAdmission.Waiter()));
+    assertEquals(QueryExecutionException.ADMISSION_REJECTED, failure.diagnosticId());
+    assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5), "rejected without waiting");
+    assertEquals(new QueryAdmission.Status(1, 1, 1, 1, 1, 0), admission.status());
+
+    admission.release();
+    waiting.get(10, TimeUnit.SECONDS);
+    admission.release();
+    assertEquals(new QueryAdmission.Status(1, 0, 0, 2, 1, 0), admission.status());
   }
 
   @Test
   void aWaiterFailsWithTheAdmissionDiagnosticAfterTheWait() {
-    QueryAdmission admission = new QueryAdmission(1, Duration.ofMillis(100));
+    QueryAdmission admission = new QueryAdmission(1, 0, Duration.ofMillis(100));
     admission.acquire(new QueryAdmission.Waiter());
     long start = System.nanoTime();
     QueryExecutionException failure =
@@ -63,12 +83,12 @@ class QueryAdmissionTest {
             QueryExecutionException.class, () -> admission.acquire(new QueryAdmission.Waiter()));
     assertEquals(QueryExecutionException.ADMISSION_TIMEOUT, failure.diagnosticId());
     assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(100));
-    assertEquals(new QueryAdmission.Status(1, 1, 0, 1, 1), admission.status());
+    assertEquals(new QueryAdmission.Status(1, 1, 0, 1, 0, 1), admission.status());
   }
 
   @Test
   void cancellingAWaiterOrClosingEndsItsWaitWithTheCancellationDiagnostic() throws Exception {
-    QueryAdmission admission = new QueryAdmission(1, LONG_WAIT);
+    QueryAdmission admission = new QueryAdmission(1, 0, LONG_WAIT);
     admission.acquire(new QueryAdmission.Waiter());
     QueryAdmission.Waiter cancelled = new QueryAdmission.Waiter();
     CompletableFuture<Void> waiting = acquireAsync(admission, cancelled);
@@ -80,7 +100,7 @@ class QueryAdmissionTest {
     awaitTrue(() -> admission.status().queued() == 1);
     admission.close();
     assertCancelled(closing);
-    assertEquals(new QueryAdmission.Status(1, 1, 0, 1, 0), admission.status());
+    assertEquals(new QueryAdmission.Status(1, 1, 0, 1, 0, 0), admission.status());
     QueryExecutionException afterClose =
         assertThrows(
             QueryExecutionException.class, () -> admission.acquire(new QueryAdmission.Waiter()));

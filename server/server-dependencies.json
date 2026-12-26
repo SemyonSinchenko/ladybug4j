@@ -1,0 +1,261 @@
+{
+  "schema": "ladybug4j.server-dependencies/1",
+  "comment": "The reviewed runtime artifacts of the server distribution (change 314), checked by :server:checkServerDependencies. The server is exempt from the engine allowlist (runtime-dependencies.json) and its jar budgets; licenses are SPDX expressions taken from each artifact's POM.",
+  "artifacts": [
+    {
+      "module": "ch.qos.logback:logback-classic",
+      "version": "1.6.8",
+      "license": "EPL-2.0 OR LGPL-2.1-only"
+    },
+    {
+      "module": "ch.qos.logback:logback-core",
+      "version": "1.6.8",
+      "license": "EPL-2.0 OR LGPL-2.1-only"
+    },
+    {
+      "module": "com.fasterxml.jackson.core:jackson-annotations",
+      "version": "2.21",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "com.google.flatbuffers:flatbuffers-java",
+      "version": "25.2.10",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "commons-logging:commons-logging",
+      "version": "1.4.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "io.micrometer:micrometer-commons",
+      "version": "1.18.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "io.micrometer:micrometer-core",
+      "version": "1.18.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "io.micrometer:micrometer-jakarta9",
+      "version": "1.18.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "io.micrometer:micrometer-observation",
+      "version": "1.18.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "jakarta.annotation:jakarta.annotation-api",
+      "version": "3.0.0",
+      "license": "EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0"
+    },
+    {
+      "module": "org.antlr:antlr4-runtime",
+      "version": "4.13.2",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "module": "org.apache.logging.log4j:log4j-api",
+      "version": "2.26.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.apache.logging.log4j:log4j-to-slf4j",
+      "version": "2.26.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.apache.tomcat.embed:tomcat-embed-core",
+      "version": "11.0.30",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.apache.tomcat.embed:tomcat-embed-el",
+      "version": "11.0.30",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.apache.tomcat.embed:tomcat-embed-websocket",
+      "version": "11.0.30",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.hdrhistogram:HdrHistogram",
+      "version": "2.2.2",
+      "license": "CC0-1.0 OR BSD-2-Clause"
+    },
+    {
+      "module": "org.jspecify:jspecify",
+      "version": "1.0.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.slf4j:jul-to-slf4j",
+      "version": "2.0.20",
+      "license": "MIT"
+    },
+    {
+      "module": "org.slf4j:slf4j-api",
+      "version": "2.0.20",
+      "license": "MIT"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-actuator",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-actuator-autoconfigure",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-autoconfigure",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-health",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-http-converter",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-jackson",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-micrometer-metrics",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-micrometer-observation",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-servlet",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-actuator",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-jackson",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-logging",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-micrometer-metrics",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-tomcat",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-tomcat-runtime",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-starter-web",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-tomcat",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-web-server",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework.boot:spring-boot-webmvc",
+      "version": "4.2.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-aop",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-beans",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-context",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-core",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-expression",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-web",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.springframework:spring-webmvc",
+      "version": "7.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "org.yaml:snakeyaml",
+      "version": "2.7",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "tools.jackson.core:jackson-core",
+      "version": "3.1.9",
+      "license": "Apache-2.0"
+    },
+    {
+      "module": "tools.jackson.core:jackson-databind",
+      "version": "3.1.9",
+      "license": "Apache-2.0"
+    }
+  ]
+}

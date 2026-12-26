@@ -31,6 +31,8 @@ import java.util.Map;
  *   <tr><td>{@code max_running_queries}</td><td>how many queries of all connections may run at
  *       once; later ones wait their turn as long as for memory, then fail. {@code 0} for no
  *       limit</td><td>{@code 0}</td></tr>
+ *   <tr><td>{@code max_queued_queries}</td><td>how many queries may wait for their turn at once;
+ *       one more fails at once. {@code 0} for no limit</td><td>{@code 0}</td></tr>
  *   <tr><td>{@code threads}</td><td>worker threads; {@code 0} for one per processor</td>
  *       <td>{@code 0}</td></tr>
  *   <tr><td>{@code codegen}</td><td>{@code INTERPRETED}, {@code EAGER}, {@code TIERED},
@@ -76,7 +78,8 @@ public final class DatabaseOptions {
     EXCLUSIVE_READS(Kind.BOOLEAN),
     DISCOVER_PLUGINS(Kind.BOOLEAN),
     STORAGE_PROVIDER(Kind.TEXT),
-    MAX_RUNNING_QUERIES(Kind.INT);
+    MAX_RUNNING_QUERIES(Kind.INT),
+    MAX_QUEUED_QUERIES(Kind.INT);
 
     private final Kind kind;
 
@@ -378,6 +381,9 @@ public final class DatabaseOptions {
       }
       if (settings.containsKey(Key.MAX_RUNNING_QUERIES.text())) {
         engine = engine.withMaxRunningQueries((int) longOr(Key.MAX_RUNNING_QUERIES, 0));
+      }
+      if (settings.containsKey(Key.MAX_QUEUED_QUERIES.text())) {
+        engine = engine.withMaxQueuedQueries((int) longOr(Key.MAX_QUEUED_QUERIES, 0));
       }
       if (settings.containsKey(Key.EXCLUSIVE_READS.text())) {
         engine =

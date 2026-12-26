@@ -1,4 +1,10 @@
-## ADDED Requirements
+# protocol Specification
+
+## Purpose
+
+The optional Bolt plugin: a result format that encodes rows as Bolt records and a transport-free Bolt 5.0-5.4 session that serves a database to Bolt drivers over streams a host provides.
+
+## Requirements
 
 ### Requirement: Bolt plugin module
 The Bolt protocol SHALL live in the optional subproject `bolt` (module `io.github.semyonsinchenko.ladybug4j.bolt`), which depends only on `main`, `processor`, `common` and the JDK. No engine module SHALL depend on it, and the distributable jar SHALL NOT carry it. It SHALL register its result format through the platform service loader and offer it for explicit registration. Its protocol core SHALL run one session over an input and an output stream the host provides and SHALL open no socket.
@@ -23,7 +29,7 @@ The `bolt` result format SHALL write each result row as one complete, chunk-fram
 - **THEN** the encoder allocates no heap bytes per round beyond the allocation helper's tolerance, and no encoder method exceeds 1,000 bytes of bytecode
 
 ### Requirement: Bolt session protocol
-A Bolt session SHALL accept the handshake magic and four version proposals and SHALL answer the highest Bolt 5 minor version at or below 4 that a proposal's range covers, or zero and end the session. Bolt 5.0 SHALL authenticate in `HELLO`, Bolt 5.1 and later in `LOGON`, through the host's authenticator; a refused token SHALL be answered with `Neo.ClientError.Security.Unauthorized` and end the session. The session SHALL answer `RUN` once the statement is prepared and its execution started, with its field names, before the first record exists. `PULL n` SHALL send at most `n` records (all for `-1`) and SHALL report `has_more: false`, with the summary `type`, `t_last` and `db`, only when the end of the result is known without waiting; otherwise it SHALL report `has_more: true`. `DISCARD` SHALL skip records the same way. `BEGIN`, `COMMIT` and `ROLLBACK` SHALL group read-only statements without effect, and a `RUN` inside them SHALL report a `qid`. `ROUTE` SHALL return one address for the `ROUTE`, `READ` and `WRITE` roles. After a `FAILURE` every message except `RESET` and `GOODBYE` SHALL be answered with `IGNORED`, and `RESET` SHALL cancel and close any open result and return the session to ready. A malformed, unknown, oversized or out-of-state message SHALL be answered with `Neo.ClientError.Request.Invalid` and end the session. When the session ends for any reason, it SHALL cancel and close its open result, the unit in hand and its connection.
+A Bolt session SHALL accept the handshake magic and four version proposals and SHALL answer the highest Bolt 5 minor version at or below 4 that a proposal's range covers, or zero and end the session. The `HELLO` answer SHALL name the server agent `Neo4j/5.26.0 compatible graph database server - Ladybug4j/<version>`, because the official Java driver refuses an agent that does not start with `Neo4j/`. Bolt 5.0 SHALL authenticate in `HELLO`, Bolt 5.1 and later in `LOGON`, through the host's authenticator; a refused token SHALL be answered with `Neo.ClientError.Security.Unauthorized` and end the session. The session SHALL answer `RUN` once the statement is prepared and its execution started, with its field names, before the first record exists. `PULL n` SHALL send at most `n` records (all for `-1`) and SHALL report `has_more: false`, with the summary `type`, `t_last` and `db`, only when the end of the result is known without waiting; otherwise it SHALL report `has_more: true`. `DISCARD` SHALL skip records the same way. `BEGIN`, `COMMIT` and `ROLLBACK` SHALL group read-only statements without effect, and a `RUN` inside them SHALL report a `qid`. `ROUTE` SHALL return one address for the `ROUTE`, `READ` and `WRITE` roles. After a `FAILURE` every message except `RESET` and `GOODBYE` SHALL be answered with `IGNORED`, and `RESET` SHALL cancel and close any open result and return the session to ready. A malformed, unknown, oversized or out-of-state message SHALL be answered with `Neo.ClientError.Request.Invalid` and end the session. When the session ends for any reason, it SHALL cancel and close its open result, the unit in hand and its connection.
 
 #### Scenario: Version negotiation
 - **WHEN** a client proposes 5.8 with a range of 8, or 5.2 alone, or only 4.4 and 3.0
@@ -40,6 +46,10 @@ A Bolt session SHALL accept the handshake magic and four version proposals and S
 #### Scenario: A session that ends inside a result releases it
 - **WHEN** a client pulls one record of a large result and the input ends
 - **THEN** the session closes the result and its connection, and the next session runs normally
+
+#### Scenario: The official Java driver accepts the server
+- **WHEN** the official Neo4j Java driver verifies connectivity to a Bolt session
+- **THEN** the session's agent starts with `Neo4j/` and names `Ladybug4j/` with the build version, and the driver proceeds to authenticate
 
 ### Requirement: Bolt status codes
 Engine failures SHALL map to Neo4j status codes by the client error's cause code first and its error code second: unsupported features to `Neo.ClientError.Statement.UnsupportedOperationError`; value overflow and runtime value errors to `Neo.ClientError.Statement.ArithmeticError`; value conversion errors and invalid arguments to `Neo.ClientError.Statement.ArgumentError`; parser errors to `Neo.ClientError.Statement.SyntaxError`; binder errors to `Neo.ClientError.Statement.SemanticError`; cancellation to `Neo.ClientError.Transaction.Terminated`; execution timeouts to `Neo.ClientError.Transaction.TransactionTimedOut`; the memory limit to `Neo.TransientError.General.TransactionMemoryLimit`; the admission timeout to `Neo.TransientError.Statement.ExecutionTimeout`; other execution failures to `Neo.DatabaseError.Statement.ExecutionFailed`; and anything else to `Neo.DatabaseError.General.UnknownError`.

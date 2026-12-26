@@ -13,20 +13,25 @@ import java.util.concurrent.locks.ReentrantLock;
  * closes, at the end of production (a stream parked on a slow consumer keeps its slot, because it
  * keeps its memory). Executions beyond the limit wait in first-come order for at most the wait
  * timeout and then fail with {@link QueryExecutionException#ADMISSION_TIMEOUT}; a waiter cancelled
- * by its connection or by the database's close fails with the cancellation diagnostic. A limit of
- * zero admits every execution at once and only counts.
+ * by its connection or by the database's close fails with the cancellation diagnostic. With a queue
+ * bound, an execution that finds that many already waiting fails at once with {@link
+ * QueryExecutionException#ADMISSION_REJECTED}, so a server sheds load instead of letting waits pile
+ * up. A limit of zero admits every execution at once and only counts; a queue bound of zero bounds
+ * nothing.
  *
  * <p>Threading: every method is safe from any thread; waits are bounded by the wait timeout.
  */
 public final class QueryAdmission {
 
   private final int limit;
+  private final int maxQueued;
   private final long waitNanos;
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition changed = lock.newCondition();
   private final ArrayDeque<Waiter> queue = new ArrayDeque<>();
   private int running;
   private long admitted;
+  private long rejected;
   private long timedOut;
   private boolean closed;
 
@@ -43,15 +48,19 @@ public final class QueryAdmission {
    * @param running executions holding a slot: from admission to the end of their production
    * @param queued executions waiting for a slot
    * @param admitted executions given a slot since the database opened
+   * @param rejected executions that failed with {@code LBJ-processor-admission-rejected}
    * @param timedOut executions that failed with {@code LBJ-processor-admission-timeout}
    */
-  public record Status(int limit, int running, int queued, long admitted, long timedOut) {}
+  public record Status(
+      int limit, int running, int queued, long admitted, long rejected, long timedOut) {}
 
-  QueryAdmission(int limit, Duration wait) {
-    if (limit < 0) {
-      throw new IllegalArgumentException("admission limit must not be negative: " + limit);
+  QueryAdmission(int limit, int maxQueued, Duration wait) {
+    if (limit < 0 || maxQueued < 0) {
+      throw new IllegalArgumentException(
+          "admission limit and queue bound must not be negative: " + limit + ", " + maxQueued);
     }
     this.limit = limit;
+    this.maxQueued = maxQueued;
     this.waitNanos = wait.toNanos();
   }
 
@@ -73,6 +82,11 @@ public final class QueryAdmission {
         running++;
         admitted++;
         return;
+      }
+      if (maxQueued > 0 && queue.size() >= maxQueued) {
+        rejected++;
+        throw QueryExecutionException.admissionRejected(
+            limit + " executions were running and " + maxQueued + " were waiting");
       }
       queue.addLast(waiter);
       long remaining = waitNanos;
@@ -148,7 +162,7 @@ public final class QueryAdmission {
   Status status() {
     lock.lock();
     try {
-      return new Status(limit, running, queue.size(), admitted, timedOut);
+      return new Status(limit, running, queue.size(), admitted, rejected, timedOut);
     } finally {
       lock.unlock();
     }

@@ -47,6 +47,14 @@ public final class BoltConnection implements AutoCloseable {
   /** The largest client message accepted, so a hostile length cannot exhaust memory. */
   static final int MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 
+  /**
+   * The {@code HELLO} server agent before the build version. The official Java driver refuses a
+   * server whose agent does not start with {@code Neo4j/}; other Bolt servers (Memgraph) announce
+   * themselves the same way. 5.26 is the Neo4j release line whose drivers speak Bolt 5.4.
+   */
+  static final String SERVER_AGENT_PREFIX =
+      "Neo4j/5.26.0 compatible graph database server - Ladybug4j/";
+
   private static final AtomicLong CONNECTION_IDS = new AtomicLong();
 
   private static final int HELLO = 0x01;
@@ -313,7 +321,7 @@ public final class BoltConnection implements AutoCloseable {
       state = State.AUTHENTICATION;
     }
     Map<String, Object> metadata = new LinkedHashMap<>();
-    metadata.put("server", "Ladybug4j/" + Launcher.version());
+    metadata.put("server", SERVER_AGENT_PREFIX + Launcher.version());
     metadata.put("connection_id", connectionId);
     metadata.put("hints", Map.of());
     success(output, metadata);

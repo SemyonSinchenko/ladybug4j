@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: ladybug4j-server
+  main:
+    banner-mode: "off"
+
+# The HTTP port serves only the operations endpoints below.
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+
+ladybug4j:
+  bolt:
+    host: localhost
+    port: 7687
+    max-connections: 100
+    idle-timeout: 10m
+    shutdown-timeout: 30s
+  auth:
+    mode: static
