@@ -298,11 +298,11 @@ public final class PhysicalMapper {
 
   private static void rejectHashJoin(LogicalOperator.HashJoin join) {
     // An optional leg or a subquery correlated through a value: both sides of each condition share
-    // one scalar key type of the shared hash table.
+    // one key type of the shared hash table; a nested key is probed one flat tuple at a time.
     for (JoinCondition condition : join.valueConditions()) {
       LogicalType probeType = condition.probeKey().type();
       LogicalType buildType = condition.buildKey().type();
-      KeyShape shape = KeyShape.ofOrNull(buildType);
+      KeyShape shape = KeyShape.storedOrNull(buildType);
       if (!probeType.equals(buildType)) {
         throw HashJoin.reject(
             "HASH_JOIN key "
@@ -315,7 +315,7 @@ public final class PhysicalMapper {
                 + buildType);
       }
       if (shape == null
-          || shape.nested()
+          || shape.nested() && JoinShape.of(join).unflatKey()
           || buildType.id() == LogicalTypeId.NODE
           || buildType.id() == LogicalTypeId.REL
           || buildType.id() == LogicalTypeId.RECURSIVE_REL) {
@@ -2801,15 +2801,51 @@ public final class PhysicalMapper {
     if (out.vectorPosition() != 0) {
       throw new PlannerInvariantException("UNWIND alias is not slot 0 of its group");
     }
-    return register(
-        new Unwind(
-            nextId(),
-            top,
-            list,
-            out.chunkPosition(),
-            VectorLayouts.of(unwind.out()),
-            PipelineLayout.groupsInScope(unwind.schema()),
-            "list=" + unwind.in().render() + " at " + list + " out=chunk " + out.chunkPosition()));
+    PhysicalOperator unwound =
+        register(
+            new Unwind(
+                nextId(),
+                top,
+                list,
+                out.chunkPosition(),
+                VectorLayouts.of(unwind.out()),
+                PipelineLayout.groupsInScope(unwind.schema()),
+                "list="
+                    + unwind.in().render()
+                    + " at "
+                    + list
+                    + " out=chunk "
+                    + out.chunkPosition()));
+    if (unwind.fields().isEmpty()) {
+      return unwound;
+    }
+    // An unwound collected node: a projection reads its internal ID and properties from each
+    // element's fields into the unwound chunk.
+    Schema output = unwind.schema();
+    List<String> names = new ArrayList<>();
+    List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
+    for (int f = 0; f < unwind.fields().size(); f++) {
+      BoundExpression value = unwind.fieldValues().get(f);
+      DataPos field = layout.position(unwind.fields().get(f));
+      if (field.chunkPosition() != out.chunkPosition()) {
+        throw new PlannerInvariantException("UNWIND node field outside the unwound chunk");
+      }
+      names.add(value.render());
+      computed.add(
+          new ExpressionStageRegion.Computed(
+              ExpressionMapper.map(value, layout.inputs(output)), field, false));
+    }
+    Projection projection =
+        register(
+            new Projection(
+                nextId(),
+                unwound,
+                names,
+                computed,
+                new int[0],
+                PipelineLayout.groupsInScope(output)));
+    inputFlatChunks.put(projection, layout.flatChunks(output));
+    return projection;
   }
 
   private PhysicalOperator limit(LogicalOperator.Limit limit, PipelineLayout layout) {
@@ -3104,6 +3140,22 @@ public final class PhysicalMapper {
     return true;
   }
 
+  /**
+   * The {@code _ID} field of a node or relationship struct a {@code COLLECT(DISTINCT)} dedups by.
+   */
+  private static int collectIdField(LogicalType element) {
+    if ((element.id() == LogicalTypeId.NODE || element.id() == LogicalTypeId.REL)
+        && element.extraTypeInfo() instanceof LogicalType.StructTypeInfo struct) {
+      for (int f = 0; f < struct.fields().size(); f++) {
+        if (struct.fields().get(f).name().equals("_ID")) {
+          return f;
+        }
+      }
+    }
+    throw new PlannerInvariantException(
+        "COLLECT(DISTINCT) over " + element + " is not implemented");
+  }
+
   private PhysicalOperator aggregate(LogicalOperator.Aggregate aggregate, PipelineLayout layout) {
     Schema input = aggregate.child().schema();
     PipelineLayout childLayout = new PipelineLayout(input);
@@ -3125,6 +3177,7 @@ public final class PhysicalMapper {
     }
     List<AggregateSpec> specs = new ArrayList<>();
     int offset = 0;
+    int elementGroup = 0;
     for (AggregateFunctionExpression function : aggregate.aggregates()) {
       BoundExpression argument =
           function.children().isEmpty() ? null : function.children().getFirst();
@@ -3135,6 +3188,14 @@ public final class PhysicalMapper {
               function.overload(),
               argumentType == null ? null : argumentType.physicalType(),
               offset);
+      boolean distinct = function.distinct();
+      if (state.collectsNested()) {
+        // A nested COLLECT keeps its elements in its own store; DISTINCT over a node or a
+        // relationship dedups by the element's _ID field when the list is written.
+        int idField = distinct ? collectIdField(argumentType) : -1;
+        state = state.collectingInto(elementGroup++, idField);
+        distinct = false;
+      }
       offset += state.stateBytes();
       List<Integer> multiplicity = new ArrayList<>();
       for (int group : unflatGroups) {
@@ -3146,7 +3207,7 @@ public final class PhysicalMapper {
           new AggregateSpec(
               function.render(),
               state,
-              function.distinct(),
+              distinct,
               argumentType,
               argumentPosition,
               multiplicity.stream().mapToInt(Integer::intValue).toArray(),

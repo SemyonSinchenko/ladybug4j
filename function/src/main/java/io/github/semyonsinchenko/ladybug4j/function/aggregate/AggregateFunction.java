@@ -73,6 +73,19 @@ public final class AggregateFunction {
   /** A {@code COLLECT} element's stored width ({@link CollectLists#elementWidth}); 0 otherwise. */
   private final int collectWidth;
 
+  /**
+   * A nested {@code COLLECT}'s element group, the index of its {@link ElementStore} in every state
+   * area ({@link AggregateEntries#defineElements}); -1 otherwise, and until {@link
+   * #collectingInto}.
+   */
+  private final int elementGroup;
+
+  /**
+   * The internal-ID field of a {@code DISTINCT} nested {@code COLLECT}'s node or relationship
+   * elements, whose repeats are dropped when the list is written; -1 otherwise.
+   */
+  private final int idField;
+
   /** A {@code PLUGIN} aggregate's definitions; null otherwise. */
   private final PluginAggregate plugin;
 
@@ -118,17 +131,71 @@ public final class AggregateFunction {
 
   private AggregateFunction(
       AggregateKind kind, PhysicalTypeId argument, int offset, PluginAggregate plugin) {
+    this(kind, argument, offset, plugin, -1, -1);
+  }
+
+  private AggregateFunction(
+      AggregateKind kind,
+      PhysicalTypeId argument,
+      int offset,
+      PluginAggregate plugin,
+      int elementGroup,
+      int idField) {
     this.plugin = plugin;
     this.kind = kind;
     this.argument = argument;
     this.valueWidth = valueWidth(kind, argument);
     this.valueType =
-        kind == AggregateKind.COUNT_STAR || kind == AggregateKind.COUNT
+        kind == AggregateKind.COUNT_STAR
+                || kind == AggregateKind.COUNT
+                || collectsNested(kind, argument)
             ? null
             : valueType(kind, argument);
-    this.collectWidth = kind == AggregateKind.COLLECT ? CollectLists.elementWidth(valueType) : 0;
+    this.collectWidth =
+        kind != AggregateKind.COLLECT
+            ? 0
+            : valueType == null ? CollectLists.NESTED_WIDTH : CollectLists.elementWidth(valueType);
     this.first = offset;
     this.second = offset + valueWidth;
+    this.elementGroup = elementGroup;
+    this.idField = idField;
+  }
+
+  /**
+   * This nested {@code COLLECT} storing its elements in element group {@code group}; with {@code
+   * idField} at least 0 a {@code DISTINCT} collection of nodes or relationships whose internal ID
+   * is that field.
+   *
+   * @throws IllegalStateException for any other aggregate
+   */
+  public AggregateFunction collectingInto(int group, int idField) {
+    if (!collectsNested()) {
+      throw new IllegalStateException(kind + " over " + argument + " stores no elements");
+    }
+    return new AggregateFunction(kind, argument, first, plugin, group, idField);
+  }
+
+  /**
+   * The element group of a nested {@code COLLECT}.
+   *
+   * @throws IllegalStateException before {@link #collectingInto} gave it one
+   */
+  public int elementGroup() {
+    if (elementGroup < 0) {
+      throw new IllegalStateException("COLLECT over " + argument + " has no element group");
+    }
+    return elementGroup;
+  }
+
+  /** Whether this is a {@code COLLECT} over nested values, kept in an {@link ElementStore}. */
+  public boolean collectsNested() {
+    return collectsNested(kind, argument);
+  }
+
+  /** Whether {@code kind} over {@code argument} is a {@code COLLECT} over nested values. */
+  public static boolean collectsNested(AggregateKind kind, PhysicalTypeId argument) {
+    return kind == AggregateKind.COLLECT
+        && (argument == PhysicalTypeId.STRUCT || argument == PhysicalTypeId.LIST);
   }
 
   /** The state bytes one entry of {@code kind} over {@code argument} takes. */
@@ -166,7 +233,9 @@ public final class AggregateFunction {
         yield Long.BYTES;
       }
       case COLLECT -> {
-        valueType(kind, argument);
+        if (!collectsNested(kind, argument)) {
+          valueType(kind, argument);
+        }
         yield 16;
       }
       case MIN, MAX ->
@@ -291,6 +360,11 @@ public final class AggregateFunction {
     }
     if (kind == AggregateKind.MIN || kind == AggregateKind.MAX) {
       offerEach(entries, count, argument, positions);
+      return;
+    }
+    if (kind == AggregateKind.COLLECT && valueType == null) {
+      CollectLists.appendNestedEach(
+          entries, count, argument, positions, multiplicity, elementGroup(), first, second);
       return;
     }
     if (kind == AggregateKind.COLLECT) {
@@ -869,7 +943,19 @@ public final class AggregateFunction {
       case COUNT -> addCount(entries, index, first, countInput(selection, argument, multiplicity));
       case SUM, AVG -> sumAll(entries, index, argument.view(), positions, count, multiplicity);
       case MIN, MAX -> offerAll(entries, index, argument.view(), positions, count);
-      case COLLECT ->
+      case COLLECT -> {
+        if (valueType == null) {
+          CollectLists.appendNestedAll(
+              entries,
+              index,
+              argument.view(),
+              positions,
+              count,
+              multiplicity,
+              elementGroup(),
+              first,
+              second);
+        } else {
           CollectLists.appendAll(
               entries,
               index,
@@ -881,6 +967,8 @@ public final class AggregateFunction {
               collectWidth,
               first,
               second);
+        }
+      }
       case PLUGIN -> {
         VectorView view = argument.view();
         for (int i = 0; i < count; i++) {
@@ -1308,7 +1396,13 @@ public final class AggregateFunction {
           offerStored(target, to, source, from);
         }
       }
-      case COLLECT -> CollectLists.combine(target, to, source, from, collectWidth, first, second);
+      case COLLECT -> {
+        if (valueType == null) {
+          CollectLists.combineNested(target, to, source, from, elementGroup(), first, second);
+        } else {
+          CollectLists.combine(target, to, source, from, collectWidth, first, second);
+        }
+      }
       case PLUGIN -> {
         if (bit(source, from, second)) {
           long state = readLong(source, from, first);
@@ -1412,7 +1506,11 @@ public final class AggregateFunction {
     if (kind != AggregateKind.COLLECT) {
       throw new IllegalStateException(kind + " has no list result");
     }
-    CollectLists.write(entries, index, writer, row, valueType, first, second);
+    if (valueType == null) {
+      CollectLists.writeNested(entries, index, writer, row, elementGroup(), idField, first, second);
+    } else {
+      CollectLists.write(entries, index, writer, row, valueType, first, second);
+    }
   }
 
   /** The byte length of entry {@code index}'s non-null {@code STRING} result. */

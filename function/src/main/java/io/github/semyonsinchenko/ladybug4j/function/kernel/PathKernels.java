@@ -33,8 +33,17 @@ public final class PathKernels {
    * every fixed relationship segment and recursive segment in pattern order, then the nodes of
    * every node segment and every recursive segment's intermediate nodes; a path without
    * relationships holds only its first node.
+   *
+   * <p>Unlike native, a path with a missing segment is null (returns {@code false}): a null node or
+   * fixed relationship value, one whose {@code _ID} is null (a null-extended optional leg), or a
+   * null recursive relationship. Native returns the partial path instead.
    */
   public static boolean pathPack(ArgumentAccess segments, PathWriter out, int position) {
+    for (int s = 0; s < segments.count(); s++) {
+      if (missing(segments.access(s).view(), segments.row(s, position), out.kind(s))) {
+        return false;
+      }
+    }
     out.begin(position);
     int rels = 0;
     for (int s = 0; s < segments.count(); s++) {
@@ -74,6 +83,17 @@ public final class PathKernels {
     }
     out.end(position);
     return true;
+  }
+
+  private static boolean missing(VectorView segment, int row, int kind) {
+    if (!segment.isValid(row)) {
+      return true;
+    }
+    return switch (kind) {
+      case PathWriter.NODE -> !segment.child(NODE_ID_FIELD).isValid(row);
+      case PathWriter.REL -> !segment.child(REL_ID_FIELD).isValid(row);
+      default -> false;
+    };
   }
 
   /** Whether no element {@code _ID} of the path's list {@code child} repeats. */

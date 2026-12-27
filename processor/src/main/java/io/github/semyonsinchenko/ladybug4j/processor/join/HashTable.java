@@ -301,7 +301,7 @@ public final class HashTable implements OperatorSharedState {
     KeyType[] scalars = new KeyType[keyTypes.size()];
     for (int k = 0; k < keyTypes.size(); k++) {
       LogicalType type = keyTypes.get(k);
-      KeyShape shape = KeyShape.ofOrNull(type);
+      KeyShape shape = KeyShape.storedOrNull(type);
       if (shape == null) {
         throw QueryExecutionException.rejected(
             ProcessorContracts.HASH_TABLE.diagnosticId(),
@@ -1630,6 +1630,7 @@ public final class HashTable implements OperatorSharedState {
     Chunk chunk = chunk(entry);
     entries.set(
         index, chunk.region, chunk.stateBase, chunk.capacity, localRow(entry), chunk.strings);
+    entries.defineElements(index, chunk.lists);
   }
 
   /** The entries merged partition {@code p} holds; zero when it is empty. */
@@ -2212,7 +2213,7 @@ public final class HashTable implements OperatorSharedState {
     public final long stateBase;
     public RowBuffer keys;
     public RowBuffer payloads;
-    final RowBuffer[] lists;
+    public final RowBuffer[] lists;
     public int rows;
     // No entry is appended after a seal; a spilled chunk holds no buffers.
     boolean sealed;
@@ -3482,6 +3483,7 @@ public final class HashTable implements OperatorSharedState {
           markStale((int) (handle >>> REFERENCE_BITS));
           slot = slotCount++;
           entries.defineSlot(slot, chunk.region, chunk.stateBase, chunk.capacity, chunk.strings);
+          entries.defineElements(slot, chunk.lists);
           part.slotCalls[c] = call;
           part.slots[c] = slot;
         }
@@ -3507,6 +3509,11 @@ public final class HashTable implements OperatorSharedState {
     /** The string store of worker handle {@code handle}'s partition, or {@code null}. */
     public PartitionStrings strings(long handle) {
       return chunkOf(handle).strings;
+    }
+
+    /** The list stores of worker handle {@code handle}'s chunk, one per list group. */
+    public RowBuffer[] lists(long handle) {
+      return chunkOf(handle).lists;
     }
 
     /** The key columns of worker handle {@code handle}'s chunk, at {@code handle}'s local row. */
@@ -3738,7 +3745,8 @@ public final class HashTable implements OperatorSharedState {
         }
         chunk.payloads.append(payloads, payloadIdentity, payloadPositions, segment);
         writeHashes(chunk.hashes, base, hashes, source, first, segment);
-        if (listStarts.length > 0) {
+        // An aggregate's list groups hold COLLECT elements, which no batch appends.
+        if (listStarts.length > 0 && listCounts != NO_LIST_COUNTS) {
           writeListHeads(chunk, base, segment, listStarts, listCounts);
         }
         if (weight > 0) {

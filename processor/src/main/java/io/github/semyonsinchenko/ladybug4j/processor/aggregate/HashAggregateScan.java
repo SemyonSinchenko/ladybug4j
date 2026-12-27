@@ -868,8 +868,10 @@ public final class HashAggregateScan implements PhysicalOperator {
               copy.chunkCapacity(handle),
               handle & passMain.chunkMask,
               copy.strings(handle));
+          target.defineElements(0, copy.lists(handle));
           source.set(
               0, chunk.region, chunk.stateBase, chunk.capacity, scratchRows[i], chunk.strings);
+          source.defineElements(0, chunk.lists);
           for (AggregateSpec aggregate : aggregates) {
             if (!aggregate.distinct()) {
               aggregate.function().combine(target, 0, source, 0);

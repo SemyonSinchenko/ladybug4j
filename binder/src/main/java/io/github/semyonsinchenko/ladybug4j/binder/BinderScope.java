@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,12 +11,18 @@ import java.util.Map;
 /**
  * Native {@code BinderScope}: ordered expressions plus a case-insensitive name index. Adding a name
  * that is already present keeps the first binding, as {@code unordered_map::insert} does.
+ *
+ * <p>As native's, the scope also remembers the node tables of each {@code collect(n) AS name} and
+ * the query node an {@code UNWIND} of such a list binds its variable to. Clearing the scope keeps
+ * both; a {@link #copy()} keeps the remembered tables only, as native's copy constructor does.
  */
 final class BinderScope {
 
   private final List<BoundExpression> expressions = new ArrayList<>();
   private final List<String> names = new ArrayList<>();
   private final Map<String, Integer> index = new HashMap<>();
+  private final Map<String, List<CatalogEntry>> memorizedEntries = new HashMap<>();
+  private final Map<String, NodeState> nodeReplacements = new HashMap<>();
 
   boolean contains(String name) {
     return index.containsKey(CatalogNames.fold(name));
@@ -63,6 +70,26 @@ final class BinderScope {
     }
   }
 
+  /** Native {@code memorizeTableEntries}: the first entries remembered under a name stay. */
+  void memorizeTableEntries(String name, List<CatalogEntry> entries) {
+    memorizedEntries.putIfAbsent(CatalogNames.fold(name), List.copyOf(entries));
+  }
+
+  /** The node tables remembered under {@code name}, or {@code null}. */
+  List<CatalogEntry> memorizedTableEntries(String name) {
+    return memorizedEntries.get(CatalogNames.fold(name));
+  }
+
+  /** Native {@code addNodeReplacement}: the first node added under a variable name stays. */
+  void addNodeReplacement(String name, NodeState node) {
+    nodeReplacements.putIfAbsent(CatalogNames.fold(name), node);
+  }
+
+  /** The query node that replaces variable {@code name} in a pattern, or {@code null}. */
+  NodeState nodeReplacement(String name) {
+    return nodeReplacements.get(CatalogNames.fold(name));
+  }
+
   void clear() {
     expressions.clear();
     names.clear();
@@ -75,6 +102,7 @@ final class BinderScope {
     copy.expressions.addAll(expressions);
     copy.names.addAll(names);
     copy.index.putAll(index);
+    copy.memorizedEntries.putAll(memorizedEntries);
     return copy;
   }
 
@@ -86,5 +114,9 @@ final class BinderScope {
     expressions.addAll(saved.expressions);
     names.addAll(saved.names);
     index.putAll(saved.index);
+    memorizedEntries.clear();
+    memorizedEntries.putAll(saved.memorizedEntries);
+    nodeReplacements.clear();
+    nodeReplacements.putAll(saved.nodeReplacements);
   }
 }

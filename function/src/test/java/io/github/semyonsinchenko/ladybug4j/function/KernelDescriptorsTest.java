@@ -865,6 +865,8 @@ class KernelDescriptorsTest {
     }
     for (String type :
         List.of(
+            "STRUCT",
+            "LIST",
             "BOOL",
             "INT8",
             "INT16",

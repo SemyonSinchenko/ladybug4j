@@ -868,6 +868,8 @@ public final class HashJoinProbe implements PhysicalOperator {
     // the table's key shapes; unused when every key is a node internal ID.
     private final boolean idKeys;
     private final KeyShape[] keyShapes;
+    // Per key, the nested operations of a nested value key, else null.
+    private final NestedValues[] nestedKeys;
     private final VectorView[] keyViews;
     private final int[] keyPositions;
     private final long[] matches;
@@ -930,6 +932,7 @@ public final class HashJoinProbe implements PhysicalOperator {
       for (int k = 0; k < keyShapes.length; k++) {
         keyShapes[k] = table.keyShape(k);
       }
+      this.nestedKeys = idKeys ? null : table.newNestedKeys(worker.governor());
       this.keyViews = new VectorView[keys.size()];
       this.keyPositions = new int[keys.size()];
       this.flatGroup = flatGroupChunk >= 0 ? worker.chunk(flatGroupChunk) : null;
@@ -982,7 +985,7 @@ public final class HashJoinProbe implements PhysicalOperator {
 
     @Override
     public void close() {
-      RuntimeException failure = null;
+      RuntimeException failure = HashTable.closeNestedKeys(nestedKeys, null);
       for (NestedValues[] readers : listReaders) {
         if (readers != null) {
           failure = RowBuffer.closeReaders(readers, failure);
@@ -1164,12 +1167,14 @@ public final class HashJoinProbe implements PhysicalOperator {
     /** The combined hash of the flat keys {@link #readKeys} read last, keys left to right. */
     private long keyHash() {
       if (!idKeys) {
-        long hash = VectorHashFunctions.hashAt(keyShapes[0], null, keyViews[0], keyPositions[0]);
+        long hash =
+            VectorHashFunctions.hashAt(keyShapes[0], nestedKeys[0], keyViews[0], keyPositions[0]);
         for (int k = 1; k < keyShapes.length; k++) {
           hash =
               HashDefinitions.combine(
                   hash,
-                  VectorHashFunctions.hashAt(keyShapes[k], null, keyViews[k], keyPositions[k]));
+                  VectorHashFunctions.hashAt(
+                      keyShapes[k], nestedKeys[k], keyViews[k], keyPositions[k]));
         }
         return hash;
       }
@@ -1368,7 +1373,7 @@ public final class HashJoinProbe implements PhysicalOperator {
     private boolean keysEqual(long row) {
       if (!idKeys) {
         for (int k = 0; k < keyShapes.length; k++) {
-          if (!table.keyEquals(k, row, keyShapes[k], keyViews[k], keyPositions[k], null)) {
+          if (!table.keyEquals(k, row, keyShapes[k], keyViews[k], keyPositions[k], nestedKeys)) {
             return false;
           }
         }

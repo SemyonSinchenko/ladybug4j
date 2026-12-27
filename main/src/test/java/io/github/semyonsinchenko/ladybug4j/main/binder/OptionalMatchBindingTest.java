@@ -15,7 +15,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
@@ -193,23 +192,22 @@ class OptionalMatchBindingTest {
 
   @Test
   void optionalVariableLengthRelationship() {
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () ->
-                bind(
+    List<BoundMatchClause> clauses =
+        clauses(
+            parts(
                     "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows*1..2]->(b:Person) RETURN a.ID,"
-                        + " b.ID"));
-    assertEquals("LBJ-binder-unsupported-patterns", failure.diagnosticId());
+                        + " b.ID")
+                .getLast());
+    assertEquals(MatchClauseType.OPTIONAL_MATCH, clauses.get(1).matchClauseType());
   }
 
   @Test
   void optionalNamedPath() {
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> bind("MATCH (a:Person) OPTIONAL MATCH p = (a)-[:knows]->(b:Person) RETURN a.ID"));
-    assertEquals("LBJ-binder-unsupported-patterns", failure.diagnosticId());
+    List<BoundMatchClause> clauses =
+        clauses(
+            parts("MATCH (a:Person) OPTIONAL MATCH p = (a)-[:knows]->(b:Person) RETURN p")
+                .getLast());
+    assertEquals(MatchClauseType.OPTIONAL_MATCH, clauses.get(1).matchClauseType());
   }
 
   @Test

@@ -206,7 +206,7 @@ Nested key admission SHALL resolve complete ordered child schemas once at constr
 
 #### Scenario: Unsupported key leaf
 - **WHEN** a nested key contains an unsupported hash leaf, such as POINTER, an empty STRUCT, or a NODE, REL or path semantic type
-- **THEN** admission fails with the stable key diagnostic before allocation and all hash/equality entry points reject the same schema
+- **THEN** admission fails with the stable key diagnostic before allocation and all hash/equality entry points reject the same schema, except that a hash table's stored join key admits a NODE or REL nested in a list or struct (compared whole, never orderable), while a top-level graph value and a recursive relationship stay rejected
 
 #### Scenario: Exact numeric key leaves
 - **WHEN** a nested key `STRUCT(a INT128, b DECIMAL(9, 2))[]` is admitted and used for grouping

@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
@@ -25,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultSetDescriptor;
 import io.github.semyonsinchenko.ladybug4j.processor.Sink;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RowBuffer;
 import io.github.semyonsinchenko.ladybug4j.processor.sort.PartitionStrings;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
@@ -54,7 +56,11 @@ public final class SimpleAggregate implements PhysicalOperator {
   private final int[] inputScope;
   private final int stateBytes;
   private final boolean stringState;
+  private final List<List<VectorLayout>> elementLayouts;
   private final int hash;
+
+  /** The first capacity of a worker's element store; it grows geometrically. */
+  private static final long ELEMENT_STORE_ROWS = 64;
 
   public SimpleAggregate(
       int id,
@@ -75,6 +81,7 @@ public final class SimpleAggregate implements PhysicalOperator {
     }
     this.stateBytes = bytes;
     this.stringState = strings;
+    this.elementLayouts = HashAggregate.elementLayouts(this.aggregates);
     this.hash = 31 * id + PhysicalOperatorType.AGGREGATE.stableCode();
   }
 
@@ -141,30 +148,52 @@ public final class SimpleAggregate implements PhysicalOperator {
     return new State(context, distinct);
   }
 
-  /** One worker's state entry: a fixed region of {@code stateBytes} bytes and its string store. */
+  /**
+   * One worker's state entry: a fixed region of {@code stateBytes} bytes, its string store, and one
+   * element store per {@code COLLECT} over nested values.
+   */
   private static final class WorkerState implements AutoCloseable {
     final MemoryScope scope;
     final MemoryOwner owner;
     final BufferLease lease;
     final MemorySegment region;
     final PartitionStrings strings;
+    final RowBuffer[] elements;
 
-    WorkerState(MemoryScope scope, MemoryOwner owner, BufferLease lease, PartitionStrings strings) {
+    WorkerState(
+        MemoryScope scope,
+        MemoryOwner owner,
+        BufferLease lease,
+        PartitionStrings strings,
+        RowBuffer[] elements) {
       this.scope = scope;
       this.owner = owner;
       this.lease = lease;
       this.region = lease.segment();
       this.strings = strings;
+      this.elements = elements;
     }
 
     /** Points {@code entries[index]} at this state: one row at the region's start. */
     void locate(AggregateEntries entries, int index) {
       entries.set(index, region, 0, 1, 0, strings);
+      entries.defineElements(index, elements);
+    }
+
+    long elementBytes() {
+      long total = 0;
+      for (RowBuffer store : elements) {
+        total += store.allocatedBytes();
+      }
+      return total;
     }
 
     @Override
     public void close() {
       RuntimeException failure = Cleanup.close(strings, null);
+      for (RowBuffer store : elements) {
+        failure = Cleanup.close(store, failure);
+      }
       failure = Cleanup.close(lease, failure);
       failure = Cleanup.close(owner, failure);
       failure = Cleanup.close(scope, failure);
@@ -198,16 +227,26 @@ public final class SimpleAggregate implements PhysicalOperator {
               .createChild("simple-aggregate-" + id + "-worker-" + index, ScopeRole.SINK);
       MemoryOwner owner = null;
       BufferLease lease = null;
+      PartitionStrings strings = null;
+      RowBuffer[] elements = new RowBuffer[elementLayouts.size()];
       try {
         ScratchBuffers.Allocation state =
             ScratchBuffers.allocate(Math.max(1, stateBytes), context.governor(), scope);
         owner = state.owner();
         lease = state.lease();
-        PartitionStrings strings =
-            stringState ? new PartitionStrings(context.governor(), scope) : null;
-        return new WorkerState(scope, owner, lease, strings);
+        strings = stringState ? new PartitionStrings(context.governor(), scope) : null;
+        for (int g = 0; g < elements.length; g++) {
+          elements[g] =
+              RowBuffer.forHashTable(
+                  elementLayouts.get(g), context.governor(), scope, ELEMENT_STORE_ROWS);
+        }
+        return new WorkerState(scope, owner, lease, strings, elements);
       } catch (RuntimeException | Error failure) {
-        RuntimeException cleanup = Cleanup.close(lease, null);
+        RuntimeException cleanup = Cleanup.close(strings, null);
+        for (RowBuffer store : elements) {
+          cleanup = Cleanup.close(store, cleanup);
+        }
+        cleanup = Cleanup.close(lease, cleanup);
         cleanup = Cleanup.close(owner, cleanup);
         cleanup = Cleanup.close(scope, cleanup);
         if (cleanup != null) {
@@ -257,7 +296,9 @@ public final class SimpleAggregate implements PhysicalOperator {
         throw new IllegalStateException("simple aggregate " + id + " has no worker state");
       }
       long bytes =
-          first.owner.size() + (first.strings == null ? 0 : first.strings.allocatedBytes());
+          first.owner.size()
+              + (first.strings == null ? 0 : first.strings.allocatedBytes())
+              + first.elementBytes();
       MemoryScope merges =
           context.queryScope().createChild("simple-aggregate-" + id + "-merge", ScopeRole.SINK);
       QueryProfile.DistinctState footprint = QueryProfile.DistinctState.EMPTY;

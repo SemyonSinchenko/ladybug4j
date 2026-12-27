@@ -275,12 +275,18 @@ public final class OperatorSchemas {
 
   /**
    * Native {@code LogicalUnwind::computeFactorizedSchema}: the child's schema with the unwound
-   * variable in a new unflat group.
+   * variable, and the fields of the node it binds, in a new unflat group.
    */
-  public static Schema unwind(Schema child, BoundExpression.VariableExpression out) {
+  public static Schema unwind(
+      Schema child,
+      BoundExpression.VariableExpression out,
+      List<BoundExpression.PropertyExpression> fields) {
     SchemaBuilder schema = new SchemaBuilder(child);
     int pos = schema.createGroup();
     schema.insertToGroupAndScope(out, pos);
+    for (BoundExpression.PropertyExpression field : fields) {
+      schema.insertToGroupAndScope(field, pos);
+    }
     return schema.build();
   }
 

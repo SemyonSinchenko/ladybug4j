@@ -1,6 +1,6 @@
 # Proposal: Field-wise and nested hash-join keys
 
-Status: draft stub from change 321 (2026-12-27); scope to be designed.
+Status: draft stub from change 321 (2026-12-27); scope to be designed. Change 397 (2026-12-27) already maps nested value keys when every probe key is flat (correlated collected lists, `KeyShape.storedOrNull`); what remains is below.
 
 ## Why
 
@@ -19,7 +19,7 @@ Change 321 maps value-keyed joins on scalar keys of one type and rejects with
 
 - A field-wise key equality for correlated keys (INTERVAL first), in the hash table's key
   comparison and in the distinct that feeds an expressions scan.
-- Nested keys through the nested key store the aggregate already uses.
+- Nested keys with an unflat probe key (change 397 rejects them at mapping).
 - Mismatched key types cast to the common type, or bind-time rejection.
 
 ## Capabilities

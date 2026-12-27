@@ -24,8 +24,7 @@ import java.util.Set;
  * only orders intermediate columns. Native may list an expanded internal ID or property twice (the
  * node's own and one collected from {@code count(a)}); Ladybug4j adds an expanded expression only
  * when its unique name is not projected yet. Items the user projected are always kept. Recursive
- * relationships and paths are kept as items here and rejected by {@link QueryBinder} after every
- * native check.
+ * relationships and paths are kept as value items.
  */
 final class WithProjectionRewriter {
 
@@ -163,11 +162,22 @@ final class WithProjectionRewriter {
           }
           expandProperties(result, names, rel.uniqueName());
         }
-        // A recursive relationship or path stays an item, for the exclusion check that runs
-        // after every native error (see the class comment).
-        case RelExpression _,
-            BoundExpression.PathExpression _,
-            PropertyExpression _,
+        // A recursive relationship or path stays a value item, and also carries the properties a
+        // later part reads of each recursive relationship in it, such as the _LENGTH that length
+        // rewrites to.
+        case RelExpression rel -> {
+          expand(result, names, rel);
+          expandProperties(result, names, rel.uniqueName());
+        }
+        case BoundExpression.PathExpression path -> {
+          expand(result, names, path);
+          for (BoundExpression element : path.elements()) {
+            if (element instanceof RelExpression rel && rel.isRecursive()) {
+              expandProperties(result, names, rel.uniqueName());
+            }
+          }
+        }
+        case PropertyExpression _,
             BoundExpression.LiteralExpression _,
             BoundExpression.ParameterExpression _,
             BoundExpression.ScalarFunctionExpression _,

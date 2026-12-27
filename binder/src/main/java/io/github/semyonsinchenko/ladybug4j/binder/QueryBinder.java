@@ -156,7 +156,15 @@ final class QueryBinder {
 
   private record Matched(MatchBinder.Bound bound) implements Clause {}
 
-  private record Unwound(BoundExpression in, BoundExpression.VariableExpression out)
+  /**
+   * An unwind; {@code node} is the query node an unwound {@code collect(n)} list binds its alias
+   * to, or null, and {@code fields} read each of its element's fields in order.
+   */
+  private record Unwound(
+      BoundExpression in,
+      BoundExpression.VariableExpression out,
+      NodeState node,
+      List<BoundExpression> fields)
       implements Clause {}
 
   /** One bound query part before the bound-statement rewriters run. */
@@ -255,9 +263,6 @@ final class QueryBinder {
       predicates.add(parts.get(i).predicate().map(this::republishPatterns));
     }
     for (int i = 0; i < parts.size(); i++) {
-      if (i < parts.size() - 1) {
-        requireCarriable(parts.get(i).projection().body());
-      }
       for (Clause clause : parts.get(i).clauses()) {
         if (clause instanceof Unwound unwound) {
           requireEvaluableValues(unwound.in(), "UNWIND expression");
@@ -306,7 +311,11 @@ final class QueryBinder {
           }
           case Unwound unwound ->
               readingClauses.add(
-                  new BoundUnwindClause(republishPatterns(unwound.in()), unwound.out()));
+                  new BoundUnwindClause(
+                      republishPatterns(unwound.in()),
+                      unwound.out(),
+                      Optional.ofNullable(unwound.node()).map(NodeState::snapshot),
+                      unwound.fields()));
           case Called called -> {
             BoundCallClause call = called.call();
             readingClauses.add(
@@ -376,34 +385,6 @@ final class QueryBinder {
       AggregateFunctionExpression aggregate = firstAggregate(predicate.get(), projected);
       if (aggregate != null) {
         throw new BinderException(AGGREGATE_EVALUATION, aggregate.span());
-      }
-    }
-  }
-
-  /**
-   * A recursive relationship or a named path projected by a {@code WITH} that is not the last part.
-   * Native carries them; Ladybug4j's path tracking is not specified across a projection.
-   */
-  private static void requireCarriable(BoundProjectionBody body) {
-    for (BoundExpression expression : body.projectionExpressions()) {
-      switch (expression) {
-        case PathExpression path ->
-            UnsupportedExpressions.reject(
-                "named path " + path.variableName() + " carried through WITH");
-        case RelExpression rel when rel.isRecursive() ->
-            UnsupportedExpressions.reject(
-                "recursive relationship " + rel.variableName() + " carried through WITH");
-        case RelExpression _,
-            NodeExpression _,
-            PropertyExpression _,
-            LiteralExpression _,
-            BoundExpression.ParameterExpression _,
-            ScalarFunctionExpression _,
-            AggregateFunctionExpression _,
-            BoundExpression.VariableExpression _,
-            BoundExpression.LambdaExpression _,
-            BoundExpression.SubqueryExpression _,
-            BoundExpression.CaseExpression _ -> {}
       }
     }
   }
@@ -527,9 +508,7 @@ final class QueryBinder {
       }
     }
     LogicalType element = CastRules.elementType(in.type());
-    if (element.id() == LogicalTypeId.NODE
-        || element.id() == LogicalTypeId.REL
-        || element.id() == LogicalTypeId.RECURSIVE_REL) {
+    if (element.id() == LogicalTypeId.RECURSIVE_REL) {
       UnsupportedTypes.reject("UNWIND of a " + element.id() + " list " + in.render());
     }
     String name = clause.alias();
@@ -540,8 +519,24 @@ final class QueryBinder {
     BoundExpression.VariableExpression out =
         new BoundExpression.VariableExpression(
             state.uniqueName(name), name, element, name, clause.span());
-    state.scope.add(name, out);
-    return new Unwound(in, out);
+    List<CatalogEntry> entries =
+        in.alias() == null ? null : state.scope.memorizedTableEntries(in.alias());
+    if (entries == null || element.id() != LogicalTypeId.NODE) {
+      state.scope.add(name, out);
+      return new Unwound(in, out, null, List.of());
+    }
+    // Native bindUnwindClause binds a later pattern of the alias to a query node over the
+    // collected node's tables. Ladybug4j binds the alias itself to that node: the unwind reads its
+    // internal ID and properties from each element's fields, so the alias keys, matches and
+    // reads as the node it collected.
+    NodeState node = matches.replacementNode(name, entries, clause.span());
+    state.scope.addNodeReplacement(name, node);
+    state.scope.add(name, node.snapshot());
+    List<BoundExpression> fields = new ArrayList<>();
+    for (LogicalType.StructField field : CastRules.fields(element)) {
+      fields.add(expressions.graphValueField(out, field.name(), clause.span()));
+    }
+    return new Unwound(in, out, node, fields);
   }
 
   /** Native {@code LogicalTypeUtils::purgeAny} with {@code STRING}: every {@code ANY} replaced. */

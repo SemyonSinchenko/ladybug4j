@@ -10,10 +10,11 @@ import java.util.Arrays;
  * of slot {@code s = slots[i]}. That area starts at byte {@code bases[s]} of {@code regions[s]} and
  * holds the state of {@code capacities[s]} rows as one little-endian array per state column: a
  * column whose entries start {@code prefix} state bytes into an entry starts at {@code bases[s] +
- * capacities[s] * prefix}. {@code stores[s]} holds the area's out-of-line string state. {@link
- * #set} gives entry {@code i} slot {@code i}; {@link #defineSlot} and {@link #point} let the
- * entries of one batch share the slots of the few state areas they live in, so pointing an entry
- * stores no reference.
+ * capacities[s] * prefix}. {@code stores[s]} holds the area's out-of-line string state, and {@code
+ * elements[s][g]} the nested elements of the {@code COLLECT} using element group {@code g} ({@link
+ * #defineElements}). {@link #set} gives entry {@code i} slot {@code i}; {@link #defineSlot} and
+ * {@link #point} let the entries of one batch share the slots of the few state areas they live in,
+ * so pointing an entry stores no reference.
  *
  * <p>{@link #growable(int)} entries start small and grow through {@link #ensure(int)}, which the
  * caller invokes once at each batch boundary; {@link #AggregateEntries(int)} sizes them up front.
@@ -28,6 +29,7 @@ public final class AggregateEntries {
   long[] bases;
   long[] capacities;
   ByteStore[] stores;
+  ElementStore[][] elements;
   int[] slots;
   long[] rows;
 
@@ -63,6 +65,7 @@ public final class AggregateEntries {
     this.bases = new long[initial];
     this.capacities = new long[initial];
     this.stores = new ByteStore[initial];
+    this.elements = new ElementStore[initial][];
     this.slots = new int[initial];
     this.rows = new long[initial];
   }
@@ -77,6 +80,7 @@ public final class AggregateEntries {
     bases = Arrays.copyOf(bases, length);
     capacities = Arrays.copyOf(capacities, length);
     stores = Arrays.copyOf(stores, length);
+    elements = Arrays.copyOf(elements, length);
     slots = Arrays.copyOf(slots, length);
     rows = Arrays.copyOf(rows, length);
   }
@@ -104,6 +108,15 @@ public final class AggregateEntries {
     bases[slot] = base;
     capacities[slot] = capacity;
     stores[slot] = store;
+    elements[slot] = null;
+  }
+
+  /**
+   * Gives slot {@code slot}, after {@link #defineSlot}, the element stores of its state area, one
+   * per element group; the caller's array, borrowed.
+   */
+  public void defineElements(int slot, ElementStore[] stores) {
+    elements[slot] = stores;
   }
 
   /** Points entry {@code index} at row {@code row} of slot {@code slot}'s state area. */
@@ -215,6 +228,10 @@ public final class AggregateEntries {
     return stores[slots[index]];
   }
 
+  ElementStore elements(int index, int group) {
+    return elements[slots[index]][group];
+  }
+
   /** The start of entry {@code index}'s state column {@code prefix} state bytes into an entry. */
   long column(int index, long prefix) {
     int slot = slots[index];
@@ -225,5 +242,6 @@ public final class AggregateEntries {
   public void clear() {
     Arrays.fill(regions, null);
     Arrays.fill(stores, null);
+    Arrays.fill(elements, null);
   }
 }

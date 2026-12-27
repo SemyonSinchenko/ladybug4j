@@ -206,9 +206,10 @@ public final class PathWriter implements AutoCloseable {
     next = position + 1;
   }
 
-  /** A path is never null; a skipped row becomes an empty placeholder path. */
+  /** A null path: an empty placeholder whose row is null. */
   public void setNull(int position) {
     fillTo(position + 1);
+    out.setNull(position);
   }
 
   /** Writes placeholders for the rows after the last written one; the batch is then complete. */

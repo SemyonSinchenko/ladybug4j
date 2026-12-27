@@ -65,3 +65,14 @@ Arrow import 20%; a JFR sample of e4 puts 45% of samples in `Connection.prepare`
 join ordering 14%, binder 7%, parser 6%). A plan cache keyed by query text, parameter types and
 catalog version would serve this harness without a client change; decide it next to prepared
 re-execution.
+
+## FinBench evidence after change 378 (2026-12-27)
+
+Laptop in the dev container, SF0.1, 12 workers, warm (setup in draft 398): prepare is 6.4-18.5 ms
+of 20-45 ms in FinBench tcr1/2/3/5/8 (40-52 %), against 2.0-8.3 ms native 0.24.1 totals on AWS.
+A local JFR profile of FinBench tcr9 (2026-12-27, before change 378) put 42 % in
+`JoinOrderStep.apply`: `Planner.matchPlannings` replans the clause prefix from scratch for every
+match clause, and the join-order step calls it up to three times per clause, so a prepare does
+O(k^3) clause plannings for k clauses; `Schema.groupPos` and rebuilt unique names add about 10 %
+self time. Memoizing the clause prefixes per statement is narrow enough to split out first.
+

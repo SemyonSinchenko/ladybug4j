@@ -185,6 +185,14 @@ final class ProjectionBinder {
           }
           case EXPRESSION -> {
             BoundExpression expression = expressions.bind(item.requireExpression());
+            if (item.alias().isPresent()
+                && expression instanceof AggregateFunctionExpression aggregate
+                && aggregate.overload().name().equals("COLLECT")
+                && aggregate.children().getFirst() instanceof NodeExpression node) {
+              // Native bindAggregateFunctionExpression: an UNWIND of the alias binds its
+              // variable to a query node over these tables.
+              state.scope.memorizeTableEntries(item.alias().get(), node.entries());
+            }
             projection.add(expression);
             aliases.add(item.alias().orElse(defaultAlias(expression, kind)));
             parsedItems.add(item);

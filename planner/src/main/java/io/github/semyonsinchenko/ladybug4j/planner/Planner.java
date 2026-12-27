@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.planner.SubqueryGraph.QueryGraphContext;
@@ -611,11 +612,46 @@ public final class Planner {
    * Native {@code planUnwindClause} and {@code appendUnwind}: over a dummy scan when the unwind
    * opens the query; the groups the list depends on are flattened first.
    */
-  private static LogicalOperator planUnwindClause(
-      BoundUnwindClause clause, LogicalOperator previous) {
+  private LogicalOperator planUnwindClause(BoundUnwindClause clause, LogicalOperator previous) {
     LogicalOperator child = previous == null ? new LogicalOperator.DummyScan() : previous;
+    List<PropertyExpression> fields = new ArrayList<>();
+    List<BoundExpression> values = new ArrayList<>();
+    if (clause.node().isPresent()) {
+      // The unwound node's internal ID, then each property the query reads, from its fields.
+      NodeExpression node = clause.node().get();
+      fields.add(node.internalId());
+      values.add(unwoundField(clause, PropertyExpression.INTERNAL_ID));
+      List<PropertyExpression> read = properties.getOrDefault(node.uniqueName(), List.of());
+      boolean whole = valueNodes.contains(node.uniqueName());
+      for (PropertyExpression property : node.properties()) {
+        if (property.isInternalId()) {
+          continue;
+        }
+        boolean used = whole;
+        for (PropertyExpression candidate : read) {
+          used |= candidate.uniqueName().equals(property.uniqueName());
+        }
+        if (used) {
+          fields.add(property);
+          values.add(unwoundField(clause, property.propertyName()));
+        }
+      }
+    }
     return FlattenRules.flattenChildren(
-        new LogicalOperator.Unwind(clause.inExpression(), clause.outExpression(), child));
+        new LogicalOperator.Unwind(
+            clause.inExpression(), clause.outExpression(), fields, values, child));
+  }
+
+  private static BoundExpression unwoundField(BoundUnwindClause clause, String name) {
+    if (clause.outExpression().type().extraTypeInfo() instanceof LogicalType.StructTypeInfo info) {
+      for (int f = 0; f < info.fields().size(); f++) {
+        if (info.fields().get(f).name().equals(name)) {
+          return clause.fields().get(f);
+        }
+      }
+    }
+    throw new PlannerInvariantException(
+        "UNWIND " + clause.outExpression().render() + " has no element field " + name);
   }
 
   // Reading clause.

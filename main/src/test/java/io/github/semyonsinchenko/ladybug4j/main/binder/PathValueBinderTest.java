@@ -268,10 +268,13 @@ class PathValueBinderTest {
 
   @Test
   void graphListOperationsOutsideTheTrancheAreUnsupported() {
-    for (String call : List.of("list_contains(nodes(p), a)", "list_concat(rels(p), rels(p))")) {
-      unsupported(
-          "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN " + call, "LBJ-binder-unsupported-types");
-    }
+    unsupported(
+        "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN list_concat(rels(p), rels(p))",
+        "LBJ-binder-unsupported-types");
+    // Membership of a node in a node list compares internal IDs.
+    assertEquals(
+        LogicalType.BOOL,
+        column("MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN list_contains(nodes(p), a)", 0));
   }
 
   @Test
@@ -305,7 +308,6 @@ class PathValueBinderTest {
   void graphValuesOutsideTheTrancheKeepTheirDiagnostics() {
     unsupported("MATCH (n:P) RETURN [n]", "LBJ-binder-unsupported-types");
     unsupported("MATCH (n:P) RETURN {a: n}", "LBJ-binder-unsupported-types");
-    unsupported("MATCH (n:P) RETURN collect(n)", "LBJ-binder-unsupported-types");
   }
 
   @Test

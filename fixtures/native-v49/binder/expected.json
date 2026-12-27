@@ -8090,9 +8090,8 @@
     },
     {
       "id": "path-graph-list-contains",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_contains(nodes(p), a)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -9646,9 +9645,8 @@
     },
     {
       "id": "with-carried-recursive-relationship",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -9664,9 +9662,8 @@
     },
     {
       "id": "with-carried-named-path",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WITH p RETURN nodes(p)",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -9900,9 +9897,8 @@
     },
     {
       "id": "optional-variable-length",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows*1..2]->(b:Person) RETURN a.ID, b.ID",
-      "feature": "LBJ-binder-unsupported-patterns",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -9922,9 +9918,8 @@
     },
     {
       "id": "optional-named-path",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) OPTIONAL MATCH p = (a)-[:knows]->(b:Person) RETURN a.ID",
-      "feature": "LBJ-binder-unsupported-patterns",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10230,9 +10225,8 @@
     },
     {
       "id": "subquery-recursive-relationship",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows*1..2]->(b:Person) } RETURN a.ID",
-      "feature": "LBJ-binder-unsupported-patterns",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10248,9 +10242,8 @@
     },
     {
       "id": "subquery-named-path",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) WHERE EXISTS { MATCH p = (a)-[:knows]->(b:Person) } RETURN a.ID",
-      "feature": "LBJ-binder-unsupported-patterns",
       "oracle": {
         "outcome": "bound",
         "phase": null,

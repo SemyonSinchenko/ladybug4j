@@ -1503,9 +1503,8 @@
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_transform(nodes(p), n -> n.nope)"
   span: "n.nope"
 - id: path-graph-list-contains
-  intent: unsupported
+  intent: bound
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_contains(nodes(p), a)"
-  feature: LBJ-binder-unsupported-types
 - id: path-graph-list-concat
   intent: unsupported
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_concat(rels(p), rels(p))"
@@ -1832,13 +1831,11 @@
   intent: bound
   query: "MATCH (p:Person) WITH p.ID AS Id RETURN ID"
 - id: with-carried-recursive-relationship
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e"
-  feature: LBJ-binder-unsupported-expressions
 - id: with-carried-named-path
-  intent: unsupported
+  intent: bound
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WITH p RETURN nodes(p)"
-  feature: LBJ-binder-unsupported-expressions
 
 # OPTIONAL MATCH (change 116).
 - id: optional-where-unknown-variable
@@ -1878,13 +1875,11 @@
   intent: bound
   query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) MATCH (b)-[:knows]->(c:Person) RETURN c.ID"
 - id: optional-variable-length
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows*1..2]->(b:Person) RETURN a.ID, b.ID"
-  feature: LBJ-binder-unsupported-patterns
 - id: optional-named-path
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person) OPTIONAL MATCH p = (a)-[:knows]->(b:Person) RETURN a.ID"
-  feature: LBJ-binder-unsupported-patterns
 
 # EXISTS and COUNT subqueries, pattern expressions, and NOT (change 117).
 - id: not-over-comparison
@@ -1937,13 +1932,11 @@
   query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE z.ID = 1 } RETURN a.ID"
   span: "z"
 - id: subquery-recursive-relationship
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows*1..2]->(b:Person) } RETURN a.ID"
-  feature: LBJ-binder-unsupported-patterns
 - id: subquery-named-path
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person) WHERE EXISTS { MATCH p = (a)-[:knows]->(b:Person) } RETURN a.ID"
-  feature: LBJ-binder-unsupported-patterns
 - id: subquery-in-optional-where
   intent: unsupported
   query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE EXISTS { MATCH (b)-[:knows]->(c:Person) } RETURN b.ID"

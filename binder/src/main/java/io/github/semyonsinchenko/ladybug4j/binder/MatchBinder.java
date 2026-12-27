@@ -1,8 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.util.ArrayList;
@@ -52,9 +54,6 @@ final class MatchBinder {
     if (where != null) {
       RecursivePath.requireEvaluable(where, "WHERE predicate");
     }
-    if (clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH) {
-      requireFixedLengthOptionalPattern(clause, collection);
-    }
     return new Bound(collection, rewriteMatchPattern(collection, where), clause.matchClauseType());
   }
 
@@ -83,27 +82,9 @@ final class MatchBinder {
     return new Bound(collection, rewriteMatchPattern(collection, predicate), MatchClauseType.MATCH);
   }
 
-  /**
-   * Native plans an optional leg with a recursive relationship as a correlated subquery, and an
-   * unmatched named path is a non-null empty path; neither is specified here. Checked after the
-   * clause binds, so a native error inside it takes precedence.
-   */
-  private static void requireFixedLengthOptionalPattern(
-      MatchClause clause, QueryGraphState.Collection collection) {
-    for (PatternElement element : clause.patternElements()) {
-      if (element.pathName().isPresent()) {
-        UnsupportedPatterns.reject(
-            "named path " + element.pathName().get() + " in OPTIONAL MATCH " + element.span());
-      }
-    }
-    for (QueryGraphState graph : collection.graphs) {
-      for (RelState rel : graph.rels) {
-        if (rel.recursive != null) {
-          UnsupportedPatterns.reject(
-              "recursive relationship " + rel.variableName + " in OPTIONAL MATCH " + rel.span);
-        }
-      }
-    }
+  /** Native {@code createQueryNode(name, entries)}: a node outside any pattern or scope. */
+  NodeState replacementNode(String variableName, List<CatalogEntry> entries, SourceSpan span) {
+    return patterns.createQueryNode(variableName, entries, false, span, false);
   }
 
   private BoundExpression rewriteMatchPattern(

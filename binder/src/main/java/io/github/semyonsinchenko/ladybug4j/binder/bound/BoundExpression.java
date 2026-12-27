@@ -522,8 +522,14 @@ public sealed interface BoundExpression {
       return ExpressionType.PATH;
     }
 
+    /** A path of an optional leg is null when the leg does not match. */
     @Override
     public boolean nullable() {
+      for (BoundExpression element : elements) {
+        if (element.nullable()) {
+          return true;
+        }
+      }
       return false;
     }
 

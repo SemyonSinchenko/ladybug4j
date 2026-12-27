@@ -182,6 +182,14 @@ class AggregateSpillQueriesTest {
             mode(CodegenOptions.Mode.INTERPRETED),
             LIMIT);
     assertTrue(profile.total(QueryProfile.Metric.SPILL_MERGE_PASSES) > 1, "merged in passes");
+    // A pass copies each group's collected nested elements into the pass's element stores.
+    QueryProfile nested =
+        assertSameRowsSpilling(
+            "MATCH (a:P) RETURN a.grp, count(*), list_sort(properties(collect(a), 'id'))",
+            ExecutionOptions.withThreads(2).withHashPartitionBits(0),
+            mode(CodegenOptions.Mode.INTERPRETED),
+            LIMIT);
+    assertTrue(nested.total(QueryProfile.Metric.SPILL_MERGE_PASSES) > 1, "nested in passes");
   }
 
   @Test
@@ -204,6 +212,27 @@ class AggregateSpillQueriesTest {
             mode(CodegenOptions.Mode.INTERPRETED),
             LIMIT);
     assertTrue(profile.total(QueryProfile.Metric.SPILLED_RUNS) > 0, "spilled");
+  }
+
+  @Test
+  void collectedNodesAndStructsSpillAndMatch() {
+    // Nested elements live in the element stores of the spilled runs; lists compared sorted.
+    QueryProfile profile =
+        assertSameRowsSpilling(
+            "MATCH (a:P) RETURN a.grp % 40000 AS g, list_sort(properties(collect(a), 'id')),"
+                + " list_sort(list_transform(collect({n: a.name, i: a.id}), s -> s.i)),"
+                + " size(collect(DISTINCT a))",
+            ExecutionOptions.withThreads(2).withHashPartitionBits(0),
+            mode(CodegenOptions.Mode.INTERPRETED),
+            COLLECT_LIMIT);
+    assertTrue(profile.total(QueryProfile.Metric.SPILLED_RUNS) > 0, "spilled");
+    for (int threads : new int[] {1, 3}) {
+      assertSameRowsSpilling(
+          "MATCH (a:P) RETURN a.grp, list_sort(properties(collect(a), 'name'))",
+          ExecutionOptions.withThreads(threads),
+          mode(CodegenOptions.Mode.INTERPRETED),
+          COLLECT_LIMIT);
+    }
   }
 
   @Test

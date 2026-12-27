@@ -91,7 +91,7 @@ Comparisons and `COUNT` over node and relationship pattern variables SHALL use t
 - **THEN** it returns the three complete values with the largest `id`, in that order
 
 ### Requirement: Path value types
-A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_NODES` LIST(NODE) of its intermediate nodes only and `_RELS` LIST(REL) of its relationship tables' value type. A named path `p` SHALL bind as RECURSIVE_REL over every directed segment, its node and relationship fields the union by exact name, in first-seen order, of the segments' value fields; a segment lacking a field gives null. Conflicting field types SHALL fail with `LBJ-binder-unsupported-types`.
+A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_NODES` LIST(NODE) of its intermediate nodes only and `_RELS` LIST(REL) of its relationship tables' value type. A named path `p` SHALL bind as RECURSIVE_REL over every directed segment, its node and relationship fields the union by exact name, in first-seen order, of the segments' value fields; a segment lacking a field gives null. Conflicting field types SHALL fail with `LBJ-binder-unsupported-types`. A named path SHALL be null when a segment is missing: a null node or relationship, a relationship whose internal ID is null (a null-extended optional leg), or a null recursive relationship; its `length` is then null too. Native `v0.22.1` returns a partial path, and the pattern's length for a fixed one, instead (recorded in `upstream-defects.md`).
 
 #### Scenario: Recursive relationship type
 - **WHEN** `MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN e` is prepared over `KNOWS(FROM P TO P, since DATE, w INT64)`
@@ -108,6 +108,10 @@ A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_
 #### Scenario: Fixed and multi-segment paths
 - **WHEN** `MATCH p = (a:P)-[r:KNOWS]->(b:P) RETURN p` and `MATCH p = (a:P)-[:KNOWS]->(b:P)-[:LIKES*1..2]->(c) RETURN p` are prepared
 - **THEN** both bind with RECURSIVE_REL types whose fields cover every segment, and each column is named `p`
+
+#### Scenario: Unmatched optional paths
+- **WHEN** `MATCH (a:P) OPTIONAL MATCH p = (a)-[:K*1..2]->(b:P)` and the same with `-[:K]->` return `length(p)`, `p IS NULL` and `size(nodes(p))`, and `OPTIONAL MATCH p = (s)-[:K* SHORTEST 1..3]->(d) RETURN CASE WHEN p IS NULL THEN -1 ELSE length(p) END` runs where no path exists, in every tier with 1 and 4 workers
+- **THEN** a row whose leg matches nothing has a null path, null length and null size, and the CASE returns -1
 
 #### Scenario: Conflicting field types
 - **WHEN** a path's segments declare one field name with two different types
@@ -186,7 +190,7 @@ Over a graph list, `size`, extraction `l[i]` (yielding a NODE or REL value), sli
 - **THEN** the first column is LIST(INT64), each value that element's `w` field or null, and the second is INTERNAL_ID
 
 ### Requirement: Graph value uses outside query support
-These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph value with a property outside graph value admission, typed `ANY`, or needing a per-table cast; a graph value nested in another value (`[n]`, `{a: n}`, a non-graph-list argument); other list functions over graph lists; comparison, DISTINCT, keys, `MIN`/`MAX`, `COUNT` over a path, graph list or non-pattern graph value, and `COLLECT` over a graph value.
+These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph value with a property outside graph value admission, typed `ANY`, or needing a per-table cast; a graph value nested in another value (`[n]`, `{a: n}`, a non-graph-list argument); list functions over graph lists other than membership (`x IN list`, `list_contains`) of a node or relationship of the list's element type; comparison, DISTINCT, keys, `MIN`/`MAX`, `COUNT` over a path, graph list or non-pattern graph value. `COLLECT` over a node or relationship SHALL bind as a list of that graph type, and membership of a node or relationship in such a list SHALL bind as `LIST_CONTAINS(PROPERTIES(list, '_ID'), ID(x))`, keeping the column name `LIST_CONTAINS(list,x)` of the written call.
 
 #### Scenario: Unreadable property
 - **WHEN** `MATCH (p:Person) RETURN p` and `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` are prepared over an in-memory schema whose `Person` has a `token POINTER` property
@@ -197,12 +201,12 @@ These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph va
 - **THEN** it fails with `LBJ-binder-unsupported-types` naming `name`
 
 #### Scenario: Nested graph values
-- **WHEN** `MATCH (n:P) RETURN [n]`, `MATCH (n:P) RETURN {a: n}` and `MATCH (n:P) RETURN collect(n)` are prepared
-- **THEN** each fails with `LBJ-binder-unsupported-types` before planning
+- **WHEN** `MATCH (n:P) RETURN [n]` and `MATCH (n:P) RETURN {a: n}` are prepared, and `MATCH (n:P) RETURN collect(n)`
+- **THEN** the first two fail with `LBJ-binder-unsupported-types` before planning, and the third binds as a list of the node type
 
 #### Scenario: Unsupported graph list operation
-- **WHEN** `list_contains(nodes(p), a)` or `list_concat(rels(p), rels(p))` is prepared
-- **THEN** it fails with `LBJ-binder-unsupported-types` before planning
+- **WHEN** `list_concat(rels(p), rels(p))` is prepared, and `list_contains(nodes(p), a)` and `MATCH (m:P) WITH collect(m) AS ns MATCH (x:P) WHERE x IN ns RETURN x.id`
+- **THEN** the first fails with `LBJ-binder-unsupported-types` before planning, the others bind as `BOOL` and the last returns every `x` whose internal ID is in `ns`
 
 #### Scenario: Keys and comparisons over paths
 - **WHEN** `RETURN DISTINCT p`, `RETURN p, count(*)`, `WHERE nodes(p)[1] = nodes(p)[2]` and `WHERE all(r IN rels(p) WHERE r <> t)` are prepared over a named path `p` and a relationship pattern `t`

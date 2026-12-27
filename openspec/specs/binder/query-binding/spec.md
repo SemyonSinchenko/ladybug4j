@@ -321,16 +321,16 @@ A binding failure (a binder error) SHALL raise a `BinderException` (client code 
 An unsupported construct SHALL bind its children first (their errors take precedence), then fail with a stable category: `LBJ-binder-unsupported-expressions`, `LBJ-binder-unsupported-casts` (runtime casts other than those of function/numeric, function/temporal and "BLOB, UUID and JSON binding"), `LBJ-binder-unsupported-types` (see function/nested and function/graph-values) or `LBJ-binder-unsupported-patterns`. The scenarios below and the function capabilities name the current constructs.
 
 #### Scenario: Unsupported expressions
-- **WHEN** a `NULL` row count, a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`), or a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, or a quantifier whose predicate does not use its variable, is bound
-- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l` and `XOR` bind
+- **WHEN** a `NULL` row count, a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, or a quantifier whose predicate does not use its variable, is bound
+- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
 
 #### Scenario: Unsupported casts
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` or `RETURN CAST('1.5' AS DECIMAL(4, 1))` is bound
 - **THEN** it fails with `LBJ-binder-unsupported-casts`, or with a binder error where native rejects the cast at binding
 
 #### Scenario: Unsupported patterns
-- **WHEN** `MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID`, a recursive relationship or named path inside a subquery or an `OPTIONAL MATCH`, a partitioned table, or an attached-database relationship type is bound
-- **THEN** it fails with `LBJ-binder-unsupported-patterns`, while a variable-length `MATCH` followed by an `OPTIONAL MATCH` of one fixed relationship binds
+- **WHEN** `MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID`, a partitioned table, or an attached-database relationship type is bound
+- **THEN** it fails with `LBJ-binder-unsupported-patterns`, while a variable-length `MATCH` followed by an `OPTIONAL MATCH` of one fixed relationship, and a recursive relationship or named path inside a subquery or an `OPTIONAL MATCH`, bind
 
 ### Requirement: Multi-part statements and WITH parts
 A bound regular query SHALL be an ordered list of single queries, each an ordered list of query parts holding reading clauses, a projection body and an optional body predicate; `k` `WITH` clauses give `k + 1` parts, the last closed by `RETURN`. Each `WITH` part SHALL bind its reading clauses (merged as in a single-part query), its body with the `WITH` kind, then its `WHERE` as the body predicate; the final part binds over the scope the last `WITH` leaves.
@@ -694,7 +694,7 @@ Every bound expression SHALL carry its unique name, logical type, nullability an
 - **THEN** they compare equal and hash equally
 
 ### Requirement: UNWIND and UNION binding
-`UNWIND` SHALL cast an `ARRAY` to its list, unwind a null literal as a `STRING` list, purge `ANY` element types to `STRING`, and bind its alias as a new variable of the element type; another non-list, or an alias in scope, MUST fail with a binder error naming it. Each `UNION` arm SHALL bind with a cleared scope; arms MUST match the first arm's column count and types and MUST NOT mix `UNION` and `UNION ALL`. Columns are the first arm's, nullable if nullable in any.
+`UNWIND` SHALL cast an `ARRAY` to its list, unwind a null literal as a `STRING` list, purge `ANY` element types to `STRING`, and bind its alias as a new variable of the element type; another non-list, or an alias in scope, MUST fail with a binder error naming it. A list of nodes that a `WITH` alias of `collect(n)` holds SHALL bind its `UNWIND` alias as a replacement node over the label entries of `n` (native memorizes them the same way), so the alias reads properties, groups and appears in later patterns like a pattern node; a later pattern ignores labels written on it, as native does. A list of recursive relationships MUST fail with `LBJ-binder-unsupported-types`. Each `UNION` arm SHALL bind with a cleared scope; arms MUST match the first arm's column count and types and MUST NOT mix `UNION` and `UNION ALL`. Columns are the first arm's, nullable if nullable in any.
 
 #### Scenario: Not a list
 - **WHEN** `UNWIND 1 AS a RETURN a` is bound
@@ -705,8 +705,8 @@ Every bound expression SHALL carry its unique name, logical type, nullability an
 - **THEN** it fails with a binder error naming the existing variable `a`
 
 #### Scenario: Unsupported unwind inputs
-- **WHEN** an untyped null parameter or a list of nodes or relationships is unwound
-- **THEN** binding fails with `LBJ-binder-unsupported-types`
+- **WHEN** an untyped null parameter is unwound, and `MATCH (n:P) WITH collect(n) AS ns UNWIND ns AS m RETURN m.id`
+- **THEN** the first fails with `LBJ-binder-unsupported-types`, and the second binds `m` as a replacement node of `P`'s entries
 
 #### Scenario: Empty list parameter
 - **WHEN** `UNWIND $p AS x RETURN x` runs with `p` an empty list

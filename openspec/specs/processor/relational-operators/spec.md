@@ -55,11 +55,15 @@ An expressions scan SHALL read its columns from its linked accumulate's table, e
 - **THEN** the expressions scan emits the null, the extension from it yields no neighbour, and the left join null-extends the outer row
 
 ### Requirement: Optional match plans
-Optional matches SHALL execute as a first clause, as unnested legs, as correlated expressions-scan legs, and as chained correlated legs, null-extending each outer row whose leg matches nothing, including with `WHERE` inside the leg, aggregates over null-extended rows, a later `MATCH` over an optional variable, and node values null as a whole. An optional accumulate SHALL map as a regular one and yield exactly one all-null tuple over empty input; a logical accumulate SHALL carry no mark.
+Optional matches SHALL execute as a first clause, as unnested legs, as correlated expressions-scan legs, and as chained correlated legs, null-extending each outer row whose leg matches nothing, including with `WHERE` inside the leg, aggregates over null-extended rows, a later `MATCH` over an optional variable, node values null as a whole, and legs with recursive relationships and named paths. Subqueries SHALL execute with recursive relationships and named paths inside, and a non-final `WITH` SHALL carry a recursive relationship or named path value together with the properties later parts read of its recursive relationships (such as the length `length` reads). An optional accumulate SHALL map as a regular one and yield exactly one all-null tuple over empty input; a logical accumulate SHALL carry no mark.
 
 #### Scenario: Optional match shapes execute
 - **WHEN** plans with an optional match as the first clause, an unnested optional leg, a correlated expressions-scan optional leg, and two chained correlated legs run against the graph-values fixture database with 1 and 3 workers
 - **THEN** each returns its expected rows, as a multiset where the query's order is not total
+
+#### Scenario: Recursive legs, subqueries and carried paths
+- **WHEN** `OPTIONAL MATCH (a)-[:K*1..2]->(b)`, `(a)-[:K*0..2]->(b) WHERE b.id > 2` with `count(b)`, `(a)<-[:K]-(m)-[:K*0..2]->(post)` (SNB bi12's shape), `EXISTS { MATCH (a)-[:K*2..2]->(:P) }`, `COUNT { MATCH (a)-[:K*1..3]->(b:P) }`, a named recursive relationship of an unmatched leg, and paths and recursive relationships carried through `WITH` (FinBench tcr1's shape) run in every tier with 1 and 4 workers
+- **THEN** each returns the rows native `v0.22.1` returns where native runs the query, and an unmatched recursive relationship is null
 
 #### Scenario: First-clause optional match
 - **WHEN** `OPTIONAL MATCH (a:Person) WHERE a.ID < 0 RETURN COUNT(*), COUNT(a)` is executed with 1 and 3 workers, and a first-clause optional match that matches rows runs
@@ -156,7 +160,7 @@ A union SHALL return every row of each single query in order: each arm's rows ar
 - **THEN** it returns every row of every arm
 
 ### Requirement: UNWIND results
-An unwind SHALL emit, for each input tuple, one tuple per element of the tuple's list, the input's other groups repeating; a null or empty list SHALL emit nothing, and `[NULL]` one null element. A list that is not an input column SHALL be computed by a projection first. Elements SHALL be copied into the alias's chunk, at most its capacity per batch.
+An unwind SHALL emit, for each input tuple, one tuple per element of the tuple's list, the input's other groups repeating; a null or empty list SHALL emit nothing, and `[NULL]` one null element. A list that is not an input column SHALL be computed by a projection first. Elements SHALL be copied into the alias's chunk, at most its capacity per batch. An unwind of a collected node list SHALL also compute, into the same chunk, the replacement node's internal ID and every property the query reads, each extracted from the element's field of that name.
 
 #### Scenario: Unwind cases
 - **WHEN** literal, string, and nested lists, expressions over the alias, a WITH filter, two nested unwinds, lists over node properties, a carried list, `WITH DISTINCT` after an unwind, and `range(1, 5000)` are unwound with 1 and 3 workers
@@ -165,6 +169,10 @@ An unwind SHALL emit, for each input tuple, one tuple per element of the tuple's
 #### Scenario: Null and empty lists
 - **WHEN** `UNWIND NULL`, `UNWIND []` and `UNWIND [NULL]` run
 - **THEN** they return no row, no row, and one null row
+
+#### Scenario: Unwound nodes
+- **WHEN** `MATCH (p:P) WITH collect(p) AS ps UNWIND ps AS q RETURN q.id, q.name`, the same followed by `MATCH (q)-[:K]->(b:P)`, and an unwound node that keys an aggregate and is matched again after it run in every tier with 1 and 4 workers
+- **THEN** each returns the rows of the same query over the original nodes
 
 ### Requirement: Table function call source
 The `TABLE_FUNCTION_CALL` source SHALL emit the bound rows of a table function call with one worker, writing at most a chunk's capacity of rows per batch into worker-owned vectors, one output variable per vector slot. It SHALL write `BOOL`, `INT32`, `INT64`, `UINT64`, `STRING`, and `STRING` list values.

@@ -110,7 +110,9 @@ final class GraphPatternBinder {
             BINDER + "Cannot bind " + parsedName + " as node pattern.", pattern.span());
       }
       node = state.nodes.get(previous.uniqueName());
-      if (!pattern.tableNames().isEmpty()) {
+      // Native binds an unwound collect(n) variable to its replacement node, ignoring labels.
+      boolean replacement = state.scope.nodeReplacement(parsedName) == node;
+      if (!replacement && !pattern.tableNames().isEmpty()) {
         List<CatalogEntry> other = bindNodeTableEntries(pattern.tableNames(), pattern.span());
         if (!node.labelled) {
           // Native replaces the entries of a node first bound without labels (issue #696).

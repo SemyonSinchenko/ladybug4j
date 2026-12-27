@@ -268,17 +268,8 @@ class SubqueryBindingTest {
 
   @Test
   void recursiveRelationshipOrNamedPathInsideASubquery() {
-    assertEquals(
-        "LBJ-binder-unsupported-patterns",
-        unsupported(
-                "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows*1..2]->(b:Person) } RETURN"
-                    + " a.ID")
-            .diagnosticId());
-    assertEquals(
-        "LBJ-binder-unsupported-patterns",
-        unsupported(
-                "MATCH (a:Person) WHERE EXISTS { MATCH p = (a)-[:knows]->(b:Person) } RETURN a.ID")
-            .diagnosticId());
+    bind("MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows*1..2]->(b:Person) } RETURN a.ID");
+    bind("MATCH (a:Person) WHERE EXISTS { MATCH p = (a)-[:knows]->(b:Person) } RETURN a.ID");
   }
 
   @Test

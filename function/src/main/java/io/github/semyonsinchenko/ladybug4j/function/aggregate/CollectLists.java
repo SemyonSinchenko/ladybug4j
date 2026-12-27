@@ -2,10 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Arrays;
 
 /**
  * The {@code COLLECT} state of one aggregate entry: a singly linked list of element nodes in the
@@ -32,6 +34,9 @@ final class CollectLists {
 
   /** The bytes of a {@code STRING} node: next, bytes location, length. */
   static final int STRING_NODE = 20;
+
+  /** The element width of a nested element's node: its {@code int64} store row. */
+  static final int NESTED_WIDTH = Long.BYTES;
 
   private CollectLists() {}
 
@@ -340,5 +345,173 @@ final class CollectLists {
       }
     }
     writer.end(row);
+  }
+
+  /**
+   * Appends row {@code positions[i]} of {@code argument}, a nested value, to entry {@code i}'s
+   * store of element group {@code group}, {@code multiplicity} times, for every {@code i < count}
+   * whose row is valid.
+   */
+  static void appendNestedEach(
+      AggregateEntries entries,
+      int count,
+      VectorView argument,
+      int[] positions,
+      long multiplicity,
+      int group,
+      int head,
+      int size) {
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      if (argument.isValid(position)) {
+        appendNested(entries, i, argument, position, multiplicity, group, head, size);
+      }
+    }
+  }
+
+  /**
+   * Appends the valid nested rows {@code positions[0..count)} of {@code argument} to entry {@code
+   * index}, each {@code multiplicity} times.
+   */
+  static void appendNestedAll(
+      AggregateEntries entries,
+      int index,
+      VectorView argument,
+      int[] positions,
+      int count,
+      long multiplicity,
+      int group,
+      int head,
+      int size) {
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      if (argument.isValid(position)) {
+        appendNested(entries, index, argument, position, multiplicity, group, head, size);
+      }
+    }
+  }
+
+  /** Appends the valid nested value at {@code position} {@code multiplicity} times. */
+  static void appendNested(
+      AggregateEntries entries,
+      int index,
+      VectorView argument,
+      int position,
+      long multiplicity,
+      int group,
+      int head,
+      int size) {
+    ElementStore store = entries.elements(index, group);
+    for (long m = 0; m < multiplicity; m++) {
+      long row = store.appendElement(argument, position);
+      appendFixed(entries, index, row, 0, NESTED_WIDTH, head, size);
+    }
+  }
+
+  /**
+   * Appends a copy of every nested element of {@code source}'s entry {@code from} to entry {@code
+   * to}, copying each element into the target's store.
+   */
+  static void combineNested(
+      AggregateEntries target,
+      int to,
+      AggregateEntries source,
+      int from,
+      int group,
+      int head,
+      int size) {
+    ByteStore nodes = source.store(from);
+    ElementStore elements = source.elements(from, group);
+    ElementStore into = target.elements(to, group);
+    long next = first(source, from, head, size);
+    while (next != 0) {
+      long location = next - 1;
+      MemorySegment buffer = nodes.buffer((int) (location >>> 32));
+      long node = location & 0xFFFFFFFFL;
+      long element = buffer.get(NativeLayouts.LE_LONG, node + Long.BYTES);
+      // Two entries of one worker partition share its store (a key inserted again after the
+      // partition's directory went stale): the element row is shared, never copied onto itself.
+      long row = into == elements ? element : into.copyElement(elements, element);
+      appendFixed(target, to, row, 0, NESTED_WIDTH, head, size);
+      next = buffer.get(NativeLayouts.LE_LONG, node);
+    }
+  }
+
+  /**
+   * Writes entry {@code index}'s nested elements, in arrival order, as the valid list at {@code
+   * row}. With {@code idField} at least 0 the elements are nodes or relationships whose internal ID
+   * is that struct field, and an element whose ID an earlier element has is dropped.
+   */
+  static void writeNested(
+      AggregateEntries entries,
+      int index,
+      ListWriter writer,
+      int row,
+      int group,
+      int idField,
+      int head,
+      int size) {
+    MemorySegment region = entries.region(index);
+    long count =
+        region.get(NativeLayouts.LE_LONG, entries.column(index, size) + (entries.rows[index] << 3));
+    if (count > Integer.MAX_VALUE) {
+      throw new IllegalStateException("a COLLECT list of " + count + " elements");
+    }
+    int[] positions = writer.positionScratch((int) count);
+    ByteStore nodes = entries.store(index);
+    long next = first(entries, index, head, size);
+    int n = 0;
+    while (next != 0) {
+      long location = next - 1;
+      MemorySegment buffer = nodes.buffer((int) (location >>> 32));
+      long node = location & 0xFFFFFFFFL;
+      positions[n++] = Math.toIntExact(buffer.get(NativeLayouts.LE_LONG, node + Long.BYTES));
+      next = buffer.get(NativeLayouts.LE_LONG, node);
+    }
+    writer.begin(row);
+    if (n == 0) {
+      // An empty store has no element view.
+      writer.end(row);
+      return;
+    }
+    VectorView elements = entries.elements(index, group).elementView();
+    if (idField >= 0) {
+      n = firstOfEachId(elements.child(idField), positions, n, writer);
+    }
+    writer.appendPositions(elements, positions, n);
+    writer.end(row);
+  }
+
+  /**
+   * Keeps, in order, the first of {@code positions[0..count)} for each internal ID of {@code ids};
+   * returns the kept count. An open-addressing set of {@code (table, offset)} pairs in the writer's
+   * scratch, cleared per list.
+   */
+  private static int firstOfEachId(VectorView ids, int[] positions, int count, ListWriter writer) {
+    int slots = Integer.highestOneBit(Math.max(1, count) * 2 - 1) << 1;
+    long[] set = writer.longScratch(slots * 2);
+    Arrays.fill(set, 0, slots * 2, -1L);
+    int mask = slots - 1;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      long table = ids.tableIdAt(position);
+      long offset = ids.offsetAt(position);
+      int slot = (int) (HashDefinitions.hashInternalId(table, offset) & mask);
+      while (true) {
+        long storedTable = set[slot * 2];
+        if (storedTable == -1L) {
+          set[slot * 2] = table;
+          set[slot * 2 + 1] = offset;
+          positions[kept++] = position;
+          break;
+        }
+        if (storedTable == table && set[slot * 2 + 1] == offset) {
+          break;
+        }
+        slot = (slot + 1) & mask;
+      }
+    }
+    return kept;
   }
 }

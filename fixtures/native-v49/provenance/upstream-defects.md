@@ -49,6 +49,7 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | `list_sort`/`list_reverse_sort` over nested elements (`list_sort([[2,1],[1]])`) fail an `UNREACHABLE_CODE` assertion | to report | Nested order (change 372) |
 | `list_reduce` accepts a lambda of one or three parameters and a body of another type than the element, returning undefined values | to report | Binder error (change 372) |
 | `list_unique(NULL)` and `list_position` over an untyped `NULL` argument crash the process | to report | Null (change 372) |
+| A pattern naming an unwound `collect(n)` variable after a `WITH` that carried it (`UNWIND zs AS z ... WITH z, count(x) AS c OPTIONAL MATCH (z)<-[:HAS_CREATOR]-(m)`) binds native's replacement node, whose internal ID the `WITH` dropped: the match becomes an uncorrelated cross product over every node of the table, filtered by `z._ID = z._ID`, so every row counts every match (SNB BI 13 `totalLikeCount` is 134881 for each zombie at SF0.1) | to report | The unwound alias is the node itself, carried by `WITH` like a pattern node; the match stays correlated (change 397) |
 
 ## Performance and robustness (no divergence needed)
 
@@ -60,6 +61,7 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | q3 LSQB plan depends on libstdc++ `unordered_map` iteration order | accident, not copied |
 | Native times include about 10 % libcrypto checksum work; PROFILE timings are inflated | skews native-relative ratios slightly in native's disfavour |
 | `planSubqueryIfNecessary` walks into expressions already in scope: a subquery under a `WITH` alias or inside a computed aggregate is planned again, uncorrelated, under a cross product nobody reads (`RETURN SUM(COUNT {...})`; `WITH p, EXISTS {...} AS c RETURN count(c)`) | wasted whole-table subquery; Ladybug4j stops at in-scope expressions (change 386), where the same walk also wrote a second mark into one slot (`CASE WHEN EXISTS` under an alias) |
+| A named path in an `OPTIONAL MATCH` whose leg matches nothing is a non-null partial path: `MATCH (a:P) OPTIONAL MATCH p = (a)-[:K*1..2]->(b:P)` gives `p IS NULL` false and `size(nodes(p))` 1, and for a fixed leg `(a)-[:K]->(b:P)` even `length(p)` 1 and `size(nodes(p))` 2 over a relationship that does not exist; FinBench tcr3's `CASE WHEN p IS NULL THEN -1 ELSE length(p) END` returns null instead of -1 | to report | The path is null, and its length too, when a segment is missing (change 378) |
 
 ## Reproduction: SIP below a WITH top-k
 

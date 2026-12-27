@@ -46,7 +46,7 @@ The registry SHALL implement, with native overload order, arity, child-type reso
 
 #### Scenario: COLLECT result type
 - **WHEN** `collect(p.firstName)` and `collect(DISTINCT p.ID)` are bound, and `collect(n)` over a node
-- **THEN** the first two bind as `STRING[]` and `INT64[]` and are never null, and the third fails with `LBJ-binder-unsupported-types`
+- **THEN** the first two bind as `STRING[]` and `INT64[]`, the third as a list of the node type, and none is ever null
 
 #### Scenario: Position of an untyped null
 - **WHEN** `list_position([1,2], NULL)` and `list_position(NULL, 1)` are evaluated

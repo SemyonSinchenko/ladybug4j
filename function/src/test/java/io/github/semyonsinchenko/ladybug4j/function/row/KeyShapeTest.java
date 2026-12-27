@@ -127,6 +127,24 @@ class KeyShapeTest {
     assertTrue(failure.getMessage().contains("POINTER"), failure.getMessage());
   }
 
+  /** A stored join key admits nodes and rels nested in a list, never at the top or ordered. */
+  @Test
+  void storedKeysAdmitNestedGraphValuesOnly() {
+    LogicalType node =
+        LogicalType.node(
+            List.of(
+                new StructField("_ID", LogicalType.INTERNAL_ID),
+                new StructField("_LABEL", LogicalType.STRING),
+                new StructField("id", INT64)));
+    KeyShape nodes = KeyShape.storedOrNull(LogicalType.list(node));
+    assertTrue(nodes != null, "a node list is a stored key");
+    assertFalse(nodes.orderable(), "a stored node list is never an order key");
+    assertNull(KeyShape.ofOrNull(LogicalType.list(node)), "the binder still rejects it");
+    assertNull(KeyShape.storedOrNull(node), "a top-level node is keyed by its internal ID");
+    assertNull(KeyShape.storedOrNull(LogicalType.REL));
+    assertTrue(KeyShape.storedOrNull(LogicalType.list(INT64)).orderable());
+  }
+
   /** An interval is a key leaf at every depth, as its own key type. */
   @Test
   void intervalKeysAreAdmittedAtEveryDepth() {

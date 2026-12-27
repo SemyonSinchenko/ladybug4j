@@ -1155,8 +1155,15 @@ public final class PlanValidator {
         requireKeyBound(result, lookup.key(), "QUERY_PRIMARY_KEY_LOOKUP outer side");
         yield result;
       }
+      case LogicalOperator.Unwind unwind -> {
+        // An unwound collect(n) list binds the query node a later pattern uses.
+        Set<String> result = boundNodes(unwind.child());
+        if (!unwind.fields().isEmpty()) {
+          addOnce(result, List.of(unwind.fields().getFirst().variableUniqueName()));
+        }
+        yield result;
+      }
       case NodeLabelFilter _,
-          LogicalOperator.Unwind _,
           Flatten _,
           Filter _,
           Projection _,

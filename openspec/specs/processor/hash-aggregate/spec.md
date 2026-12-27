@@ -7,7 +7,7 @@ Executes grouped and ungrouped Cypher aggregates and DISTINCT over partitioned h
 ## Requirements
 
 ### Requirement: Implemented aggregate functions
-Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except `COUNT_STAR`: `COUNT_STAR`, `COUNT` (`INT64`); `SUM` over signed integers, `SERIAL`, `INT128` (`INT128`), unsigned integers, `UINT128` (`UINT128`), `DOUBLE`, `FLOAT` (`DOUBLE`); `AVG` over every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT` (`DOUBLE`); `MIN`, `MAX` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING` (input type); `COLLECT` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING`, `BLOB`, `UUID` (`LIST` of the input type).
+Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except `COUNT_STAR`: `COUNT_STAR`, `COUNT` (`INT64`); `SUM` over signed integers, `SERIAL`, `INT128` (`INT128`), unsigned integers, `UINT128` (`UINT128`), `DOUBLE`, `FLOAT` (`DOUBLE`); `AVG` over every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT` (`DOUBLE`); `MIN`, `MAX` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING` (input type); `COLLECT` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING`, `BLOB`, `UUID`, `NODE`, `REL`, `STRUCT` and `LIST` (`LIST` of the input type). `COLLECT` over `NODE` and `REL` SHALL keep each whole value as a list element and SHALL take `DISTINCT` by the element's internal ID (`_ID`); `DISTINCT` `COLLECT` over `STRUCT` and `LIST` is not implemented and SHALL fail with the stable unimplemented-function diagnostic. Nested elements SHALL live in one-column element stores of the aggregate's hash table, which combine, spill and restore with the entries that reference them; two entries of one worker partition SHALL share an element rather than copy it onto its own store.
 
 #### Scenario: Every function grouped and ungrouped
 - **WHEN** each implemented function is evaluated over hand-checked rows with duplicates, once grouped by a key and once without keys
@@ -20,6 +20,14 @@ Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except 
 #### Scenario: Collected lists
 - **WHEN** `COLLECT` runs grouped and ungrouped over `STRING`, `INT64`, `BOOL` and `INT128` values with nulls, with an input multiplicity of 2, and over a group whose every value is null
 - **THEN** each list holds the group's non-null values once per unit of multiplicity, the all-null group's list is empty and not null, and with one worker the elements keep input order
+
+#### Scenario: Collected nested elements
+- **WHEN** `collect(n)`, `collect(DISTINCT n)`, `collect(DISTINCT r)`, `collect({a: n.id, b: n.name})` and `collect([n.id, n.id + 1])` run grouped and ungrouped in every tier with 1 and 4 workers, over a group with no row, and forced to spill and merged in passes
+- **THEN** each list holds whole elements with every collected property, the `DISTINCT` lists hold one element per internal ID, an empty group gives an empty list, and the spilled runs return the rows of the in-memory run
+
+#### Scenario: Nested element appends allocate nothing per element
+- **WHEN** a warmed element store appends 4 and 64 list elements per iteration
+- **THEN** the heap growth per iteration differs by at most 64 bytes
 
 ### Requirement: Null and empty inputs
 Every aggregate except `COUNT_STAR` SHALL ignore null arguments. A `SUM`, `AVG`, `MIN`, or `MAX` that saw no non-null argument SHALL return null; `COUNT` and `COUNT_STAR` SHALL never return null, and `COLLECT` SHALL return an empty list instead (native `CollectFunction`). An ungrouped aggregate over empty input SHALL return exactly one row, `COUNT` and `COUNT_STAR` 0, `COLLECT` an empty list and every other aggregate null; a grouped aggregate over empty input SHALL return no row.

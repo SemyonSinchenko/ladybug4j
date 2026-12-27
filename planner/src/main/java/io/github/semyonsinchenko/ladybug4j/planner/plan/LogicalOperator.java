@@ -844,11 +844,16 @@ public sealed interface LogicalOperator {
 
   /**
    * Native {@code LogicalUnwind}: every element of the list {@code in}, read from a flat input,
-   * bound to {@code out} in a new unflat group; a null or empty list yields no row.
+   * bound to {@code out} in a new unflat group; a null or empty list yields no row. An unwound
+   * collected node list also binds that node: {@code fields} are its internal ID, first, and the
+   * properties the query reads, each computed as {@code fieldValues}' element field into the same
+   * group.
    */
   record Unwind(
       BoundExpression in,
       BoundExpression.VariableExpression out,
+      List<BoundExpression.PropertyExpression> fields,
+      List<BoundExpression> fieldValues,
       LogicalOperator child,
       Schema schema)
       implements LogicalOperator {
@@ -856,14 +861,27 @@ public sealed interface LogicalOperator {
     public Unwind {
       Objects.requireNonNull(in, "in");
       Objects.requireNonNull(out, "out");
+      fields = List.copyOf(fields);
+      fieldValues = List.copyOf(fieldValues);
+      if (fields.size() != fieldValues.size()
+          || !fields.isEmpty() && !fields.getFirst().isInternalId()) {
+        throw new IllegalArgumentException("unwind node fields start with the internal ID");
+      }
       Objects.requireNonNull(child, "child");
       schema =
-          checked(schema, OperatorSchemas.unwind(child.schema(), out), LogicalOperatorType.UNWIND);
+          checked(
+              schema,
+              OperatorSchemas.unwind(child.schema(), out, fields),
+              LogicalOperatorType.UNWIND);
     }
 
     public Unwind(
-        BoundExpression in, BoundExpression.VariableExpression out, LogicalOperator child) {
-      this(in, out, child, null);
+        BoundExpression in,
+        BoundExpression.VariableExpression out,
+        List<BoundExpression.PropertyExpression> fields,
+        List<BoundExpression> fieldValues,
+        LogicalOperator child) {
+      this(in, out, fields, fieldValues, child, null);
     }
 
     @Override
@@ -881,7 +899,7 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Unwind(in, out, children.getFirst());
+      return new Unwind(in, out, fields, fieldValues, children.getFirst());
     }
 
     /** Native {@code LogicalUnwind::getExpressionsForPrinting}: the list expression. */

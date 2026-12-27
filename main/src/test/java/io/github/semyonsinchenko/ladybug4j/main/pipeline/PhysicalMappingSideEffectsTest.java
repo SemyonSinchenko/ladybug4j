@@ -114,7 +114,7 @@ class PhysicalMappingSideEffectsTest {
   @Test
   void deferredOperatorsFailAtMappingBeforeAnySideEffect() {
     // A subquery correlated through a property keys its mark or count join on that property, and
-    // maps; a nested value key does not.
+    // maps; a key of another type on the build side does not.
     for (String query :
         List.of(
             "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = a.ID }"
@@ -132,16 +132,14 @@ class PhysicalMappingSideEffectsTest {
       assertEquals(
           query.contains("EXISTS") ? JoinType.MARK : JoinType.COUNT, keyed.joinType(), query);
       assertNotNull(fixture.mapFragment(root), query);
-      // A value key whose build side has another type, or a nested type, does not map.
+      // A value key whose build side has another type does not map; a nested key over flat probe
+      // keys maps (CollectNestedQueryTest).
       JoinCondition condition = keyed.valueConditions().getFirst();
       BoundExpression.PropertyExpression buildKey =
           (BoundExpression.PropertyExpression) condition.buildKey();
       // A correlated INTERVAL key (the same expression on both sides) does not map either.
       for (LogicalType retyped :
-          List.of(
-              LogicalType.STRING,
-              LogicalType.list(LogicalType.INT64),
-              LogicalType.of(LogicalTypeId.INTERVAL))) {
+          List.of(LogicalType.STRING, LogicalType.of(LogicalTypeId.INTERVAL))) {
         BoundExpression.PropertyExpression other =
             new BoundExpression.PropertyExpression(
                 buildKey.propertyName(),

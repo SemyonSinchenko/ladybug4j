@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
@@ -379,6 +380,8 @@ public final class HashJoinBuild implements PhysicalOperator {
     private final SelectionCursor cursor = new SelectionCursor();
     private final DataChunk hashScratch;
     private final ValueVector hashes;
+    // Per key, the nested hashing operations of a nested value key, else null.
+    private final NestedValues[] nestedKeys;
     private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
     // The worker's spillable consumer while the sink runs; null without spilling.
@@ -465,6 +468,7 @@ public final class HashJoinBuild implements PhysicalOperator {
         throw failure;
       }
       this.hashScratch = scratch;
+      this.nestedKeys = table.newNestedKeys(worker.governor());
     }
 
     private int pipelineId() {
@@ -636,13 +640,13 @@ public final class HashJoinBuild implements PhysicalOperator {
           ValueVector key = unflatKeyChunk.vector(keys.get(k).vectorPosition());
           SelectionVector selection = unflatKeyChunk.state().selection();
           if (k == 0) {
-            VectorHashFunctions.computeHash(shape, null, key, selection, hashView);
+            VectorHashFunctions.computeHash(shape, nestedKeys[k], key, selection, hashView);
           } else {
-            VectorHashFunctions.combineHash(shape, null, key, selection, hashView);
+            VectorHashFunctions.combineHash(shape, nestedKeys[k], key, selection, hashView);
           }
           continue;
         }
-        long keyHash = VectorHashFunctions.hashAt(shape, null, keyViews[k], keyFlat[k]);
+        long keyHash = VectorHashFunctions.hashAt(shape, nestedKeys[k], keyViews[k], keyFlat[k]);
         if (k == 0) {
           for (int t = 0; t < count; t++) {
             hashView.setLong(tuples[t], keyHash);
@@ -688,6 +692,7 @@ public final class HashJoinBuild implements PhysicalOperator {
         failure = Cleanup.close(open, failure);
       }
       failure = Cleanup.close(hashScratch, failure);
+      failure = HashTable.closeNestedKeys(nestedKeys, failure);
       failure = Cleanup.close(tap, failure);
       if (failure != null) {
         throw failure;

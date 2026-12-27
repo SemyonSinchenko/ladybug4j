@@ -321,11 +321,17 @@ public final class HashTableRun extends SpillableRun {
     }
   }
 
-  /** Reads each spilled list store back into its slot, where the run's chunks find it. */
+  /**
+   * Reads each spilled list store back into its slot, where the run's chunks find it; an empty one
+   * gets a new empty store, since an aggregate's merge may append COLLECT elements to it.
+   */
   private void restoreLists(MemoryGovernor governor, MemoryScope scope) {
     SpillFile[] files = listFiles;
     for (int g = 0; g < lists.length; g++) {
       if (files == null || files[g] == null) {
+        lists[g] =
+            RowBuffer.forHashTable(
+                table.listLayouts().get(g), governor, scope, HashTable.FIRST_CHUNK_ROWS);
         continue;
       }
       try (SpillReader reader = SpillReader.open(files[g]);

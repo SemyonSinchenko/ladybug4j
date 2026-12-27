@@ -267,8 +267,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change369",
-            "fd82379dff66cd80cdd34a79c6549e9db9c85badb52489c35dc5b99e6d40d229"),
+            "ladybug4j-functions-v0.22.1-change378",
+            "23deca6022a5d596692526b2c05a4e02553f883ec36a0e0981fecb75cf98a005"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

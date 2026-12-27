@@ -19,7 +19,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.LinkedHashSet;
@@ -512,18 +511,11 @@ class WithBindingTest {
 
   @Test
   void carriedRecursiveRelationship() {
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> bind("MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e"));
-    assertEquals("LBJ-binder-unsupported-expressions", failure.diagnosticId());
-    assertTrue(failure.getMessage().contains("recursive relationship e"), failure.getMessage());
-    UnsupportedFeatureException path =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> bind("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) WITH * RETURN a.ID"));
-    assertEquals("LBJ-binder-unsupported-expressions", path.diagnosticId());
-    assertTrue(path.getMessage().contains("named path p"), path.getMessage());
+    String carried = columns("MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e").get(0);
+    assertTrue(carried.startsWith("e:RECURSIVE_REL"), carried);
+    assertEquals(
+        List.of("a.ID:INT64"),
+        columns("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) WITH * RETURN a.ID"));
   }
 
   @Test
@@ -534,7 +526,7 @@ class WithBindingTest {
   }
 
   @Test
-  void nativeErrorsComeBeforeTheCarriedPathExclusion() {
+  void aCarriedRecursiveRelationshipLeavesItsEndpointsOutOfScope() {
     fails(
         "MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN a.ID",
         "Binder exception: Variable a is not in scope.",

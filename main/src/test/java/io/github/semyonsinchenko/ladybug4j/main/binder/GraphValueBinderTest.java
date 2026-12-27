@@ -386,10 +386,13 @@ class GraphValueBinderTest {
         "Binder exception: Cannot compare INT64 and NODE in list_contains function.",
         assertThrows(
             BinderException.class, () -> bind("MATCH (n:P) RETURN list_contains([1], n)")));
-    UnsupportedFeatureException collect =
-        assertThrows(
-            UnsupportedFeatureException.class, () -> bind("MATCH (n:P) RETURN collect(n)"));
-    assertEquals("LBJ-binder-unsupported-types", collect.diagnosticId());
+    // COLLECT keeps the node value; membership in a node list compares internal IDs.
+    assertEquals(
+        LogicalType.list(columnType("MATCH (n:P) RETURN n")),
+        columnType("MATCH (n:P) RETURN collect(n)"));
+    assertEquals(
+        LogicalType.BOOL,
+        columnType("MATCH (n:P) WITH collect(n) AS ns MATCH (m:P) RETURN m IN ns"));
   }
 
   @Test

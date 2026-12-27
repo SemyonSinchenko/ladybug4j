@@ -47,6 +47,7 @@ public final class ListWriter implements AutoCloseable {
 
   private final boolean elementNullable;
   private int[] positions = new int[16];
+  private long[] longs = new long[0];
   private byte[] text = new byte[0];
   private int[] textEnds = new int[0];
   private int textLength;
@@ -168,6 +169,22 @@ public final class ListWriter implements AutoCloseable {
       positions = new int[size];
     }
     return positions;
+  }
+
+  /**
+   * Reusable {@code long} scratch of at least {@code count} entries for the caller's per-list work,
+   * valid until the next call; it grows geometrically, accounted under the governor.
+   */
+  public long[] longScratch(int count) {
+    if (longs.length < count) {
+      int size = Math.max(count, (int) Math.min(Integer.MAX_VALUE - 8L, 2L * longs.length));
+      long delta = ((long) size - longs.length) * Long.BYTES;
+      governor.reserve(delta);
+      governor.commitReservation(delta);
+      accountedBytes += delta;
+      longs = new long[size];
+    }
+    return longs;
   }
 
   /**

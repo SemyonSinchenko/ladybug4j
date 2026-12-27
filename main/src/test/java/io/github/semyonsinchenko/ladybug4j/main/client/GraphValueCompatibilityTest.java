@@ -558,11 +558,10 @@ class GraphValueCompatibilityTest {
           assertThrows(UnsupportedFeatureException.class, () -> connection.query(query), query);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
     }
-    UnsupportedFeatureException collect =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> connection.query("MATCH (n:P) RETURN collect(n)"));
-    assertEquals("LBJ-binder-unsupported-types", collect.diagnosticId());
+    // A collected node list unwinds back into the nodes it collected.
+    assertEquals(
+        rows("MATCH (n:P) RETURN count(n)", new int[1]),
+        rows("MATCH (n:P) WITH collect(n) AS ns UNWIND ns AS m RETURN count(m)", new int[1]));
   }
 
   @Test

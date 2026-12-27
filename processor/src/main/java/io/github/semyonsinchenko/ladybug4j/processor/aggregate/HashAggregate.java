@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultSetDescriptor;
 import io.github.semyonsinchenko.ladybug4j.processor.Sink;
+import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.OperatorSpill;
 import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
@@ -129,6 +130,27 @@ public final class HashAggregate implements PhysicalOperator {
     this.hash = 31 * id + PhysicalOperatorType.AGGREGATE.stableCode();
   }
 
+  /**
+   * One list group per {@code COLLECT} over nested values, in aggregate order, whose one column is
+   * the argument's layout: the element store of that aggregate's element group.
+   */
+  static List<List<VectorLayout>> elementLayouts(AggregateSpec[] aggregates) {
+    List<List<VectorLayout>> groups = new ArrayList<>();
+    for (AggregateSpec aggregate : aggregates) {
+      if (aggregate.function().collectsNested()) {
+        if (aggregate.function().elementGroup() != groups.size()) {
+          throw new IllegalStateException(
+              "COLLECT "
+                  + aggregate.name()
+                  + " has element group "
+                  + aggregate.function().elementGroup());
+        }
+        groups.add(List.of(VectorLayouts.of(aggregate.argumentType())));
+      }
+    }
+    return groups;
+  }
+
   /** Whether {@code aggregate} keeps out-of-line string state. */
   static boolean stringState(AggregateSpec aggregate) {
     return (aggregate.kind() == AggregateKind.MIN || aggregate.kind() == AggregateKind.MAX)
@@ -219,7 +241,7 @@ public final class HashAggregate implements PhysicalOperator {
               context,
               keyTypes,
               payloadLayouts,
-              List.of(),
+              elementLayouts(aggregates),
               stateBytes,
               stringState,
               KeyEquality.GROUPING,

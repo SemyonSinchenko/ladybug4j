@@ -58,7 +58,6 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpre
 import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
-import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
@@ -148,7 +147,7 @@ final class ExpressionBinder {
               .withUniqueName(uniqueName);
     }
     state.scope.restore(saved);
-    requireSupportedSubquery(parsed, pattern.collection, exclusion);
+    requireSupportedSubquery(parsed, exclusion);
     state.subqueryGraphs.put(uniqueName, pattern.collection);
     return new SubqueryExpression(
         uniqueName,
@@ -163,27 +162,11 @@ final class ExpressionBinder {
   }
 
   /**
-   * The subquery shapes and positions Ladybug4j does not plan, checked after the subquery binds so
-   * a native error inside it takes precedence: a recursive relationship or a named path inside it,
-   * and a subquery in an {@code OPTIONAL MATCH} WHERE, a lambda or quantifier body, or an {@code
-   * ORDER BY} key that is not a projected column.
+   * The subquery positions Ladybug4j does not plan, checked after the subquery binds so a native
+   * error inside it takes precedence: a subquery in an {@code OPTIONAL MATCH} WHERE, a lambda or
+   * quantifier body, or an {@code ORDER BY} key that is not a projected column.
    */
-  private static void requireSupportedSubquery(
-      ParsedSubqueryExpression parsed, QueryGraphState.Collection collection, String exclusion) {
-    for (PatternElement element : parsed.patternElements()) {
-      if (element.pathName().isPresent()) {
-        UnsupportedPatterns.reject(
-            "named path " + element.pathName().get() + " in subquery " + parsed.rawName());
-      }
-    }
-    for (QueryGraphState graph : collection.graphs) {
-      for (RelState rel : graph.rels) {
-        if (rel.recursive != null) {
-          UnsupportedPatterns.reject(
-              "recursive relationship " + rel.variableName + " in subquery " + parsed.rawName());
-        }
-      }
-    }
+  private static void requireSupportedSubquery(ParsedSubqueryExpression parsed, String exclusion) {
     if (exclusion != null) {
       UnsupportedExpressions.reject("subquery " + parsed.rawName() + " in " + exclusion);
     }
@@ -754,6 +737,9 @@ final class ExpressionBinder {
       }
       BoundExpression result =
           literal(BoundValue.IntegerValue.int64(fixedRels), LogicalType.INT64, parsed.span());
+      if (recursives.isEmpty() && path.nullable()) {
+        return nullWhenUnmatched(path, result, parsed.span());
+      }
       FunctionDescriptor add = state.registry.lookup("+").orElseThrow();
       for (RelExpression recursive : recursives) {
         List<BoundExpression> operands =
@@ -779,6 +765,37 @@ final class ExpressionBinder {
             + "LENGTH() expects a path or recursive relationship as input. Use LENGTH(path) where"
             + " path is a MATCH path variable, e.g. MATCH p = (a)-[]->(b) RETURN LENGTH(p).",
         parsed.span());
+  }
+
+  /**
+   * The length of a fixed-length path of an optional leg: null when the leg does not match, which
+   * its first relationship's null internal ID shows. Native returns the pattern's length instead.
+   */
+  private BoundExpression nullWhenUnmatched(
+      PathExpression path, BoundExpression length, SourceSpan span) {
+    for (BoundExpression element : path.elements()) {
+      if (element instanceof RelExpression rel && rel.nullable()) {
+        BoundExpression nullLength =
+            implicitCast(
+                new LiteralExpression(
+                    state.uniqueName("NULL"),
+                    new BoundValue.NullValue(),
+                    LogicalType.ANY,
+                    null,
+                    span),
+                LogicalType.INT64);
+        return new CaseExpression(
+            state.uniqueName("LENGTH"),
+            List.of(
+                new CaseExpression.Alternative(
+                    bindNullTest(ExpressionType.IS_NULL, internalId(rel), span), nullLength)),
+            length,
+            LogicalType.INT64,
+            null,
+            span);
+      }
+    }
+    return length;
   }
 
   /**
@@ -814,6 +831,11 @@ final class ExpressionBinder {
       }
     }
     return bindStructExtract(child, "_LABEL", parsed.rawName(), parsed.span());
+  }
+
+  /** {@code STRUCT_EXTRACT(value, field)} over a node or relationship value. */
+  BoundExpression graphValueField(BoundExpression value, String field, SourceSpan span) {
+    return bindStructExtract(value, field, field, span);
   }
 
   /**
@@ -1435,6 +1457,10 @@ final class ExpressionBinder {
    */
   private BoundExpression bindListFunction(
       ParsedFunctionExpression parsed, FunctionOverload overload, List<BoundExpression> children) {
+    if (overload.scalarImplementation() == ScalarImplementation.LIST_CONTAINS
+        && isGraphValueContains(children)) {
+      return bindGraphValueContains(parsed, children);
+    }
     ListFunctionBinder.Binding binding;
     try {
       binding = ListFunctionBinder.bind(overload, children, parsed.span());
@@ -1479,6 +1505,56 @@ final class ExpressionBinder {
         listNullable(overload, casted),
         null,
         parsed.span());
+  }
+
+  /** Whether {@code children} are a node (relationship) list and a node (relationship). */
+  private static boolean isGraphValueContains(List<BoundExpression> children) {
+    if (children.size() != 2 || !TypeAdmission.isGraphList(children.get(0).type())) {
+      return false;
+    }
+    LogicalTypeId element = CastRules.elementType(children.get(0).type()).id();
+    return (element == LogicalTypeId.NODE || element == LogicalTypeId.REL)
+        && children.get(1).type().id() == element;
+  }
+
+  /**
+   * {@code x IN list} over nodes or relationships compares internal IDs: {@code
+   * LIST_CONTAINS(PROPERTIES(list, '_ID'), ID(x))}. Two values of one node or relationship are
+   * equal exactly when their internal IDs are, so this is native's whole-value comparison.
+   */
+  private BoundExpression bindGraphValueContains(
+      ParsedFunctionExpression parsed, List<BoundExpression> children) {
+    BoundExpression list = children.get(0);
+    LiteralExpression key =
+        new LiteralExpression(
+            state.uniqueName(PropertyExpression.INTERNAL_ID),
+            new BoundValue.StringValue(state.constants.encode(PropertyExpression.INTERNAL_ID)),
+            LogicalType.STRING,
+            null,
+            parsed.span());
+    FunctionOverload properties =
+        matchScalar(
+            state.registry.lookup("PROPERTIES").orElseThrow(), List.of(list, key), parsed.span());
+    BoundExpression ids = bindPathFunction(parsed, properties, List.of(list, key));
+    BoundExpression id = bindIdRewrite(children.get(1), parsed);
+    List<BoundExpression> rewritten = List.of(ids, id);
+    FunctionOverload contains =
+        matchScalar(state.registry.lookup("LIST_CONTAINS").orElseThrow(), rewritten, parsed.span());
+    ScalarFunctionExpression call =
+        (ScalarFunctionExpression) bindListFunction(parsed, contains, new ArrayList<>(rewritten));
+    // Named and rendered as the call over the graph values, as native names its column.
+    return new ScalarFunctionExpression(
+        call.expressionType(),
+        call.overload(),
+        call.children(),
+        call.type(),
+        call.nullable(),
+        null,
+        call.span(),
+        "LIST_CONTAINS("
+            + String.join(",", children.stream().map(BoundExpression::uniqueName).toList())
+            + ")",
+        "LIST_CONTAINS(" + BoundExpression.renderAll(children) + ")");
   }
 
   /**
@@ -1684,14 +1760,15 @@ final class ExpressionBinder {
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
     }
+    boolean collect = name.equals("COLLECT");
     for (BoundExpression child : children) {
       LogicalTypeId type = child.type().id();
-      // A pattern node or relationship is counted by its internal ID; a graph value that is not a
-      // pattern variable, a graph list and a path have no aggregate input. Checked
-      // before overload matching, so MIN/MAX over them fail as unsupported types, not as a
-      // mismatch.
+      // A pattern node or relationship is counted by its internal ID, and COLLECT keeps any node
+      // or relationship value; another graph value that is not a pattern variable, a graph list
+      // and a path have no aggregate input. Checked before overload matching, so MIN/MAX over
+      // them fail as unsupported types, not as a mismatch.
       boolean graphValue = type == LogicalTypeId.NODE || type == LogicalTypeId.REL;
-      if (graphValue && !isPattern(child)
+      if (graphValue && !isPattern(child) && !collect
           || type == LogicalTypeId.RECURSIVE_REL
           || TypeAdmission.isGraphList(child.type())
           || !graphValue && !TypeAdmission.isQueryAdmitted(child.type())) {
@@ -1711,8 +1788,9 @@ final class ExpressionBinder {
     }
     List<BoundExpression> arguments = new ArrayList<>();
     for (BoundExpression child : children) {
-      // Native CountFunction::paramRewriteFunc counts a node or rel by its internal ID.
-      arguments.add(isPattern(child) ? internalId(child) : child);
+      // Native CountFunction::paramRewriteFunc counts a node or rel by its internal ID; COLLECT
+      // keeps the value.
+      arguments.add(isPattern(child) && !collect ? internalId(child) : child);
     }
     String uniqueName =
         overload.name()

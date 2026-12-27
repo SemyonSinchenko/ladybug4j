@@ -73,7 +73,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change369";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change378";
 
   /**
    * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
@@ -2608,7 +2608,7 @@ public final class FunctionRegistry {
                 List.of(type),
                 LogicalTypeId.LIST,
                 distinct,
-                collectsValues(type)
+                collectsValues(type, distinct)
                     ? ScalarImplementation.COLLECT
                     : ScalarImplementation.UNIMPLEMENTED));
       }
@@ -2616,8 +2616,15 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("COLLECT", FunctionKind.AGGREGATE, overloads));
   }
 
-  private static boolean collectsValues(LogicalTypeId type) {
+  /**
+   * Whether {@code COLLECT} over {@code type} is implemented: scalar values, nodes, relationships,
+   * structs and lists. A {@code DISTINCT} collection of nested values is implemented for nodes and
+   * relationships only, which are distinct by their internal ID.
+   */
+  private static boolean collectsValues(LogicalTypeId type, boolean distinct) {
     return switch (type) {
+      case NODE, REL -> true;
+      case STRUCT, LIST -> !distinct;
       case BOOL,
           INT8,
           INT16,
@@ -2643,20 +2650,7 @@ public final class FunctionRegistry {
           BLOB,
           UUID ->
           true;
-      case ANY,
-          NODE,
-          REL,
-          RECURSIVE_REL,
-          DECIMAL,
-          INTERNAL_ID,
-          LIST,
-          ARRAY,
-          STRUCT,
-          MAP,
-          UNION,
-          POINTER,
-          JSON ->
-          false;
+      case ANY, RECURSIVE_REL, DECIMAL, INTERNAL_ID, ARRAY, MAP, UNION, POINTER, JSON -> false;
     };
   }
 

@@ -1563,9 +1563,12 @@ public final class KernelDescriptors {
       table.add(aggregate(ScalarImplementation.MIN, List.of(type), type, "min_max"));
       table.add(aggregate(ScalarImplementation.MAX, List.of(type), type, "min_max"));
     }
-    // COLLECT: one descriptor per physical type its state stores; the result is a list.
+    // COLLECT: one descriptor per physical type its state stores, a nested element (a node,
+    // relationship, struct or list) through its element store; the result is a list.
     for (PhysicalTypeId type :
         List.of(
+            PhysicalTypeId.STRUCT,
+            PhysicalTypeId.LIST,
             PhysicalTypeId.BOOL,
             PhysicalTypeId.INT8,
             PhysicalTypeId.INT16,

@@ -65,7 +65,21 @@ public final class KeyShape {
 
   /** The admitted shape of {@code type}, or {@code null} when a key cannot have that type. */
   public static KeyShape ofOrNull(LogicalType type) {
-    if (type == null || !admissible(type)) {
+    return ofOrNull(type, false);
+  }
+
+  /**
+   * {@link #ofOrNull} that also admits nodes and relationships inside a nested key, such as a
+   * collected node list correlated into an optional leg: a hash table stores the value and compares
+   * it whole, which for one node or relationship is equality of its internal ID. Such a shape is
+   * never orderable; the binder's key checks keep using {@link #ofOrNull}.
+   */
+  public static KeyShape storedOrNull(LogicalType type) {
+    return ofOrNull(type, true);
+  }
+
+  private static KeyShape ofOrNull(LogicalType type, boolean nestedGraphValues) {
+    if (type == null || isGraphValue(type.id()) || !admissible(type, nestedGraphValues)) {
       return null;
     }
     VectorLayout layout;
@@ -89,21 +103,25 @@ public final class KeyShape {
         logicalOfPhysical(type), VectorLayout.forPhysicalType(type), key, List.of(), false);
   }
 
-  private static boolean admissible(LogicalType type) {
+  private static boolean isGraphValue(LogicalTypeId id) {
+    return id == LogicalTypeId.NODE || id == LogicalTypeId.REL || id == LogicalTypeId.RECURSIVE_REL;
+  }
+
+  private static boolean admissible(LogicalType type, boolean nestedGraphValues) {
     LogicalTypeId id = type.id();
-    if (id == LogicalTypeId.NODE || id == LogicalTypeId.REL || id == LogicalTypeId.RECURSIVE_REL) {
+    if (id == LogicalTypeId.RECURSIVE_REL || isGraphValue(id) && !nestedGraphValues) {
       return false;
     }
     return switch (type.extraTypeInfo()) {
-      case LogicalType.ListTypeInfo list -> admissible(list.child());
-      case LogicalType.ArrayTypeInfo array -> admissible(array.child());
+      case LogicalType.ListTypeInfo list -> admissible(list.child(), nestedGraphValues);
+      case LogicalType.ArrayTypeInfo array -> admissible(array.child(), nestedGraphValues);
       case LogicalType.StructTypeInfo struct -> {
         int first = id == LogicalTypeId.UNION ? 1 : 0;
         if (struct.fields().size() <= first) {
           yield false;
         }
         for (int i = first; i < struct.fields().size(); i++) {
-          if (!admissible(struct.fields().get(i).type())) {
+          if (!admissible(struct.fields().get(i).type(), nestedGraphValues)) {
             yield false;
           }
         }
@@ -121,7 +139,7 @@ public final class KeyShape {
     }
     List<LogicalType> childTypes = childTypes(type);
     List<KeyShape> shapes = new ArrayList<>(childTypes.size());
-    boolean orderable = true;
+    boolean orderable = !isGraphValue(type.id());
     for (int i = 0; i < childTypes.size(); i++) {
       KeyShape child = build(childTypes.get(i), layout.child(i));
       orderable &= child.orderable;

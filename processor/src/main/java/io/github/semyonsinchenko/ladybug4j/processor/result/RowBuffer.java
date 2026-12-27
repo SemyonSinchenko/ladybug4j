@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.ElementStore;
 import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
@@ -69,8 +70,11 @@ import java.util.List;
  * it. Owners are registered in the worker's {@code SINK} scope, or in the result's {@code RESULT}
  * scope for a result batch; the buffer holds one lease per owner, and {@link #close()} closes the
  * leases and owners exactly once.
+ *
+ * <p>A one-column buffer is also an {@link ElementStore}: the element store of a nested {@code
+ * COLLECT}, kept as one list group of the aggregate's hash table.
  */
-public final class RowBuffer implements AutoCloseable {
+public final class RowBuffer implements AutoCloseable, ElementStore {
 
   public static final long INITIAL_STRING_BYTES = 16 * 1024;
 
@@ -137,6 +141,12 @@ public final class RowBuffer implements AutoCloseable {
   // buffers record each append at once (deferCopies false), since they outlive the execution.
   private final boolean deferCopies;
   private long pendingCopies;
+
+  // Single-row scratch of the element-store appends; created on the first one.
+  private VectorView[] elementViews;
+  private int[][] elementPositions;
+  private long[] elementRows;
+  private static final int[] FIRST_CHUNK = {0};
   // The bytes of the governed buffers of non-nested columns and of the first group, kept as a
   // running sum where a buffer is allocated, grown or released, so allocatedBytes() walks only
   // the nested columns, whose stores grow on their own.
@@ -533,6 +543,37 @@ public final class RowBuffer implements AutoCloseable {
     rows += count;
     dropStoreViews();
     recordAppended(copiedBytes - before);
+  }
+
+  @Override
+  public long appendElement(VectorView values, int position) {
+    if (elementViews == null) {
+      elementViews = new VectorView[1];
+      elementPositions = new int[][] {new int[1]};
+      elementRows = new long[1];
+    }
+    elementViews[0] = values;
+    elementPositions[0][0] = position;
+    append(elementViews, FIRST_CHUNK, elementPositions, 1);
+    elementViews[0] = null;
+    return rows - 1;
+  }
+
+  @Override
+  public long copyElement(ElementStore source, long row) {
+    if (elementRows == null) {
+      elementViews = new VectorView[1];
+      elementPositions = new int[][] {new int[1]};
+      elementRows = new long[1];
+    }
+    elementRows[0] = row;
+    appendRows((RowBuffer) source, elementRows, 1);
+    return rows - 1;
+  }
+
+  @Override
+  public VectorView elementView() {
+    return nestedView(0);
   }
 
   private void recordAppended(long bytes) {
