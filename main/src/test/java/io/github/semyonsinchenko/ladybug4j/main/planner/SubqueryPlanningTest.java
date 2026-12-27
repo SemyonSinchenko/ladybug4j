@@ -239,9 +239,10 @@ class SubqueryPlanningTest {
       }
     }
     assertTrue(sum != null && containsSame(sum, count), plan.explain());
-    // Native plans the subquery again for the final projection, where it is out of scope: an
-    // uncorrelated cross product.
-    assertEquals(1, all(plan.root(), CrossProduct.class).size(), plan.explain());
+    // Native plans the subquery again for the final projection, where it is out of scope, as an
+    // uncorrelated cross product whose value nothing reads (upstream-defects.md). Ladybug4j reads
+    // the aggregate's in-scope result instead.
+    assertEquals(0, all(plan.root(), CrossProduct.class).size(), plan.explain());
   }
 
   @Test

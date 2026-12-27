@@ -644,6 +644,15 @@ final class ExpressionBinder {
     if (TemporalFunctionBinder.handles(name)) {
       return new TemporalFunctionBinder(this, state).bind(name, parsed, bindChildren(parsed));
     }
+    switch (name) {
+      case "COALESCE", "IFNULL" -> {
+        return bindCoalesce(name, bindChildren(parsed), parsed.span());
+      }
+      case "NULLIF" -> {
+        return bindNullIf(bindChildren(parsed), parsed.span());
+      }
+      default -> {}
+    }
     Optional<String> kind = state.registry.nativeEntryKind(name);
     if (kind.isEmpty()) {
       // A plugin function has no native entry; the registry refuses one named like a native one.
@@ -698,6 +707,7 @@ final class ExpressionBinder {
     }
     return switch (set.name()) {
       case "ID" -> bindIdRewrite(children.get(0), parsed);
+      case "LABEL", "LABELS" -> bindLabelRewrite(children.get(0), parsed);
       case "LENGTH" -> bindLengthRewrite(children, parsed);
       case "COST" -> bindCostRewrite(children.get(0), parsed);
       // A registered set without a binder is a programming error, so fail deterministically.
@@ -781,6 +791,29 @@ final class ExpressionBinder {
     }
     return bindStructExtract(
         child, PropertyExpression.INTERNAL_ID, parsed.rawName(), parsed.span());
+  }
+
+  /**
+   * Native {@code LabelFunction::rewriteFunc} ({@code LABELS} is its alias): a null literal stays
+   * null; a node or relationship pattern gives its {@code _LABEL} expression, built from the tables
+   * it bound when created, before label pruning, as native's is (a literal for one table, else
+   * {@code LABEL(_ID, [labels by table ID])}); any other node, relationship or struct value binds
+   * as {@code STRUCT_EXTRACT(value, '_LABEL')}.
+   */
+  private BoundExpression bindLabelRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
+    if (child instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.NullValue) {
+      return child;
+    }
+    if (!state.bindOrderByAfterAggregate) {
+      if (child instanceof NodeExpression node) {
+        return node.label();
+      }
+      if (child instanceof RelExpression rel && !rel.isRecursive()) {
+        return rel.label();
+      }
+    }
+    return bindStructExtract(child, "_LABEL", parsed.rawName(), parsed.span());
   }
 
   /**
@@ -932,6 +965,30 @@ final class ExpressionBinder {
     if (name.equals("TO_INTERVAL") || name.equals("INTERVAL") || name.equals("DURATION")) {
       return bindIntervalFunction(overload, children, parsed);
     }
+    if (name.equals("+")
+        && overload.parameterTypes().equals(List.of(LogicalTypeId.STRING, LogicalTypeId.STRING))) {
+      return bindStringConcatenation(children, parsed.span());
+    }
+    if (name.equals("+")
+        && overload.parameterTypes().equals(List.of(LogicalTypeId.LIST, LogicalTypeId.LIST))) {
+      // Native binds list + list with LIST_CONCAT's bind rule and kernel under the name +.
+      FunctionOverload listConcat =
+          state.registry.lookup("LIST_CONCAT").orElseThrow().overloads().getFirst();
+      ScalarFunctionExpression call =
+          (ScalarFunctionExpression) bindListFunction(parsed, listConcat, children);
+      return new ScalarFunctionExpression(
+          call.expressionType(),
+          call.overload(),
+          call.children(),
+          call.type(),
+          call.nullable(),
+          null,
+          call.span(),
+          "+("
+              + String.join(",", call.children().stream().map(BoundExpression::uniqueName).toList())
+              + ")",
+          "+(" + BoundExpression.renderAll(call.children()) + ")");
+    }
     if (!overload.isImplemented()) {
       if (ARITHMETIC.contains(name)) {
         rejectArithmetic(overload, children, parsed);
@@ -984,6 +1041,57 @@ final class ExpressionBinder {
             nullable(overload, casted),
             null,
             parsed.span()));
+  }
+
+  /**
+   * Native {@code +(STRING, STRING)}: the concatenation, through the {@code CONCAT} kernel under
+   * native's name {@code +(a,b)}. Unlike native, which runs {@code CONCAT}'s null-skipping kernel
+   * ({@code NULL + 'b'} is {@code 'b'}), a null operand gives null, as openCypher and native's own
+   * list {@code +} do ({@code upstream-defects.md}): over nullable operands the call is guarded by
+   * {@code CASE WHEN a IS NULL OR b IS NULL THEN NULL ELSE CONCAT(a, b) END}.
+   */
+  private BoundExpression bindStringConcatenation(List<BoundExpression> children, SourceSpan span) {
+    List<BoundExpression> casted = new ArrayList<>();
+    for (BoundExpression child : children) {
+      casted.add(implicitCast(child, LogicalType.STRING));
+    }
+    String uniqueName =
+        "+(" + String.join(",", casted.stream().map(BoundExpression::uniqueName).toList()) + ")";
+    String rendering = "+(" + BoundExpression.renderAll(casted) + ")";
+    FunctionOverload concat = state.registry.lookup("CONCAT").orElseThrow().overloads().getFirst();
+    ScalarFunctionExpression call =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            concat,
+            casted,
+            LogicalType.STRING,
+            false,
+            null,
+            span,
+            uniqueName,
+            rendering);
+    if (!casted.get(0).nullable() && !casted.get(1).nullable()) {
+      return call;
+    }
+    BoundExpression anyNull =
+        bindBoolean(
+            ExpressionType.OR,
+            List.of(
+                bindNullTest(ExpressionType.IS_NULL, casted.get(0), span),
+                bindNullTest(ExpressionType.IS_NULL, casted.get(1), span)),
+            span);
+    BoundExpression nullValue =
+        implicitCast(
+            new LiteralExpression(
+                state.uniqueName("NULL"), new BoundValue.NullValue(), LogicalType.ANY, null, span),
+            LogicalType.STRING);
+    return new CaseExpression(
+        state.uniqueName(rendering),
+        List.of(new CaseExpression.Alternative(anyNull, nullValue)),
+        call,
+        LogicalType.STRING,
+        rendering,
+        span);
   }
 
   /**
@@ -1997,6 +2105,91 @@ final class ExpressionBinder {
             function.uniqueName(),
             function.render());
     return isConstant(zoned) ? fold(zoned) : zoned;
+  }
+
+  /**
+   * Native {@code COALESCE} (one or more arguments) and {@code IFNULL} (exactly two): every
+   * argument cast to the arguments' common type ({@code STRING} when all are untyped nulls), the
+   * first non-null one. Bound as the flat {@code CASE WHEN v1 IS NOT NULL THEN v1 ... ELSE vn END},
+   * so every backend shares the CASE evaluation: an argument is evaluated only on the rows where
+   * the ones before it are null (native evaluates all of them on the whole batch; {@code
+   * upstream-defects.md}). The column keeps native's name, {@code COALESCE(v1,...,vn)} over the
+   * cast arguments.
+   */
+  private BoundExpression bindCoalesce(
+      String name, List<BoundExpression> arguments, SourceSpan span) {
+    if (arguments.isEmpty() && name.equals("COALESCE")) {
+      throw new BinderException(BINDER + "COALESCE requires at least one argument", span);
+    }
+    if (name.equals("IFNULL") && arguments.size() != 2) {
+      throw new BinderException(
+          BINDER
+              + "Function IFNULL did not receive correct arguments:\nActual:   ("
+              + String.join(",", arguments.stream().map(a -> a.type().toString()).toList())
+              + ")\nExpected: (ANY,ANY) -> ANY\n",
+          span);
+    }
+    LogicalType common = ListFunctionBinder.tryCombineDataType(arguments);
+    if (common == null) {
+      throw new BinderException(
+          BINDER + "Function " + name + " needs arguments of one common type.", span);
+    }
+    if (common.id() == LogicalTypeId.ANY) {
+      common = LogicalType.STRING;
+    }
+    List<BoundExpression> values = new ArrayList<>();
+    for (BoundExpression argument : arguments) {
+      values.add(implicitCast(argument, common));
+    }
+    String rendering =
+        name + "(" + String.join(",", values.stream().map(BoundExpression::render).toList()) + ")";
+    if (values.size() == 1) {
+      return values.getFirst().withAlias(rendering);
+    }
+    List<CaseExpression.Alternative> alternatives = new ArrayList<>();
+    for (int i = 0; i < values.size() - 1; i++) {
+      alternatives.add(
+          new CaseExpression.Alternative(
+              bindNullTest(ExpressionType.IS_NOT_NULL, values.get(i), span), values.get(i)));
+    }
+    return new CaseExpression(
+        state.uniqueName(rendering), alternatives, values.getLast(), common, rendering, span);
+  }
+
+  /**
+   * Native {@code NULLIF} rewrite: {@code CASE WHEN a = b THEN NULL ELSE a END}, of the type of
+   * {@code a} (of {@code b} when {@code a} is an untyped null, where native fails at run time). The
+   * column keeps native's name, the CASE rendering.
+   */
+  private BoundExpression bindNullIf(List<BoundExpression> arguments, SourceSpan span) {
+    if (arguments.size() != 2) {
+      throw new BinderException(
+          BINDER
+              + "Function NULLIF did not receive correct arguments:\nActual:   ("
+              + String.join(",", arguments.stream().map(a -> a.type().toString()).toList())
+              + ")\nExpected: (ANY,ANY) -> ANY\n",
+          span);
+    }
+    BoundExpression value = arguments.get(0);
+    BoundExpression other = arguments.get(1);
+    if (value.type().id() == LogicalTypeId.ANY && other.type().id() != LogicalTypeId.ANY) {
+      value = implicitCast(value, other.type());
+    } else if (value.type().id() == LogicalTypeId.ANY) {
+      value = implicitCast(value, LogicalType.STRING);
+    }
+    BoundExpression when = bindComparison(ExpressionType.EQUALS, List.of(value, other), span);
+    BoundExpression nullValue =
+        implicitCast(
+            new LiteralExpression(
+                state.uniqueName("NULL"), new BoundValue.NullValue(), LogicalType.ANY, null, span),
+            value.type());
+    return new CaseExpression(
+        state.uniqueName("NULLIF"),
+        List.of(new CaseExpression.Alternative(when, nullValue)),
+        value,
+        value.type(),
+        null,
+        span);
   }
 
   /**

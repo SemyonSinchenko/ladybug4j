@@ -52,7 +52,7 @@ final class Subqueries {
    */
   static LogicalOperator planIfNecessary(LogicalOperator plan, BoundExpression expression) {
     List<SubqueryExpression> subqueries = new ArrayList<>();
-    collect(expression, subqueries);
+    collect(plan.schema(), expression, subqueries);
     LogicalOperator result = plan;
     for (SubqueryExpression subquery : subqueries) {
       if (!result.schema().inScope(subquery)) {
@@ -62,14 +62,23 @@ final class Subqueries {
     return result;
   }
 
-  /** Native {@code SubqueryExprCollector}: top-level subqueries, children first. */
-  private static void collect(BoundExpression expression, List<SubqueryExpression> out) {
+  /**
+   * Native {@code SubqueryExprCollector}: top-level subqueries, children first. Unlike native, the
+   * walk stops at an expression {@code schema} already has in scope: its value is a column of the
+   * plan, so a subquery inside it (for example under a {@code WITH} alias) is never planned again,
+   * neither twice into one mark slot nor uncorrelated once its correlated node left the scope.
+   */
+  private static void collect(
+      Schema schema, BoundExpression expression, List<SubqueryExpression> out) {
     if (expression instanceof SubqueryExpression subquery) {
       out.add(subquery);
       return;
     }
+    if (schema.inScope(expression)) {
+      return;
+    }
     for (BoundExpression child : expression.children()) {
-      collect(child, out);
+      collect(schema, child, out);
     }
   }
 

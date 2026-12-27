@@ -205,6 +205,17 @@ The registry SHALL implement `CONCAT` (non-null `STRING` or untyped-null argumen
 - **WHEN** `split_part('a,,b', ',', 2)`, `split_part('a,', ',', 2)`, `split_part('Alice', '', 5)` and `split_part('a,b', ',', 0)` run
 - **THEN** they return `b`, the empty string, `e`, and the empty string
 
+### Requirement: The + operator over strings and lists
+Native's `+(STRING, STRING)` SHALL concatenate through the `CONCAT` definition and `+(LIST, LIST)` through `LIST_CONCAT`'s bind rule and definition, each named `+(a,b)` as native names it. A null operand SHALL give null for both; native's string `+` runs `CONCAT`'s null-skipping kernel instead (`NULL + 'b'` is `'b'`; `upstream-defects.md`), while its list `+` gives null as here. A string `+` over nullable operands SHALL be bound as `CASE WHEN a IS NULL OR b IS NULL THEN NULL ELSE CONCAT(a, b) END` under that name.
+
+#### Scenario: String and list concatenation
+- **WHEN** `p.last + ', ' + p.first` runs over rows where `p.last` is null on some, and `RETURN [1, 2] + [3], [1] + NULL`, interpreted and with generated code
+- **THEN** the first returns `'<last>, <first>'` or null, in a column named `+(+(p.last,, ),p.first)`, and the second `[1, 2, 3]` and null in columns named `+(LIST_CREATION(1,2),LIST_CREATION(3))` and `+(LIST_CREATION(1),)`
+
+#### Scenario: Mismatched lists
+- **WHEN** `RETURN [1] + ['a']` is bound
+- **THEN** it fails with native's message `Cannot bind LIST_CONCAT with parameter type INT64[] and STRING[].`
+
 ### Requirement: Word-wise ASCII runs
 The ASCII prefix scans of the grapheme functions and `SIZE`, and the ASCII runs of `LOWER` and `UPPER`, MAY be processed eight bytes at a time; results SHALL equal the byte-wise results exactly: the same scan lengths, including the observable ASCII fast path, and the same bytes.
 

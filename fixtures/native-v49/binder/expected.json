@@ -5829,10 +5829,9 @@
       }
     },
     {
-      "id": "unsupported-builtin-label",
-      "intent": "unsupported",
+      "id": "label-node-return",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN label(p)",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10679,10 +10678,9 @@
       }
     },
     {
-      "id": "arith-string-concat-unsupported",
-      "intent": "unsupported",
+      "id": "arith-string-concat",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.firstName + \"x\"",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10765,10 +10763,9 @@
       }
     },
     {
-      "id": "arith-list-concat-unsupported",
-      "intent": "unsupported",
+      "id": "arith-list-concat",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN [p.ID] + [1]",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,

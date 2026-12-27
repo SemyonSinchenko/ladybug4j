@@ -308,13 +308,28 @@ class WithPlanningTest {
     assertEquals(1, scansOfA);
   }
 
+  /**
+   * Native {@code planRegularMatch} pulls a conjunct that reads the plan before (here {@code a.ID},
+   * carried by the first part) up above the join, equality or not, and the carried node stays an
+   * ID-only scan; native {@code v0.22.1} EXPLAIN of the same shape over SNB shows FILTER above
+   * HASH_JOIN_PROBE and no property on the build side's node scan.
+   */
   @Test
-  void aCorrelatedNodeWithAConstantEqualityIsScannedWithItsProperties() {
-    LogicalPlan plan =
-        plan("MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) WHERE a.ID = 3 RETURN b.ID");
-    HashJoin join = assertInstanceOf(HashJoin.class, spine(plan.root()).get(1));
-    ScanNodeTable scan = assertInstanceOf(ScanNodeTable.class, spine(join.build()).getLast());
-    assertEquals(List.of("a.ID"), names(scan.properties()));
+  void aConjunctOnACarriedNodeIsPulledUpAboveTheJoin() {
+    for (String predicate : List.of("a.ID = 3", "a.ID < 3")) {
+      LogicalPlan plan =
+          plan(
+              "MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) WHERE "
+                  + predicate
+                  + " RETURN b.ID");
+      List<LogicalOperator> spine = spine(plan.root());
+      Filter filter = assertInstanceOf(Filter.class, spine.get(1), plan.explain());
+      HashJoin join = assertInstanceOf(HashJoin.class, belowFlattens(filter.child()));
+      ScanNodeTable scan = assertInstanceOf(ScanNodeTable.class, spine(join.build()).getLast());
+      assertEquals("a", scan.node().variableName());
+      assertTrue(scan.properties().isEmpty(), plan.explain());
+      assertTrue(collect(join.build(), Filter.class).isEmpty(), plan.explain());
+    }
   }
 
   @Test

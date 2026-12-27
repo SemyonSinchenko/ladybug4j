@@ -952,9 +952,7 @@ public final class PlanValidator {
         throw new PlannerInvariantException(
             "fetches " + property.uniqueName() + ", which its outer side already binds");
       }
-      if (property.infos().size() != 1
-          || property.infos().getFirst().tableId() != lookup.tableId()
-          || !property.infos().getFirst().exists()) {
+      if (!property.existsIn(lookup.tableId())) {
         throw new PlannerInvariantException(
             "fetches " + property.uniqueName() + ", not a property of table " + lookup.tableId());
       }

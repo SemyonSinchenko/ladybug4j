@@ -591,6 +591,20 @@ public sealed interface BoundExpression {
       return ExpressionType.PROPERTY;
     }
 
+    /**
+     * Native {@code PropertyExpression::hasProperty(tableID)}: whether table {@code tableId} stores
+     * this property. The infos keep every table bound before label pruning, so a pruned variable's
+     * properties may list tables the variable no longer has.
+     */
+    public boolean existsIn(long tableId) {
+      for (PropertyInfo info : infos) {
+        if (info.tableId() == tableId) {
+          return info.exists();
+        }
+      }
+      return false;
+    }
+
     /** Whether this is the internal-ID property, null only for an optional variable. */
     public boolean isInternalId() {
       return propertyName.equals(INTERNAL_ID);

@@ -311,10 +311,20 @@ public final class Planner {
 
   /**
    * One match clause in planning order with its part, the internal IDs the plan before the clause
-   * binds, and, for an {@code OPTIONAL MATCH}, its analysed leg ({@code null} otherwise).
+   * binds, for an {@code OPTIONAL MATCH} its analysed leg ({@code null} otherwise), and for a plain
+   * {@code MATCH} after other clauses the conjuncts native {@code planRegularMatch} pulls up above
+   * the join with the plan before (empty otherwise).
    */
   record MatchPlanning(
-      BoundMatchClause clause, int partIndex, Set<String> carried, OptionalLegs.OptionalLeg leg) {}
+      BoundMatchClause clause,
+      int partIndex,
+      Set<String> carried,
+      OptionalLegs.OptionalLeg leg,
+      List<BoundExpression> pulledUp) {
+    MatchPlanning {
+      pulledUp = List.copyOf(pulledUp);
+    }
+  }
 
   /**
    * The match clauses of every part of {@code single} with their planning inputs. A clause's inputs
@@ -345,7 +355,11 @@ public final class Planner {
             if (leg != null && leg.strategy() == OptionalLegs.Strategy.PRIMARY_KEY_LOOKUP) {
               throw UnsupportedPlans.reject("optional match primary-key lookup");
             }
-            MatchPlanning planning = new MatchPlanning(match, i, carried, leg);
+            List<BoundExpression> pulledUp =
+                prefix == null || leg != null
+                    ? List.of()
+                    : pulledUpConjuncts(match, prefix.schema());
+            MatchPlanning planning = new MatchPlanning(match, i, carried, leg, pulledUp);
             result.add(planning);
             for (PlanBuilder builder : graphBuilders(planning, collected, values)) {
               referencePlans.add(QueryGraphPlanner.plan(builder));
@@ -678,7 +692,9 @@ public final class Planner {
     List<BoundExpression> pulledUp = new ArrayList<>();
     for (BoundExpression conjunct : conjuncts(clause)) {
       Set<String> variables = PlanBuilder.variables(conjunct);
-      if (!variables.isEmpty() && belongsTo(clause.collection().graphs(), variables)) {
+      if (!variables.isEmpty()
+          && belongsTo(clause.collection().graphs(), variables)
+          && !planning.pulledUp().contains(conjunct)) {
         pushedDown.add(conjunct);
       } else {
         pulledUp.add(conjunct);
@@ -701,6 +717,26 @@ public final class Planner {
             ? new CrossProduct(previous, right)
             : PlanBuilder.hashJoin(previous, right, joinNodeIds, List.of());
     return PlanBuilder.filters(plan, pulledUp);
+  }
+
+  /**
+   * Native {@code planRegularMatch}'s split: a conjunct that reads an expression the plan before
+   * binds ({@code getDependentExprs} over its schema) is pulled up above the join, as is one that
+   * reads no variable of the clause's graphs. A property of a carried node is such an expression:
+   * the clause scans that node by internal ID only, so the property is in scope only above the
+   * join.
+   */
+  private static List<BoundExpression> pulledUpConjuncts(BoundMatchClause clause, Schema previous) {
+    List<BoundExpression> pulledUp = new ArrayList<>();
+    for (BoundExpression conjunct : conjuncts(clause)) {
+      Set<String> variables = PlanBuilder.variables(conjunct);
+      if (variables.isEmpty()
+          || !belongsTo(clause.collection().graphs(), variables)
+          || !GroupDependencyAnalyzer.dependentExpressions(previous, conjunct).isEmpty()) {
+        pulledUp.add(conjunct);
+      }
+    }
+    return pulledUp;
   }
 
   /**
@@ -913,10 +949,12 @@ public final class Planner {
       timeRespecting.put(condition.rel(), condition);
     }
     if (leg == null) {
+      List<BoundExpression> pushedDown = new ArrayList<>(conjuncts(match.clause()));
+      pushedDown.removeAll(match.pulledUp());
       return graphBuilders(
           match.clause().collection().graphs(),
           match.carried(),
-          conjuncts(match.clause()),
+          pushedDown,
           properties,
           valueNodes,
           null,

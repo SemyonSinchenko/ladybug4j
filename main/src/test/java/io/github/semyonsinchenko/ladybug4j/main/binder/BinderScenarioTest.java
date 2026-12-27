@@ -895,7 +895,7 @@ class BinderScenarioTest {
 
   @Test
   void otherRewriteFunctionsStayUnsupported() {
-    for (String name : List.of("label(a)", "start_node(a)")) {
+    for (String name : List.of("start_node(a)")) {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,

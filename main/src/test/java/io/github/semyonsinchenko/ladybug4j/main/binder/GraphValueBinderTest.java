@@ -420,12 +420,13 @@ class GraphValueBinderTest {
         max.getMessage());
   }
 
+  /** {@code label(n)} and its alias {@code labels(n)} bind as the pattern's {@code _LABEL}. */
   @Test
-  void userLabelFunctionsStayUnsupported() {
+  void userLabelFunctionsBindAsThePatternLabel() {
     for (String name : List.of("label(n)", "labels(n)")) {
-      UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> bind("MATCH (n:P) RETURN " + name));
-      assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId(), name);
+      var column = bind("MATCH (n:P) RETURN " + name).statementResult().columns().getFirst();
+      assertEquals("P", column.name(), name);
+      assertEquals(LogicalTypeId.STRING, column.type().id(), name);
     }
   }
 

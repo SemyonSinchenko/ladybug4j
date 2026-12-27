@@ -21,3 +21,9 @@ changes 113-115).
 ## Impact
 
 `function`, `processor`, `common` vectors.
+
+## Benchmark evidence (2026-12-27)
+
+`COLLECT` fails 8 benchmark queries on the current tree and on run `aws-all-main` of the
+ladybug4j-benchmark project: SNB Interactive ic3, ic5, ic6, ic9 and ic12, SNB BI bi8, bi13 and
+bi14; ic1 needs it besides change 383.

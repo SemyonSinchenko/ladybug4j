@@ -1102,10 +1102,9 @@
   intent: unsupported
   query: "MATCH (p:Person) RETURN COLLECT(p.ID)"
   feature: LBJ-function-unsupported-builtin
-- id: unsupported-builtin-label
-  intent: unsupported
+- id: label-node-return
+  intent: bound
   query: "MATCH (p:Person) RETURN label(p)"
-  feature: LBJ-function-unsupported-builtin
 # The ID rewrite function (change 118): pattern arguments rewrite to internal IDs, any other to
 # STRUCT_EXTRACT, and overload mismatches print the rewrite signature with no return type.
 - id: id-node-return
@@ -2001,10 +2000,9 @@
 - id: arith-null-operand
   intent: bound
   query: "RETURN NULL + 1, 1 / NULL, NULL % 0"
-- id: arith-string-concat-unsupported
-  intent: unsupported
+- id: arith-string-concat
+  intent: bound
   query: "MATCH (p:Person) RETURN p.firstName + \"x\""
-  feature: LBJ-function-unsupported-builtin
 - id: arith-date-plus-int-unsupported
   intent: bound
   query: "MATCH (p:Person) RETURN p.birthday + 1"
@@ -2020,10 +2018,9 @@
   intent: bound
   query: "MATCH (p:Person) RETURN p.ID + 9223372036854775808"
   note: "bound since change 123; the id keeps its pre-123 name"
-- id: arith-list-concat-unsupported
-  intent: unsupported
+- id: arith-list-concat
+  intent: bound
   query: "MATCH (p:Person) RETURN [p.ID] + [1]"
-  feature: LBJ-function-unsupported-builtin
 - id: arith-comment-length
   intent: bound
   query: "MATCH (c:Comment) RETURN c.length + c.length, -c.length"

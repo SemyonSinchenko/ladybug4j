@@ -71,12 +71,12 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change320";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change382";
 
   /**
-   * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
-   * name-lookup table, so {@code label(n)} and {@code labels(n)} keep the unsupported-builtin
-   * diagnostic; only the binder's {@code _LABEL} rewrite reaches it.
+   * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
+   * table: {@code label(n)} and {@code labels(n)} are the {@code LABEL}/{@code LABELS} rewrite
+   * sets, whose binder reaches it through a pattern's {@code _LABEL} expression.
    */
   public static final FunctionOverload LABEL =
       scalar(
@@ -789,6 +789,18 @@ public final class FunctionRegistry {
                 List.of(LogicalTypeId.NODE),
                 List.of(LogicalTypeId.REL),
                 List.of(LogicalTypeId.STRUCT))));
+    // Native src/function/pattern/label_function.cpp: LABEL over (NODE), (REL), (STRUCT); LABELS
+    // is its alias.
+    for (String label : List.of("LABEL", "LABELS")) {
+      rewriteSets.put(
+          label,
+          new RewriteFunctionSet(
+              label,
+              List.of(
+                  List.of(LogicalTypeId.NODE),
+                  List.of(LogicalTypeId.REL),
+                  List.of(LogicalTypeId.STRUCT))));
+    }
     // Native function_collection.cpp registers ID before LENGTH; both are rewrites over their
     // declared parameter types. LENGTH is a rewrite over RECURSIVE_REL.
     FunctionOverload length =

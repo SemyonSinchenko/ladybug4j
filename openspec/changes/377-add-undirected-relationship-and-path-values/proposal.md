@@ -21,3 +21,9 @@ Undirected relationship values and path values have no owner (changes 113-114,
 ## Impact
 
 `binder`, `function`, `processor`.
+
+## Benchmark evidence (2026-12-27)
+
+SNB Interactive is7 (`undirected relationship value r used as IS_NULL operand`) and ic13 (`path
+value path over the undirected pattern path used as IS_NULL operand`) fail this way on the current
+tree and on run `aws-all-main` of the ladybug4j-benchmark project.

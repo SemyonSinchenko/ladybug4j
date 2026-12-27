@@ -637,7 +637,7 @@ public final class JoinOrderEnumerator {
       return null;
     }
     for (PropertyExpression property : properties) {
-      if (!property.infos().getFirst().exists()) {
+      if (!property.existsIn(tableId)) {
         return null;
       }
       // The lookup join copies flat values only; a nested property keeps the hash join.

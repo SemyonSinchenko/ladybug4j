@@ -45,3 +45,6 @@ history.txt
 .env.*
 # Scoped AWS credentials for starting and stopping the benchmark hosts
 .aws-bench/
+
+# Benchmakr harness
+ladybug4j-benchmark

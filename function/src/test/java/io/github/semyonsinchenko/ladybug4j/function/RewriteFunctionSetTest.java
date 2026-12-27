@@ -34,10 +34,19 @@ class RewriteFunctionSetTest {
                     List.of(LogicalTypeId.REL),
                     List.of(LogicalTypeId.STRUCT)))),
         set);
+    // Native label_function.cpp: LABEL over the same three types, and LABELS its alias.
+    for (String label : List.of("label", "labels")) {
+      assertEquals(
+          List.of(
+              List.of(LogicalTypeId.NODE),
+              List.of(LogicalTypeId.REL),
+              List.of(LogicalTypeId.STRUCT)),
+          REGISTRY.rewrite(label).orElseThrow().overloads());
+    }
     assertEquals(
-        List.of("ID", "LENGTH", "COST"),
+        List.of("ID", "LABEL", "LABELS", "LENGTH", "COST"),
         REGISTRY.rewriteSets().stream().map(RewriteFunctionSet::name).toList());
-    assertEquals(Optional.empty(), REGISTRY.rewrite("label"));
+    assertEquals(Optional.empty(), REGISTRY.rewrite("start_node"));
   }
 
   @Test

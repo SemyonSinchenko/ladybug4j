@@ -43,6 +43,7 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | `CastToInt128` from floating point ignores the conversion result (undefined behaviour); C API nested DOUBLE goes through `std::stod("%f")` | to report | Fixtures captured with `lbug_value_get_double` |
 | `WITH p RETURN length(p)` fails at execution ("Cannot evaluate ... PROPERTY") | to report | Works |
 | Shared-expression alias mutation for `id(a) AS x` | quirk, not reported | Not reproduced |
+| `+(STRING, STRING)` runs `CONCAT`'s null-skipping kernel: `NULL + 'b'` is `'b'` (openCypher and native's own list `+` give null) | to report | Null when an operand is null (change 384) |
 
 ## Performance and robustness (no divergence needed)
 
@@ -53,6 +54,7 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | Buffer pool exhaustion on temporal `b02_fan_in_window_ctl` at `large`; timeouts at 4/16 load clients | native limits, not Ladybug4j defects |
 | q3 LSQB plan depends on libstdc++ `unordered_map` iteration order | accident, not copied |
 | Native times include about 10 % libcrypto checksum work; PROFILE timings are inflated | skews native-relative ratios slightly in native's disfavour |
+| `planSubqueryIfNecessary` walks into expressions already in scope: a subquery under a `WITH` alias or inside a computed aggregate is planned again, uncorrelated, under a cross product nobody reads (`RETURN SUM(COUNT {...})`; `WITH p, EXISTS {...} AS c RETURN count(c)`) | wasted whole-table subquery; Ladybug4j stops at in-scope expressions (change 386), where the same walk also wrote a second mark into one slot (`CASE WHEN EXISTS` under an alias) |
 
 ## Reproduction: SIP below a WITH top-k
 

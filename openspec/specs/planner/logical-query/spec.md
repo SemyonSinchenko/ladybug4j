@@ -173,6 +173,10 @@ The planner SHALL enumerate legal plans per query graph from start scans, extens
 - **WHEN** a query graph meets the lookup-join conditions of optimizer/cost-model "Cost-based join order"
 - **THEN** its alternatives include a primary-key lookup over the outer plan that binds the join node's remaining properties, encoded as `LKP(...)`, and it passes the plan validator
 
+#### Scenario: Lookup join over a pruned unlabeled node
+- **WHEN** `MATCH (n:Person {id: 0})-[:KNOWS]->(friend) RETURN friend.id, friend.name` is planned over a catalog where `id` and `name` belong to several node tables and `KNOWS` prunes `friend` to `Person`
+- **THEN** a lookup join may fetch `friend.id` and `friend.name` from `Person`: a property qualifies when the lookup's own table stores it, whatever other tables its per-table information lists from before label pruning, and the plan validator accepts it
+
 #### Scenario: Recursive relationship in a longer pattern
 - **WHEN** `MATCH (x:Person)-[:knows]->(a:Person)-[:knows*1..2]->(b:Person) RETURN count(*)` is planned with the default recursive shape
 - **THEN** every candidate plan places the recursive relationship as a recursive extend under a hash join, and none uses it in an intersection or packed extension
@@ -507,7 +511,7 @@ A normalized single query SHALL be planned part by part into one plan: each part
 - **THEN** the first filter reads the `LIMIT` with and without optimization and returns IDs 6 to 10, and the second filter reads the `DISTINCT` and the plan validates
 
 ### Requirement: Correlated matches join on shared node IDs
-A `MATCH` over a non-empty previous plan SHALL push predicates over only its own variables into its graph and pull the others up as filters above the join. If its graph binds node IDs the previous plan projects, it SHALL be planned in a new context and inner-hash-joined on them, a carried node planned by an ID-only scan capped at the previous plan's cardinality unless it has a constant predicate; otherwise it is cross-joined. A graph of only carried nodes and no relationship adds no join.
+A `MATCH` over a non-empty previous plan SHALL push into its graph the predicates over only its own variables that read no expression the previous plan has in scope (native `getDependentExprs`), and pull the others up as filters above the join; a predicate on a property of a carried node is therefore pulled up, whatever its comparison. If its graph binds node IDs the previous plan projects, it SHALL be planned in a new context and inner-hash-joined on them, a carried node planned by an ID-only scan capped at the previous plan's cardinality unless a pushed predicate equates it with a constant; otherwise it is cross-joined. A graph of only carried nodes and no relationship adds no join.
 
 #### Scenario: Correlated node
 - **WHEN** `MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) RETURN b.ID` is planned
@@ -516,6 +520,10 @@ A `MATCH` over a non-empty previous plan SHALL push predicates over only its own
 #### Scenario: Pulled-up predicate
 - **WHEN** a second-part predicate references a variable that only the previous plan projects
 - **THEN** it is evaluated by a filter above the join, not inside the new graph's plan
+
+#### Scenario: Predicate on a carried node's property
+- **WHEN** `MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) WHERE a.ID < 3 RETURN b.ID` is planned, and the same with `a.ID = 3`
+- **THEN** each predicate is a filter directly above the join (flattens aside), the build side scans `a` by ID only and has no filter, and over a graph the rows equal those of the predicate applied in the first part (`<`, `>=`, `<>`, `=`, `IN`, `STARTS WITH`, and a comparison with a new node's property)
 
 #### Scenario: Re-matching only the carried node
 - **WHEN** `MATCH (a:Person) WITH a MATCH (a) RETURN a.ID` is planned
@@ -660,7 +668,7 @@ An expressions-scan leg or subquery SHALL wrap the outer plan in a `REGULAR` acc
 - **THEN** the left join is keyed on `a.birthday` and `a._ID`, and the subquery's build side extends from a distinct over an expressions scan to `b`, filtered on `b.ID > a.ID`
 
 ### Requirement: Subqueries are planned where they are evaluated
-Before a filter or projection is appended, including filters appended during join enumeration, every subquery expression it contains that is not yet in scope SHALL be planned over that plan, so a subquery predicate is planned where its outer variables are first all matched; its own variables do not count. A subquery nested in another subquery's WHERE SHALL be planned over the enclosing subquery's plan.
+Before a filter or projection is appended, including filters appended during join enumeration, every subquery expression it contains that is not yet in scope SHALL be planned over that plan, so a subquery predicate is planned where its outer variables are first all matched; its own variables do not count. The search SHALL NOT descend into an expression the plan already has in scope: a subquery under a `WITH` alias or inside a computed aggregate is read through that column and never planned again (native plans it again, uncorrelated; `upstream-defects.md`). A subquery nested in another subquery's WHERE SHALL be planned over the enclosing subquery's plan.
 
 #### Scenario: Subquery predicate in a match
 - **WHEN** `MATCH (a:Person)-[:knows]->(b:Person) WHERE NOT (b)-[:knows]->(a) RETURN COUNT(*)` is planned
@@ -668,7 +676,11 @@ Before a filter or projection is appended, including filters appended during joi
 
 #### Scenario: Subquery in a projection or aggregate
 - **WHEN** `MATCH (a:Person) RETURN a.ID, COUNT { MATCH (a)-[:knows]->(b:Person) }` and `MATCH (a:Person) RETURN SUM(COUNT { MATCH (a)-[:knows]->(b:Person) })` are planned
-- **THEN** the count join lies below the projection, which reads the subquery's column, and below the aggregate
+- **THEN** the count join lies below the projection, which reads the subquery's column, and below the aggregate, and the second plan has no cross product
+
+#### Scenario: Subquery under a WITH alias
+- **WHEN** `MATCH (p:Person) WITH p, CASE WHEN EXISTS { MATCH (p)-[:LIKES]->(:Tag) } THEN 1 ELSE 0 END AS c RETURN sum(c)` and `MATCH (p:Person) WITH p, EXISTS { MATCH (p)-[:LIKES]->(:Tag) } AS c RETURN count(c)` run
+- **THEN** each plan has one mark join and no cross product, and the results count the persons with a liked tag and all persons
 
 #### Scenario: Nested exists
 - **WHEN** `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE EXISTS { MATCH (b)-[:knows]->(c:Person) } } RETURN a.ID` is planned

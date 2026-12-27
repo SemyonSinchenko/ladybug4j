@@ -237,11 +237,12 @@ class BooleanArithmeticCaseBindingTest {
     assertEquals(List.of("-3", "-3", "-1", "1"), values);
   }
 
+  /** Native's string {@code +} resolves to the concatenation and keeps its {@code +} name. */
   @Test
-  void unimplementedOverloadsFailAfterResolution() {
+  void stringPlusResolvesToTheConcatenation() {
     assertEquals(
-        "LBJ-function-unsupported-builtin",
-        unsupported("MATCH (p:Person) RETURN p.firstName + \"x\""));
+        List.of("+(p.firstName,x):STRING"),
+        columns(bind("MATCH (p:Person) RETURN p.firstName + \"x\"")));
   }
 
   @Test

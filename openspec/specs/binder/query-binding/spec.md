@@ -400,6 +400,17 @@ A simplification SHALL NOT drop an aggregate of the clause: when the simplified 
 - **WHEN** `MATCH (a:Person) RETURN id(1)` and `MATCH (a:Person) RETURN id(a, a)` are bound
 - **THEN** both fail with the argument-mismatch binder error, the first naming `(INT64)` as actual and `(NODE)`, `(REL)`, `(STRUCT)` as expected
 
+### Requirement: The label functions
+`label(x)` and its alias `labels(x)` SHALL be native's rewrite over `(NODE)`, `(REL)` or `(STRUCT)`, with native's argument-mismatch message otherwise. A null literal SHALL stay null; a node or relationship pattern (not recursive) SHALL bind as its `_LABEL` expression, built from the tables it bound when it was created, before label pruning, as native's is: a string literal for one table, named by the label, else `LABEL(_ID, [labels by table ID])`, named by that call; any other node, relationship or struct value SHALL bind as `STRUCT_EXTRACT(x, '_LABEL')`.
+
+#### Scenario: Patterns of one and several tables
+- **WHEN** `MATCH (p:Person) RETURN label(p), labels(p)` and `MATCH (a:Person)-[e]->(m) RETURN label(e), label(m)` run over a catalog of node tables `Person`, `City` and `Tag`
+- **THEN** the first returns `Person` in columns named `Person`, and the second each relationship's and node's table name, `label(m)` in a column named `LABEL(m._ID,[Person,City,Tag])`, as native `v0.22.1` names it even where label pruning leaves `m` one table
+
+#### Scenario: Values, null and mismatches
+- **WHEN** `label(nodes(p)[2])`, `label(NULL)` and `label(1)` are bound
+- **THEN** the first reads `STRUCT_EXTRACT(LIST_EXTRACT(NODES(p),2),_LABEL)`, the second is null in a column named by the empty string, and the third fails with `Function LABEL did not receive correct arguments` listing `(NODE)`, `(REL)` and `(STRUCT)`
+
 ### Requirement: Recursive relationship binding
 A recursive relationship SHALL bind its tables as a non-recursive one does, its node tables being the union of their source and destination tables, under the same storage-direction rules. No keyword SHALL bind walk, `TRAIL` and `ACYCLIC` those semantics, whatever the settings. An empty upper bound means the maximum depth 30; lower bound 0 is allowed. Inverted bounds, an upper bound above 30, or a bound that is not an unsigned 32-bit integer MUST fail with a binder error naming the relationship.
 
@@ -605,6 +616,21 @@ A subquery expression SHALL save the scope, bind its pattern, WHERE and the self
 #### Scenario: Unique names
 - **WHEN** a statement with a `CASE` followed by a literal is bound twice
 - **THEN** every unique name is the same in both bindings and distinct from that of every other non-equal expression, and every column name equals the recorded native name
+
+### Requirement: COALESCE, IFNULL and NULLIF bind as CASE
+`COALESCE` (one or more arguments) and `IFNULL` (exactly two) SHALL cast every argument to the arguments' common type by data-type combination (`STRING` when every argument is an untyped null) and bind as `CASE WHEN v1 IS NOT NULL THEN v1 ... ELSE vn END` over the cast arguments (one argument binds as itself), named as native names the function, `COALESCE(v1,...,vn)` or `IFNULL(v1,v2)` over the renderings of the cast arguments. `NULLIF(a, b)` SHALL bind as native's rewrite `CASE WHEN EQUALS(a, b) THEN NULL ELSE a END` of the type of `a`, named by that CASE's rendering; an untyped-null `a` takes the type of `b` (native fails at run time). The arity and type errors SHALL be native's binder errors. Evaluation follows expression/scalar-engine "Short-circuit row needs": an argument is evaluated only on rows where the ones before it are null.
+
+#### Scenario: Values, types and names
+- **WHEN** `RETURN coalesce(NULL, 3), coalesce(1, 2.5), ifnull(NULL, 'x'), nullif(1, 2), nullif(2, 2)` runs
+- **THEN** it returns `3`, `1.0`, `'x'`, `1` and null, typed `INT64`, `DOUBLE`, `STRING`, `INT64` and `INT64`, in columns named `COALESCE(,3)`, `COALESCE(CAST(1, DOUBLE),2.500000)`, `IFNULL(,x)`, `CASE WHEN EQUALS(1,2) THEN  ELSE 1` and `CASE WHEN EQUALS(2,2) THEN  ELSE 2`, as native `v0.22.1` does
+
+#### Scenario: A later argument is not evaluated where an earlier one is set
+- **WHEN** `coalesce(p.n, 10 / p.d)` runs over rows where `p.d` is zero exactly where `p.n` is not null, interpreted and with generated code
+- **THEN** it returns `p.n` there and `10 / p.d` elsewhere, and raises no division error
+
+#### Scenario: Binder errors
+- **WHEN** `RETURN coalesce()`, `RETURN ifnull(1, 2, 3)` and `RETURN coalesce(1, 'a')` are bound
+- **THEN** they fail with native's messages: `COALESCE requires at least one argument`, `Function IFNULL did not receive correct arguments`, and `Expression a has data type STRING but expected INT64`
 
 ### Requirement: Parameter binding
 A parameter SHALL bind with its value's type: `BOOL`, `INT8` to `UINT64`, `DOUBLE`, `FLOAT`, `DATE`, a timestamp type, `INTERVAL`, `STRING`, `BLOB`, `UUID`, a list, or `ANY` for an untyped null, typed from context. A list's element type is its elements' maximum (`STRING` absorbs any type, `INT64` widens to `DOUBLE`, unknown or empty is `STRING`). Its unique and column name SHALL be `$<name>`, one parameter per name in every part and subquery. Implicit casts apply.

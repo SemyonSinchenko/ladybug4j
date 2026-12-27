@@ -52,3 +52,16 @@ cold first-execution regression (q01 83 to 117 ms) dropped in change 132.
 ## Impact
 
 `main`, `planner`, `optimizer`, `parser`, `build-logic`, `python` (CLI launcher), `benchmark` (cold cells).
+
+## Benchmark evidence (2026-12-27)
+
+On run `aws-all-main` of the ladybug4j-benchmark project (m7a.4xlarge, 16 workers, warm, median of
+5 rounds) single-row lookups take 1.6 ms (SNB Interactive is1), 4.0 ms (FinBench tsr1) and 5.3 ms
+(custom e1) at SF1, against 0.5-1.4 ms for Neo4j and 0.7-1.9 ms for native; FinBench's two
+answered queries (two lookups) score 0.15x of Neo4j mostly for this reason. The harness calls `execute` with the
+query text every time, and Neo4j caches plans by query text. On the maintainer's laptop (SF0.1, CPU
+capped at 400 MHz, so only proportions count) is1 splits into prepare 50%, run 30% and export plus
+Arrow import 20%; a JFR sample of e4 puts 45% of samples in `Connection.prepare` (optimizer 22%,
+join ordering 14%, binder 7%, parser 6%). A plan cache keyed by query text, parameter types and
+catalog version would serve this harness without a client change; decide it next to prepared
+re-execution.

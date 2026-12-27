@@ -21,3 +21,10 @@ WITH, are rejected (115 P3, 116 P4, 117). Change 321 kept its scope to the join 
 ## Impact
 
 `planner`, `processor`.
+
+## Benchmark evidence (2026-12-27)
+
+On the current tree and on run `aws-all-main` of the ladybug4j-benchmark project: FinBench tcr1,
+tcr2, tcr5 and tcr8 fail with `named path p carried through WITH`, tcr3 with `named path p in
+OPTIONAL MATCH`, and SNB BI bi12 with `recursive relationship in OPTIONAL MATCH`. With `ROUND`
+implemented (change 320) these are the largest group of failing FinBench queries.
