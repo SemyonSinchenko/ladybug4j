@@ -4576,9 +4576,8 @@
     },
     {
       "id": "graph-rel-value-undirected",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (t:Tag)-[r:hasType]-(c:Tagclass) RETURN r",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,

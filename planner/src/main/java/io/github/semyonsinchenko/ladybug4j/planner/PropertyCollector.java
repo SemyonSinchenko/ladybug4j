@@ -153,6 +153,9 @@ final class PropertyCollector {
       for (PropertyExpression property : rel.properties()) {
         add(property);
       }
+      if (rel.undirected()) {
+        add(rel.direction());
+      }
       return;
     }
     if (expression instanceof BoundExpression.RelExpression rel) {

@@ -123,17 +123,23 @@ public final class ExpressionMapper {
   /**
    * Native {@code getRelEvaluator}: the stored source and destination node IDs, the label, {@code
    * _ID}, then the other properties, in the value's field order. The endpoints are the pattern's
-   * stored source and destination nodes, whatever direction the query writes.
+   * stored source and destination nodes, whatever direction the query writes. For an undirected
+   * relationship they swap where its direction is true, as native's {@code
+   * UndirectedRelExpressionEvaluator} swaps them: {@code CASE WHEN _DIRECTION THEN dst ELSE src}.
    */
   private static ExpressionDescription relValue(
       BoundExpression.RelExpression rel, Function<String, Optional<DataPos>> inputs) {
-    if (rel.undirected()) {
-      throw new PlannerInvariantException(
-          "undirected relationship value " + rel.render() + " reached expression mapping");
-    }
     List<ExpressionDescription> children = new ArrayList<>(rel.properties().size() + 4);
-    children.add(endpoint(rel, rel.srcNodeName(), inputs));
-    children.add(endpoint(rel, rel.dstNodeName(), inputs));
+    ExpressionDescription src = endpoint(rel, rel.srcNodeName(), inputs);
+    ExpressionDescription dst = endpoint(rel, rel.dstNodeName(), inputs);
+    if (rel.undirected()) {
+      ExpressionDescription direction = map(rel.direction(), inputs);
+      children.add(swapped(direction, dst, src, rel));
+      children.add(swapped(direction, src, dst, rel));
+    } else {
+      children.add(src);
+      children.add(dst);
+    }
     children.add(map(rel.label(), inputs));
     children.add(map(rel.internalId(), inputs));
     for (PropertyExpression property : rel.properties()) {
@@ -160,6 +166,19 @@ public final class ExpressionMapper {
             .orElseThrow(() -> new PlannerInvariantException("no PATH_PACK kernel"));
     return new ExpressionDescription.Function(
         FunctionRegistry.PATH_PACK, kernel, children, path.type(), sourceOf(path));
+  }
+
+  private static ExpressionDescription swapped(
+      ExpressionDescription direction,
+      ExpressionDescription whenFlipped,
+      ExpressionDescription otherwise,
+      BoundExpression.RelExpression rel) {
+    return new ExpressionDescription.Case(
+        List.of(direction),
+        List.of(whenFlipped),
+        otherwise,
+        LogicalType.INTERNAL_ID,
+        sourceOf(rel));
   }
 
   private static ExpressionDescription endpoint(

@@ -821,14 +821,17 @@ final class ExpressionBinder {
    * pattern binds as {@code STRUCT_EXTRACT(value, '<field>')}, whose key literal takes an
    * expression ID. A node or relationship value that is not a pattern variable, such as a lambda
    * variable over a graph list, reads its fields case-insensitively, base fields included (change
-   * 114). Field reads from pattern values outside a property and from an untyped {@code NULL} are
-   * unsupported.
+   * 114). So does a pattern node or relationship that an aggregating or {@code DISTINCT} projection
+   * keeps, read in that projection's {@code ORDER BY}: the key reads the projected value, as
+   * native's does. Other field reads from pattern values outside a property and from an untyped
+   * {@code NULL} are unsupported.
    */
   private BoundExpression bindStructExtract(
       BoundExpression child, String field, String rawName, SourceSpan span) {
     LogicalTypeId parent = child.type().id();
     if (parent != LogicalTypeId.STRUCT
-        && !((parent == LogicalTypeId.NODE || parent == LogicalTypeId.REL) && !isPattern(child))) {
+        && !((parent == LogicalTypeId.NODE || parent == LogicalTypeId.REL)
+            && (!isPattern(child) || state.bindOrderByAfterAggregate))) {
       throw UnsupportedBuiltin.reject("STRUCT_EXTRACT over " + child.type() + ": " + rawName);
     }
     BoundExpression key =

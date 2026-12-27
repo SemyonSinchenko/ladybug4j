@@ -381,9 +381,8 @@ final class QueryBinder {
   }
 
   /**
-   * A recursive relationship, a named path, or an undirected relationship projected by a {@code
-   * WITH} that is not the last part. Native carries them; Ladybug4j's path tracking and directed
-   * relationship values are not specified across a projection.
+   * A recursive relationship or a named path projected by a {@code WITH} that is not the last part.
+   * Native carries them; Ladybug4j's path tracking is not specified across a projection.
    */
   private static void requireCarriable(BoundProjectionBody body) {
     for (BoundExpression expression : body.projectionExpressions()) {
@@ -394,9 +393,6 @@ final class QueryBinder {
         case RelExpression rel when rel.isRecursive() ->
             UnsupportedExpressions.reject(
                 "recursive relationship " + rel.variableName() + " carried through WITH");
-        case RelExpression rel when rel.undirected() ->
-            UnsupportedTypes.reject(
-                "undirected relationship " + rel.variableName() + " carried through WITH");
         case RelExpression _,
             NodeExpression _,
             PropertyExpression _,
@@ -902,10 +898,6 @@ final class QueryBinder {
       return;
     }
     if (expression instanceof RelExpression rel) {
-      if (rel.undirected()) {
-        UnsupportedTypes.reject(
-            "undirected relationship value " + rel.render() + " used as " + use);
-      }
       requireEvaluableValue(use, rel.variableName(), rel.properties(), rel.entries());
       return;
     }

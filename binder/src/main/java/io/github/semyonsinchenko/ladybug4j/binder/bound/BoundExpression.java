@@ -350,6 +350,33 @@ public sealed interface BoundExpression {
       return recursive.isPresent();
     }
 
+    /**
+     * Native {@code RelExpression::getDirectionExpr} of an undirected relationship, modelled as a
+     * {@code BOOL} pseudo-property {@code _DIRECTION} that no table stores, so it travels through
+     * projections, joins and aggregates as the relationship's properties do: true where the edge
+     * read is stored from this pattern's destination to its source, so the value's {@code
+     * _SRC}/{@code _DST} swap. The extend that binds the relationship writes it.
+     */
+    public PropertyExpression direction() {
+      if (!undirected || isRecursive()) {
+        throw new IllegalStateException(
+            "only a non-recursive undirected relationship has a direction: " + uniqueName);
+      }
+      List<PropertyInfo> infos = new ArrayList<>(entries.size());
+      for (CatalogEntry entry : entries) {
+        infos.add(new PropertyInfo(entry.oid().value(), false, false, -1));
+      }
+      return new PropertyExpression(
+          PropertyExpression.DIRECTION,
+          uniqueName,
+          variableName,
+          LogicalType.BOOL,
+          infos,
+          null,
+          span,
+          optional);
+    }
+
     @Override
     public boolean nullable() {
       return optional;
@@ -490,16 +517,6 @@ public sealed interface BoundExpression {
       }
     }
 
-    /** The first undirected relationship segment, or {@code null} when every one is directed. */
-    public RelExpression undirectedSegment() {
-      for (BoundExpression element : elements) {
-        if (element instanceof RelExpression rel && rel.undirected()) {
-          return rel;
-        }
-      }
-      return null;
-    }
-
     @Override
     public ExpressionType expressionType() {
       return ExpressionType.PATH;
@@ -572,6 +589,9 @@ public sealed interface BoundExpression {
     /** Native {@code InternalKeyword::ID}. */
     public static final String INTERNAL_ID = "_ID";
 
+    /** Native {@code InternalKeyword::DIRECTION}: see {@link RelExpression#direction()}. */
+    public static final String DIRECTION = "_DIRECTION";
+
     public PropertyExpression {
       Objects.requireNonNull(propertyName, "propertyName");
       Objects.requireNonNull(variableUniqueName, "variableUniqueName");
@@ -608,6 +628,13 @@ public sealed interface BoundExpression {
     /** Whether this is the internal-ID property, null only for an optional variable. */
     public boolean isInternalId() {
       return propertyName.equals(INTERNAL_ID);
+    }
+
+    /**
+     * Whether this is an undirected relationship's direction, {@link RelExpression#direction()}.
+     */
+    public boolean isDirection() {
+      return propertyName.equals(DIRECTION);
     }
 
     @Override

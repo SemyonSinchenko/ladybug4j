@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
@@ -38,6 +39,8 @@ import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -138,18 +141,35 @@ public final class ScanRelTable implements PredicateScan {
   }
 
   /**
-   * One scanned (relationship table, direction), its projected column IDs, and the temporal
-   * adjacency it reads through, or {@code null} to read every edge.
+   * Whether an extend writes an undirected relationship's direction (native {@code
+   * DirectionInfo::needFlip}) into the slot after its storage slots, and its value for one scan:
+   * {@code FLIPPED} where the scan reads edges stored from the pattern's destination to its source.
+   */
+  public enum DirectionOutput {
+    NONE,
+    STORED,
+    FLIPPED
+  }
+
+  /**
+   * One scanned (relationship table, direction), its projected column IDs, the temporal adjacency
+   * it reads through, or {@code null} to read every edge, the direction value it writes, and the
+   * layout of each slot no scanned table stores (read as null, native {@code INVALID_COLUMN_ID}): a
+   * property of a relationship value whose type keeps tables label pruning removed.
    */
   public record RelScan(
       RelTableSource table,
       RelDirection direction,
       long boundTableId,
       List<Integer> columnIds,
-      AdjacencyPlan adjacency) {
+      AdjacencyPlan adjacency,
+      DirectionOutput directionOutput,
+      Map<Integer, VectorLayout> absentLayouts) {
 
     public RelScan {
       columnIds = List.copyOf(columnIds);
+      Objects.requireNonNull(directionOutput, "directionOutput");
+      absentLayouts = Map.copyOf(absentLayouts);
       if (adjacency != null
           && (adjacency.key().relTableId() != table.relTableId()
               || adjacency.key().direction() != direction)) {
@@ -158,10 +178,26 @@ public final class ScanRelTable implements PredicateScan {
       }
     }
 
-    /** A scan that reads every edge. */
+    /** A scan that reads every edge and writes no direction. */
     public RelScan(
         RelTableSource table, RelDirection direction, long boundTableId, List<Integer> columnIds) {
-      this(table, direction, boundTableId, columnIds, null);
+      this(table, direction, boundTableId, columnIds, null, DirectionOutput.NONE, Map.of());
+    }
+
+    /** A scan that writes no direction. */
+    public RelScan(
+        RelTableSource table,
+        RelDirection direction,
+        long boundTableId,
+        List<Integer> columnIds,
+        AdjacencyPlan adjacency) {
+      this(table, direction, boundTableId, columnIds, adjacency, DirectionOutput.NONE, Map.of());
+    }
+
+    /** This scan reading through {@code adjacency}. */
+    public RelScan withAdjacency(AdjacencyPlan adjacency) {
+      return new RelScan(
+          table, direction, boundTableId, columnIds, adjacency, directionOutput, absentLayouts);
     }
   }
 
@@ -190,6 +226,17 @@ public final class ScanRelTable implements PredicateScan {
    * constructor.
    */
   private final DataPos degreeColumn;
+
+  /**
+   * The output slot of an undirected relationship's direction, after the storage slots, or {@code
+   * -1}; per scan, whether it writes true ({@link DirectionOutput#FLIPPED}).
+   */
+  private final int directionSlot;
+
+  private final boolean[] flips;
+
+  /** The layout of a direction slot: non-null bit-packed {@code BOOL}. */
+  private static final VectorLayout DIRECTION_LAYOUT = VectorLayout.booleanLayout(false);
 
   private final int hash;
 
@@ -396,6 +443,23 @@ public final class ScanRelTable implements PredicateScan {
             "extend " + relName + " splits lists and plans a temporal adjacency");
       }
     }
+    int slot = -1;
+    this.flips = new boolean[scans.size()];
+    for (int i = 0; i < scans.size(); i++) {
+      RelScan scan = scans.get(i);
+      int own = scan.directionOutput() == DirectionOutput.NONE ? -1 : scan.columnIds().size();
+      if (i > 0 && own != slot) {
+        throw new IllegalArgumentException(
+            "extend " + relName + ": every scan or none writes the direction, in one slot");
+      }
+      slot = own;
+      flips[i] = scan.directionOutput() == DirectionOutput.FLIPPED;
+    }
+    if (slot >= 0 && degreesOnly) {
+      throw new IllegalArgumentException(
+          "extend " + relName + " reads degrees only and writes a direction");
+    }
+    this.directionSlot = slot;
     this.splitsLists = splitsLists;
     this.degreesOnly = degreesOnly;
     this.degreeColumn = degreeColumn;
@@ -578,6 +642,11 @@ public final class ScanRelTable implements PredicateScan {
         }
       }
     }
+    for (int slot = 0; slot < shared.size(); slot++) {
+      if (shared.get(slot) == null) {
+        shared.set(slot, scans.getFirst().absentLayouts().get(slot));
+      }
+    }
     return shared;
   }
 
@@ -611,6 +680,11 @@ public final class ScanRelTable implements PredicateScan {
     private final boolean[] active;
     private final ScanPredicateFilter predicateFilter;
     private int current;
+
+    // The direction slot's vector, or null; its rows [0, directionRows) hold directionValue.
+    private ValueVector directionVector;
+    private int directionRows;
+    private boolean directionValue;
 
     // Per scan, the temporal adjacency window (null without a plan) and the morsel it was last
     // attached in; the building query's cancellation check for a build on this worker.
@@ -691,7 +765,7 @@ public final class ScanRelTable implements PredicateScan {
       this.cancellation = () -> worker.checkCancelled(operatorId);
       this.active = new boolean[scans.size()];
       this.current = scans.size();
-      this.windowed = flattensBound && scans.size() == 1;
+      this.windowed = flattensBound && scans.size() == 1 && directionSlot < 0;
       this.slicesLists = splitsLists && worker.pipeline().slicesListsOf(ScanRelTable.this);
       this.savedBound =
           flattensBound || degreeColumn != null ? new SavedSelection(boundChunk.capacity()) : null;
@@ -740,7 +814,14 @@ public final class ScanRelTable implements PredicateScan {
                       windows[i],
                       new GovernedMemory(worker.governor(), worker.scope()));
         }
-        VectorLayouts.install(output, sharedLayouts(), worker);
+        List<VectorLayout> layouts = sharedLayouts();
+        if (directionSlot >= 0) {
+          layouts.add(DIRECTION_LAYOUT);
+        }
+        VectorLayouts.install(output, layouts, worker);
+        if (directionSlot >= 0) {
+          directionVector = output.vector(directionSlot);
+        }
         if (predicateFilter != null) {
           predicateFilter.open(
               worker, id, worker.execution().stageBindings().predicateKernelsAt(id));
@@ -773,6 +854,7 @@ public final class ScanRelTable implements PredicateScan {
       if (flattensBound
           || degreesOnly
           || degreeColumn != null
+          || directionSlot >= 0
           || states.length != 1
           || windows[0] != null
           || slicesLists
@@ -783,7 +865,7 @@ public final class ScanRelTable implements PredicateScan {
       OperatorLocalState state = child;
       while (state instanceof LocalState upstream) {
         ScanRelTable operator = upstream.operator();
-        if (operator.degreesOnly || operator.degreeColumn != null) {
+        if (operator.degreesOnly || operator.degreeColumn != null || operator.directionSlot >= 0) {
           return null;
         }
         if (operator.bound.equals(bound)) {
@@ -816,6 +898,9 @@ public final class ScanRelTable implements PredicateScan {
         }
       }
       for (int slot = 0; slot < shared.size(); slot++) {
+        if (shared.get(slot) == null) {
+          shared.set(slot, scans.getFirst().absentLayouts().get(slot));
+        }
         if (shared.get(slot) == null) {
           throw new IllegalStateException(
               "extend " + relName + ": no scanned table stores the column of slot " + slot);
@@ -1103,6 +1188,9 @@ public final class ScanRelTable implements PredicateScan {
           if (children >= 0) {
             servedBatches++;
           }
+          if (children > 0 && directionVector != null) {
+            writeDirection(flips[current], children);
+          }
           if (children > 0) {
             profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, children);
             profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, children);
@@ -1145,6 +1233,23 @@ public final class ScanRelTable implements PredicateScan {
         }
         current = 0;
       }
+    }
+
+    /**
+     * Rows {@code [0, rows)} of the direction slot hold {@code value}: only the rows not already
+     * holding it are written, so a scan's batches after the first cost nothing unless they grow.
+     */
+    private void writeDirection(boolean value, int rows) {
+      int from = value == directionValue ? directionRows : 0;
+      if (from < rows) {
+        VectorView view = directionVector.openWriteView(0, rows);
+        for (int row = from; row < rows; row++) {
+          view.setBoolean(row, value);
+        }
+        directionRows = rows;
+        directionValue = value;
+      }
+      directionVector.setBaseAndCount(0, rows);
     }
 
     /**

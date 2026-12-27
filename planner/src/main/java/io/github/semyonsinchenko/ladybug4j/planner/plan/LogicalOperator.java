@@ -689,6 +689,24 @@ public sealed interface LogicalOperator {
           rel, direction, extendFromLeft, children.getFirst(), nodes, rels, null);
     }
 
+    /**
+     * Of an undirected pattern, the stored source node ID of each relationship in the relationship
+     * build side: the last expression its projection lists ({@code PlanBuilder}'s path relationship
+     * scan), from which the probe orients each hop. Empty for a directed pattern.
+     */
+    public Optional<PropertyExpression> relSource() {
+      if (!rel.undirected()) {
+        return Optional.empty();
+      }
+      if (relBuild.orElse(null) instanceof Projection projection
+          && projection.expressions().getLast() instanceof PropertyExpression source
+          && source.isInternalId()) {
+        return Optional.of(source);
+      }
+      throw new PlannerInvariantException(
+          "PATH_PROPERTY_PROBE over undirected " + rel.uniqueName() + " has no source column");
+    }
+
     /** The intermediate node IDs column the probe reads. */
     public PropertyExpression pathNodeIds() {
       return PathTracking.nodeIds(rel);

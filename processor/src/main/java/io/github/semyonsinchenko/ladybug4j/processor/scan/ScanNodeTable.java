@@ -54,11 +54,23 @@ public final class ScanNodeTable implements PredicateScan {
 
   /** One scanned table: its storage handle, projected column IDs, and pushed predicates. */
   public record TableScan(
-      NodeTableSource table, List<Integer> columnIds, Map<Integer, ColumnPredicateSet> predicates) {
+      NodeTableSource table,
+      List<Integer> columnIds,
+      Map<Integer, ColumnPredicateSet> predicates,
+      Map<Integer, VectorLayout> absentLayouts) {
 
     public TableScan {
       columnIds = List.copyOf(columnIds);
       predicates = Map.copyOf(predicates);
+      absentLayouts = Map.copyOf(absentLayouts);
+    }
+
+    /** A scan whose every slot some scanned table stores. */
+    public TableScan(
+        NodeTableSource table,
+        List<Integer> columnIds,
+        Map<Integer, ColumnPredicateSet> predicates) {
+      this(table, columnIds, predicates, Map.of());
     }
   }
 
@@ -536,7 +548,9 @@ public final class ScanNodeTable implements PredicateScan {
   /**
    * The output layout per slot shared by every scanned table: the layout of the tables that store
    * the slot's column; a table without the column ({@link NodeTableSource#ABSENT_COLUMN_ID}) writes
-   * nulls into it.
+   * nulls into it. A slot no scanned table stores, such as a property of a node value whose type
+   * keeps tables label pruning removed (native {@code INVALID_COLUMN_ID}), takes the layout of its
+   * type from {@link TableScan#absentLayouts()}.
    */
   private static List<VectorLayout> sharedLayouts(List<TableScan> tables) {
     List<VectorLayout> shared = new java.util.ArrayList<>(layoutsOf(tables.getFirst()));
@@ -549,6 +563,9 @@ public final class ScanNodeTable implements PredicateScan {
       }
     }
     for (int slot = 0; slot < shared.size(); slot++) {
+      if (shared.get(slot) == null) {
+        shared.set(slot, tables.getFirst().absentLayouts().get(slot));
+      }
       if (shared.get(slot) == null) {
         throw new IllegalArgumentException("no scanned table stores the column of slot " + slot);
       }

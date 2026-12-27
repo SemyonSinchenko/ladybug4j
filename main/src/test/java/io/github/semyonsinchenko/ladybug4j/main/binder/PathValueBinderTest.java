@@ -185,14 +185,13 @@ class PathValueBinderTest {
   }
 
   @Test
-  void undirectedPathValuesAreUnsupportedButTheirLengthBinds() {
-    for (String query :
-        List.of(
-            "MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p",
-            "MATCH (a:P)-[e:KNOWS*1..2]-(b:P) RETURN rels(e)")) {
-      UnsupportedFeatureException failure = unsupported(query, "LBJ-binder-unsupported-types");
-      assertTrue(failure.getMessage().contains("undirected pattern"), failure.getMessage());
-    }
+  void undirectedPathValuesBind() {
+    assertEquals(
+        LogicalTypeId.RECURSIVE_REL,
+        column("MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p", 0).id());
+    assertEquals(
+        LogicalTypeId.LIST, column("MATCH (a:P)-[e:KNOWS*1..2]-(b:P) RETURN rels(e)", 0).id());
+    assertEquals(LogicalTypeId.REL, column("MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r", 0).id());
     assertEquals(
         LogicalType.INT64, column("MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN length(p)", 0));
   }
@@ -306,7 +305,6 @@ class PathValueBinderTest {
   void graphValuesOutsideTheTrancheKeepTheirDiagnostics() {
     unsupported("MATCH (n:P) RETURN [n]", "LBJ-binder-unsupported-types");
     unsupported("MATCH (n:P) RETURN {a: n}", "LBJ-binder-unsupported-types");
-    unsupported("MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r", "LBJ-binder-unsupported-types");
     unsupported("MATCH (n:P) RETURN collect(n)", "LBJ-function-unsupported-builtin");
   }
 

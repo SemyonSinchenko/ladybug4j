@@ -38,16 +38,6 @@ public final class RecursivePath {
   }
 
   private static void requirePath(PathExpression path, String use) {
-    RelExpression undirected = path.undirectedSegment();
-    if (undirected != null) {
-      UnsupportedTypes.reject(
-          "path value "
-              + path.render()
-              + " over the undirected pattern "
-              + undirected.render()
-              + " used as "
-              + use);
-    }
     if (path.conflict() != null) {
       UnsupportedTypes.reject(path.conflict() + ", used as " + use);
     }
@@ -67,15 +57,6 @@ public final class RecursivePath {
 
   /** A recursive relationship's intermediate node and relationship values. */
   private static void requireRecursive(RelExpression rel, String value, String use) {
-    if (rel.undirected()) {
-      UnsupportedTypes.reject(
-          "path value "
-              + value
-              + " over the undirected pattern "
-              + rel.render()
-              + " used as "
-              + use);
-    }
     RecursiveInfo info = rel.recursive().orElseThrow();
     QueryBinder.requireEvaluableValue(use, value, info.nodeProperties(), info.node().entries());
     QueryBinder.requireEvaluableValue(use, value, info.relProperties(), info.rel().entries());

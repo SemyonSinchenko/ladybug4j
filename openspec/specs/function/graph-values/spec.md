@@ -7,7 +7,7 @@ Defines node, relationship, recursive-relationship and path values: their comple
 ## Requirements
 
 ### Requirement: Node and relationship value types
-A node or relationship variable used as a value SHALL bind with a complete NODE or REL type in field order `_ID`, `_LABEL`, then properties for a node, and `_SRC`, `_DST`, `_LABEL`, `_ID`, then the other properties for a relationship. Properties SHALL be every property of the bound tables, unioned by name in table order with combined types. The result column SHALL be named by the variable or its alias.
+A node or relationship variable used as a value SHALL bind with a complete NODE or REL type in field order `_ID`, `_LABEL`, then properties for a node, and `_SRC`, `_DST`, `_LABEL`, `_ID`, then the other properties for a relationship. Properties SHALL be every property of the bound tables, unioned by name in table order with combined types; the bound tables are those before label pruning, and a scan reads as null a property the catalog does not give a scanned table (native `INVALID_COLUMN_ID`), also when no scanned table has it. The result column SHALL be named by the variable or its alias.
 
 #### Scenario: Single-label node value
 - **WHEN** `MATCH (n:P) RETURN n` is prepared over a table `P(id INT64 PRIMARY KEY, name STRING, score INT32)`
@@ -24,6 +24,10 @@ A node or relationship variable used as a value SHALL bind with a complete NODE 
 #### Scenario: Value next to its properties
 - **WHEN** `MATCH (n:P) RETURN n.name, n AS m` is prepared
 - **THEN** it binds two columns named `n.name` and `m`, and the plan scans every property of `P` once
+
+#### Scenario: Value of a node narrowed by its relationship
+- **WHEN** `MATCH (a:Person)-[:LIVES_IN]->(b) RETURN b` or `RETURN label(nodes(p)[2])` over `p = (a:Person)-[:LIKES]->(b)` runs where `b` binds every node table and the relationship leaves only tables that lack some of the value's properties
+- **THEN** the value keeps every field of the tables bound before pruning, a property no remaining table has reads as null, the rows match native v0.22.1, and a property the catalog gives a scanned table that its table source lacks still fails with `LBJ-processor-scan-node-table` (`LBJ-processor-scan-rel-table` for a relationship)
 
 #### Scenario: Timestamp and interval properties are readable
 - **WHEN** `MATCH (p:Person) RETURN p` is prepared over a `Person` with a `creationDate TIMESTAMP` property, and `MATCH (n:T) RETURN n` over a table with an `INTERVAL` property
@@ -45,7 +49,7 @@ The `_LABEL` field SHALL bind as the label rewrite: a STRING literal of the tabl
 - **THEN** it fails with `LBJ-function-unsupported-builtin`, as does `labels`
 
 ### Requirement: Graph value assembly
-A node or relationship value SHALL be assembled from `_ID`, label, properties and endpoint IDs through the shared struct-pack definition, null exactly where `_ID` is null, flat and unflat children following expression/scalar-engine "Flat and unflat inputs". A path SHALL be assembled in pattern order from node values, each recursive `_NODES` between its endpoints, and relationship values or `_RELS`, fields matched by name (null if absent); without relationships it holds only its first node.
+A node or relationship value SHALL be assembled from `_ID`, label, properties and endpoint IDs through the shared struct-pack definition, null exactly where `_ID` is null, flat and unflat children following expression/scalar-engine "Flat and unflat inputs". A path SHALL be assembled in pattern order from node values, each recursive `_NODES` between its endpoints, and relationship values or `_RELS`, fields matched by name (null if absent); without relationships it holds only its first node. `_SRC` and `_DST` SHALL be the relationship's stored endpoints whatever direction the pattern writes, as native's are: an undirected relationship's extend SHALL write a `_DIRECTION` flag that is true where it read the edge against the pattern's direction (native `DirectionInfo::needFlip`), carried with the relationship's properties through projections, joins and `WITH`, and the value SHALL swap the endpoints where it is true; each hop of an undirected recursive pattern SHALL be oriented by the relationship's stored source node, read once per relationship in a direction its tables store.
 
 #### Scenario: Value of a node with null properties
 - **WHEN** node values are assembled for rows whose `name` property is null and whose table lacks the `age` property
@@ -62,6 +66,10 @@ A node or relationship value SHALL be assembled from `_ID`, label, properties an
 #### Scenario: Path of a variable-length segment
 - **WHEN** `p = (a)-[e*1..3]->(b)` is assembled for a row whose `e` has intermediate nodes `[n1]` and relationships `[r1, r2]`, and `p = (a)-[e*0..2]->(b)` for its length-0 row
 - **THEN** the first `_NODES` is `[a, n1, b]` and `_RELS` `[r1, r2]`, each element with the path's field order, and the second `_NODES` is `[a]` with empty `_RELS`
+
+#### Scenario: Undirected relationship and path values
+- **WHEN** `MATCH p = (a:Person {id: 2})-[r:KNOWS]-(b:Person)`, the same pattern written from `b`, `-[r]-` over several relationship tables, `-[r:KNOWS*1..2]-` and `-[r:KNOWS* SHORTEST 1..3]-` from both ends read `_SRC`, `_DST` and properties of `rels(p)` or `rels(r)`, `r IS NULL` under `OPTIONAL MATCH`, and `r` carried through `WITH`, in the interpreted and the eager generated backends
+- **THEN** every value equals native `v0.22.1`'s: the stored source and destination of each edge, whichever endpoint is bound and whichever scan read it
 
 #### Scenario: Missing fields
 - **WHEN** a path over node tables `P` and `Q` is assembled and `name` is declared only by `P`
@@ -178,7 +186,7 @@ Over a graph list, `size`, extraction `l[i]` (yielding a NODE or REL value), sli
 - **THEN** the first column is LIST(INT64), each value that element's `w` field or null, and the second is INTERNAL_ID
 
 ### Requirement: Graph value uses outside query support
-These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph value with a property outside graph value admission, typed `ANY`, or needing a per-table cast; a graph value nested in another value (`[n]`, `{a: n}`, a non-graph-list argument); other list functions over graph lists; values over undirected patterns; comparison, DISTINCT, keys, `MIN`/`MAX`, `COUNT` over a path, graph list or non-pattern graph value. `COLLECT` SHALL fail with `LBJ-function-unsupported-builtin`.
+These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph value with a property outside graph value admission, typed `ANY`, or needing a per-table cast; a graph value nested in another value (`[n]`, `{a: n}`, a non-graph-list argument); other list functions over graph lists; comparison, DISTINCT, keys, `MIN`/`MAX`, `COUNT` over a path, graph list or non-pattern graph value. `COLLECT` SHALL fail with `LBJ-function-unsupported-builtin`.
 
 #### Scenario: Unreadable property
 - **WHEN** `MATCH (p:Person) RETURN p` and `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` are prepared over an in-memory schema whose `Person` has a `token POINTER` property
@@ -189,8 +197,8 @@ These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph va
 - **THEN** it fails with `LBJ-binder-unsupported-types` naming `name`
 
 #### Scenario: Nested graph values
-- **WHEN** `MATCH (n:P) RETURN [n]`, `MATCH (n:P) RETURN {a: n}`, `MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r` and `MATCH (n:P) RETURN collect(n)` are prepared
-- **THEN** the first three fail with `LBJ-binder-unsupported-types` and the fourth with `LBJ-function-unsupported-builtin`, each before planning
+- **WHEN** `MATCH (n:P) RETURN [n]`, `MATCH (n:P) RETURN {a: n}` and `MATCH (n:P) RETURN collect(n)` are prepared
+- **THEN** the first two fail with `LBJ-binder-unsupported-types` and the third with `LBJ-function-unsupported-builtin`, each before planning
 
 #### Scenario: Unsupported graph list operation
 - **WHEN** `list_contains(nodes(p), a)` or `list_concat(rels(p), rels(p))` is prepared
@@ -201,5 +209,5 @@ These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph va
 - **THEN** each fails with `LBJ-binder-unsupported-types` before planning
 
 #### Scenario: Undirected path
-- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p` or `MATCH (a:P)-[e:KNOWS*1..2]-(b:P) RETURN rels(e)` is prepared
-- **THEN** it fails with `LBJ-binder-unsupported-types` naming the undirected pattern, while `RETURN length(p)` over the same pattern still binds, and `cost` over it keeps its binder error
+- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p`, `MATCH (a:P)-[e:KNOWS*1..2]-(b:P) RETURN rels(e)` and `MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r` are prepared
+- **THEN** they bind as `RECURSIVE_REL`, a list and `REL`, `RETURN length(p)` over the same pattern binds, and `cost` over it keeps its binder error

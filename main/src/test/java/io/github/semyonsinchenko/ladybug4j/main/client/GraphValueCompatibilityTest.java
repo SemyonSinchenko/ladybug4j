@@ -551,9 +551,7 @@ class GraphValueCompatibilityTest {
     for (String query :
         List.of(
             "MATCH (n:P:M) RETURN n",
-            "MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r",
             "MATCH (n:P) RETURN [n]",
-            "MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p",
             "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN DISTINCT p",
             "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE nodes(p)[1] = nodes(p)[2] RETURN b.id")) {
       UnsupportedFeatureException failure =

@@ -186,26 +186,47 @@ class ExecutionAllocationBudgetTest {
     }
   }
 
+  /**
+   * An undirected relationship whose value is read writes its direction slot per batch of each of
+   * its two scans (forward, then backward) into the reused vector: no heap beyond the batch shells
+   * and no native allocation per served bound node.
+   */
+  @Test
+  @Timeout(300)
+  void anUndirectedRelationshipValueAllocatesNoHeapPerBatch() {
+    String query = "MATCH (a:Person)-[k:knows]-(b:Person) WHERE k IS NOT NULL RETURN count(*)";
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
+      PhysicalPlan plan = fixture.map(query);
+      assertTrue(plan.explain().contains("direction=BOTH"), plan.explain());
+      assertBatchesAllocateNoHeap(fixture, plan, "served bound node");
+    }
+  }
+
   private static void assertOwnedPredicatesAllocateNoHeapPerBatch(String query) {
     try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       PhysicalPlan plan = fixture.map(query);
       assertTrue(plan.explain().contains(" predicates=["), plan.explain());
-      PipelineFixture.Measured measured = fixture.measure(plan, 5);
-      long served = 0;
-      for (int operator = 0; operator < plan.operatorCount(); operator++) {
-        served += measured.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, operator);
-      }
-      assertTrue(served >= 17, "bound nodes served " + served);
-      long perBatch = Math.max(0, measured.workerBytes()) / served;
-      long budget = operatorCount(plan) * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
-      assertTrue(
-          perBatch <= budget,
-          perBatch + " heap bytes per served bound node, budget " + budget + "\n" + plan.explain());
-      assertEquals(
-          measured.ownersAllocated(),
-          fixture.measure(plan, 1).ownersAllocated(),
-          "no native allocation per batch");
+      assertBatchesAllocateNoHeap(fixture, plan, "served bound node");
     }
+  }
+
+  private static void assertBatchesAllocateNoHeap(
+      PipelineFixture fixture, PhysicalPlan plan, String unit) {
+    PipelineFixture.Measured measured = fixture.measure(plan, 5);
+    long served = 0;
+    for (int operator = 0; operator < plan.operatorCount(); operator++) {
+      served += measured.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, operator);
+    }
+    assertTrue(served >= 17, unit + "s " + served);
+    long perBatch = Math.max(0, measured.workerBytes()) / served;
+    long budget = operatorCount(plan) * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    assertTrue(
+        perBatch <= budget,
+        perBatch + " heap bytes per " + unit + ", budget " + budget + "\n" + plan.explain());
+    assertEquals(
+        measured.ownersAllocated(),
+        fixture.measure(plan, 1).ownersAllocated(),
+        "no native allocation per batch");
   }
 
   private static long drain(

@@ -356,6 +356,7 @@ class GraphValueBinderTest {
   void isNotNullOverAValueAppliesTheValueChecks() {
     bind("MATCH (n:P) WHERE n IS NOT NULL RETURN count(*)");
     bind("MATCH (a:P)-[r:KNOWS]->(b:P) WHERE r IS NOT NULL RETURN count(*)");
+    bind("MATCH (a:P)-[r:KNOWS]-(b:P) WHERE r IS NOT NULL RETURN a.id");
     assertDetail(
         "t value used as IS_NOT_NULL operand: property token has unreadable type POINTER",
         unsupportedType("MATCH (t:T) WHERE t IS NOT NULL RETURN t.id", catalog()));
@@ -369,13 +370,10 @@ class GraphValueBinderTest {
     assertDetail(
         "t value used as IS_NOT_NULL operand: property token",
         unsupportedType("MATCH (t:T) RETURN t.id ORDER BY t IS NOT NULL", catalog()));
-    assertDetail(
-        "undirected relationship value r used as IS_NOT_NULL operand",
-        unsupportedType("MATCH (a:P)-[r:KNOWS]-(b:P) WHERE r IS NOT NULL RETURN a.id", catalog()));
   }
 
   @Test
-  void graphValuesInsideOtherValuesAndUndirectedValuesStayUnsupported() {
+  void graphValuesInsideOtherValuesStayUnsupported() {
     assertDetail(
         "LIST_CREATION over NODE: [n]", unsupportedType("MATCH (n:P) RETURN [n]", catalog()));
     assertDetail("STRUCT_PACK over NODE", unsupportedType("MATCH (n:P) RETURN {a: n}", catalog()));
@@ -388,9 +386,6 @@ class GraphValueBinderTest {
         "Binder exception: Cannot compare INT64 and NODE in list_contains function.",
         assertThrows(
             BinderException.class, () -> bind("MATCH (n:P) RETURN list_contains([1], n)")));
-    assertDetail(
-        "undirected relationship value r used as projection",
-        unsupportedType("MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r", catalog()));
     UnsupportedFeatureException collect =
         assertThrows(
             UnsupportedFeatureException.class, () -> bind("MATCH (n:P) RETURN collect(n)"));

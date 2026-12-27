@@ -158,6 +158,9 @@ final class WithProjectionRewriter {
           expand(result, names, state.nodes.get(rel.srcNodeName()).internalId);
           expand(result, names, state.nodes.get(rel.dstNodeName()).internalId);
           expand(result, names, rel.internalId());
+          if (rel.undirected()) {
+            expand(result, names, rel.direction());
+          }
           expandProperties(result, names, rel.uniqueName());
         }
         // A recursive relationship or path stays an item, for the exclusion check that runs

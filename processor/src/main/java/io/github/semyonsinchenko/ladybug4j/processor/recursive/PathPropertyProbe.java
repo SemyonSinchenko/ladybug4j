@@ -64,6 +64,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
   private final VectorLayout outputLayout;
   private final boolean fromLeft;
   private final boolean forwardRel;
+  private final int relSourceColumn;
   private final ElementSpec nodes;
   private final ElementSpec rels;
   private final String relName;
@@ -74,7 +75,11 @@ public final class PathPropertyProbe implements PhysicalOperator {
    * @param nodeBuild the node build side, or {@code null} when the node value has no property
    * @param relBuild the relationship build side, or {@code null} when it has no property
    * @param fromLeft whether {@code bound} is the pattern's left endpoint
-   * @param forwardRel whether a relationship's stored source is its left walk node
+   * @param forwardRel whether a relationship's stored source is its left walk node; ignored with a
+   *     {@code relSourceColumn}
+   * @param relSourceColumn of an undirected pattern, the relationship build side's payload column
+   *     holding each relationship's stored source node ID, else {@code -1}: a hop whose left walk
+   *     node is not that source is stored right to left, as native's per-hop direction says
    * @param nodes the node element facts: field indices, payload column per field ({@code -1} for a
    *     base field), and the label of each node table ID
    * @param rels the relationship element facts, labels by relationship table ID
@@ -92,10 +97,15 @@ public final class PathPropertyProbe implements PhysicalOperator {
       VectorLayout outputLayout,
       boolean fromLeft,
       boolean forwardRel,
+      int relSourceColumn,
       ElementSpec nodes,
       ElementSpec rels,
       String relName,
       int[] outputScope) {
+    if (relSourceColumn >= 0 && relBuild == null) {
+      throw new IllegalArgumentException(
+          "path-property probe " + id + " orients hops without a relationship build side");
+    }
     this.id = id;
     this.input = input;
     this.nodeBuild = nodeBuild;
@@ -108,6 +118,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
     this.outputLayout = outputLayout;
     this.fromLeft = fromLeft;
     this.forwardRel = forwardRel;
+    this.relSourceColumn = relSourceColumn;
     this.nodes = nodes;
     this.rels = rels;
     this.relName = relName;
@@ -232,6 +243,8 @@ public final class PathPropertyProbe implements PhysicalOperator {
     private final MemoryMetrics metrics;
     private final ValueForm[] nodeForms;
     private final ValueForm[] relForms;
+    // The _SRC field's form, gathered from the source payload of an undirected pattern; or null.
+    private final ValueForm sourceForm;
     private final NestedValues nodeCopies;
     private final NestedValues relCopies;
     private final MemorySegment[] nodeLabels;
@@ -252,6 +265,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
       VectorLayout relLayout = outputLayout.child(1).child(0);
       this.nodeForms = forms(nodeLayout, nodes);
       this.relForms = forms(relLayout, rels);
+      this.sourceForm = relSourceColumn >= 0 ? ValueForm.of(relLayout.child(0)) : null;
       ValueVector installed = null;
       NestedValues nodeValues = null;
       NestedValues relValues = null;
@@ -362,7 +376,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
       elements.child(nodes.idField()).setBaseAndCount(0, count);
       writeLabels(elements.child(nodes.labelField()), ids, first, count, nodes);
       gatherProperties(
-          elements, ids, first, count, nodeTable, nodes, nodeForms, nodeCopies, "node");
+          elements, ids, first, count, nodeTable, nodes, nodeForms, nodeCopies, "node", true);
     }
 
     private void writeRels(
@@ -380,8 +394,14 @@ public final class PathPropertyProbe implements PhysicalOperator {
       VectorView ids = inLists.child(0);
       VectorView nodeElementIds = nodeLists.child(0);
       int first = window == 0 ? 0 : inLists.listStart(0);
+      boolean oriented = relSourceColumn >= 0;
+      if (oriented) {
+        resolveRows(ids, first, count, relTable, "rel");
+        gatherColumn(elements.child(0), sourceForm, relSourceColumn, relTable, count);
+      }
+      VectorView sources = oriented ? elements.child(0).view() : null;
       VectorView idOut = elements.child(rels.idField()).openWriteView(0, count);
-      VectorView srcOut = elements.child(0).openWriteView(0, count);
+      VectorView srcOut = oriented ? null : elements.child(0).openWriteView(0, count);
       VectorView dstOut = elements.child(1).openWriteView(0, count);
       for (int row = 0; row < window; row++) {
         int start = inLists.listStart(row);
@@ -400,7 +420,10 @@ public final class PathPropertyProbe implements PhysicalOperator {
           long aOffset = k == 0 ? leftOffset : nodeElementIds.offsetAt(nodeStart + k - 1);
           long bTable = k == hops - 1 ? rightTable : nodeElementIds.tableIdAt(nodeStart + k);
           long bOffset = k == hops - 1 ? rightOffset : nodeElementIds.offsetAt(nodeStart + k);
-          if (forwardRel) {
+          if (oriented) {
+            boolean fromA = sources.tableIdAt(e) == aTable && sources.offsetAt(e) == aOffset;
+            dstOut.setId(e, fromA ? bTable : aTable, fromA ? bOffset : aOffset);
+          } else if (forwardRel) {
             srcOut.setId(e, aTable, aOffset);
             dstOut.setId(e, bTable, bOffset);
           } else {
@@ -414,7 +437,8 @@ public final class PathPropertyProbe implements PhysicalOperator {
       elements.child(1).setBaseAndCount(0, count);
       elements.child(rels.idField()).setBaseAndCount(0, count);
       writeLabels(elements.child(rels.labelField()), ids, first, count, rels);
-      gatherProperties(elements, ids, first, count, relTable, rels, relForms, relCopies, "rel");
+      gatherProperties(
+          elements, ids, first, count, relTable, rels, relForms, relCopies, "rel", !oriented);
     }
 
     /**
@@ -466,10 +490,59 @@ public final class PathPropertyProbe implements PhysicalOperator {
         ElementSpec spec,
         ValueForm[] forms,
         NestedValues copies,
-        String kind) {
+        String kind,
+        boolean resolve) {
       if (table == null) {
         return;
       }
+      if (resolve) {
+        resolveRows(ids, first, count, table, kind);
+      }
+      for (int f = 0; f < forms.length; f++) {
+        int column = spec.payloadColumns()[f];
+        if (column < 0) {
+          continue;
+        }
+        ValueVector field = elements.child(f);
+        if (!forms[f].nested()) {
+          gatherColumn(field, forms[f], column, table, count);
+          continue;
+        }
+        // A nested field is a struct child of the element domain: copied row by row as a child
+        // range, which writes into the element domain's grown capacity.
+        field.resetForReuse();
+        long copied = 0;
+        for (int e = 0; e < count; e++) {
+          RowBuffer payloads = table.payloads(refs[e]);
+          copied +=
+              copies.writeChildRange(
+                  0, f, payloads.nestedView(column), (int) table.localRow(refs[e]), 1, field, e);
+        }
+        field.setBaseAndCount(0, count);
+        metrics.recordCopy(
+            io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason.RESULT, copied);
+      }
+    }
+
+    /** One flat payload column of the {@link #refs} rows into elements {@code [0, count)}. */
+    private void gatherColumn(
+        ValueVector field, ValueForm form, int column, HashTable table, int count) {
+      TableColumnGather.write(
+          table,
+          TableColumnGather.Part.PAYLOAD,
+          form,
+          column,
+          refs,
+          positions,
+          count,
+          field,
+          count,
+          null,
+          metrics);
+    }
+
+    /** {@link #refs}: the build row of each element, which must have one. */
+    private void resolveRows(VectorView ids, int first, int count, HashTable table, String kind) {
       refs = HeapScratch.ensure(refs, count, count);
       positions = HeapScratch.ensure(positions, count, count);
       for (int e = 0; e < count; e++) {
@@ -491,41 +564,6 @@ public final class PathPropertyProbe implements PhysicalOperator {
         }
         refs[e] = row;
         positions[e] = e;
-      }
-      for (int f = 0; f < forms.length; f++) {
-        int column = spec.payloadColumns()[f];
-        if (column < 0) {
-          continue;
-        }
-        ValueVector field = elements.child(f);
-        if (!forms[f].nested()) {
-          TableColumnGather.write(
-              table,
-              TableColumnGather.Part.PAYLOAD,
-              forms[f],
-              column,
-              refs,
-              positions,
-              count,
-              field,
-              count,
-              null,
-              metrics);
-          continue;
-        }
-        // A nested field is a struct child of the element domain: copied row by row as a child
-        // range, which writes into the element domain's grown capacity.
-        field.resetForReuse();
-        long copied = 0;
-        for (int e = 0; e < count; e++) {
-          RowBuffer payloads = table.payloads(refs[e]);
-          copied +=
-              copies.writeChildRange(
-                  0, f, payloads.nestedView(column), (int) table.localRow(refs[e]), 1, field, e);
-        }
-        field.setBaseAndCount(0, count);
-        metrics.recordCopy(
-            io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason.RESULT, copied);
       }
     }
 

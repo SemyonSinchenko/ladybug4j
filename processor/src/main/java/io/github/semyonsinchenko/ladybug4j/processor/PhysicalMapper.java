@@ -756,31 +756,41 @@ public final class PhysicalMapper {
         }
         requirePlannedAccessMode(scan.tableIds().getFirst(), scan.primaryKeyScan().orElseThrow());
       }
-      case SCAN -> requireProperties(scan);
+      // A full scan reads a property a scanned table does not have as null there; a property the
+      // catalog gives the table must be stored by it.
+      case SCAN -> requireDeclaredProperties(scan);
     }
   }
 
   /**
-   * Every scanned property is stored by the one scanned table; over several tables it need only be
-   * stored by one of them, the others reading it as null (native {@code INVALID_COLUMN_ID}).
+   * A full scan reads as null only a property the catalog does not give a scanned table (native
+   * {@code INVALID_COLUMN_ID}); a property the catalog declares and the table source lacks is a
+   * storage the scan cannot read.
+   */
+  private void requireDeclaredProperties(LogicalOperator.ScanNodeTable scan) {
+    for (PropertyExpression property : scan.properties()) {
+      for (long tableId : scan.tableIds()) {
+        NodeTableSource table = storage.nodeTable(tableId);
+        if (property.existsIn(tableId) && nodeColumn(table, property) < 0) {
+          throw Placeholder.fail(
+              ProcessorContracts.SCAN_NODE_TABLE,
+              "property " + property.render() + " is absent from table " + table.tableName());
+        }
+      }
+    }
+  }
+
+  /**
+   * An index or primary-key scan needs every scanned property stored by its table; a full scan
+   * reads a property a scanned table does not store as null (native {@code INVALID_COLUMN_ID}).
    */
   private void requireProperties(LogicalOperator.ScanNodeTable scan) {
-    boolean several = scan.scanType() == ScanNodeTableType.SCAN && scan.tableIds().size() > 1;
     for (PropertyExpression property : scan.properties()) {
-      boolean stored = false;
-      for (long tableId : scan.tableIds()) {
-        stored |= nodeColumn(storage.nodeTable(tableId), property) >= 0;
-      }
-      if (several && stored) {
-        continue;
-      }
       for (long tableId : scan.tableIds()) {
         NodeTableSource table = storage.nodeTable(tableId);
         if (nodeColumn(table, property) < 0) {
           throw Placeholder.fail(
-              scan.scanType() == ScanNodeTableType.SCAN
-                  ? ProcessorContracts.SCAN_NODE_TABLE
-                  : ProcessorContracts.PRIMARY_KEY_SCAN_NODE_TABLE,
+              ProcessorContracts.PRIMARY_KEY_SCAN_NODE_TABLE,
               "property " + property.render() + " is absent from table " + table.tableName());
         }
       }
@@ -851,13 +861,20 @@ public final class PhysicalMapper {
                 + extend.rel().render()
                 + " needs");
       }
-      for (PropertyExpression property : extend.properties()) {
-        // Over several relationship tables a property one of them stores reads as null in the
-        // others (native INVALID_COLUMN_ID).
-        if (relColumn(candidate.table(), property) < 0 && !storedByAny(candidates, property)) {
-          throw Placeholder.fail(
-              ProcessorContracts.SCAN_REL_TABLE,
-              "property " + property.render() + " is absent from " + candidate.table().tableName());
+    }
+    // As for node scans, only a property the catalog does not give a table reads as null.
+    for (CatalogEntry entry : extend.rel().entries()) {
+      long groupId = entry.oid().value();
+      for (RelTableSource table : storage.relTables().get(groupId)) {
+        for (PropertyExpression property : extend.properties()) {
+          if (!property.isInternalId()
+              && !property.isDirection()
+              && property.existsIn(groupId)
+              && relColumn(table, property) < 0) {
+            throw Placeholder.fail(
+                ProcessorContracts.SCAN_REL_TABLE,
+                "property " + property.render() + " is absent from " + table.tableName());
+          }
         }
       }
     }
@@ -1516,6 +1533,19 @@ public final class PhysicalMapper {
     for (Map.Entry<Integer, List<ColumnPredicate>> entry : bySlot.entrySet()) {
       predicates.put(entry.getKey(), ColumnPredicateSet.of(entry.getValue()));
     }
+    // A property no scanned table stores reads as null in all of them (native INVALID_COLUMN_ID):
+    // a node value's type keeps the tables label pruning removed.
+    Map<Integer, VectorLayout> absentLayouts = new HashMap<>();
+    for (int i = 0; i < scan.properties().size(); i++) {
+      PropertyExpression property = scan.properties().get(i);
+      boolean stored = false;
+      for (long tableId : scan.tableIds()) {
+        stored |= nodeColumn(storage.nodeTable(tableId), property) >= 0;
+      }
+      if (!stored) {
+        absentLayouts.put(1 + i, VectorLayouts.of(property.type()));
+      }
+    }
     List<ScanNodeTable.TableScan> tables = new ArrayList<>();
     for (long tableId : scan.tableIds()) {
       NodeTableSource table = storage.nodeTable(tableId);
@@ -1535,7 +1565,7 @@ public final class PhysicalMapper {
           columns.add(column);
         }
       }
-      tables.add(new ScanNodeTable.TableScan(table, columns, tablePredicates));
+      tables.add(new ScanNodeTable.TableScan(table, columns, tablePredicates, absentLayouts));
     }
     int id = nextId();
     List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(scan, List.of());
@@ -1644,17 +1674,52 @@ public final class PhysicalMapper {
             ? build(((LogicalOperator.Flatten) extend.child()).child(), layout)
             : build(extend.child(), layout);
     int chunk = producedChunk(layout, extend.nbrNode().internalId(), extend.properties());
+    // An undirected relationship's direction is the last property (PlanBuilder.directionLast);
+    // no table stores it, the scan writes it after the storage slots.
+    List<PropertyExpression> stored = extend.properties();
+    boolean writesDirection = !stored.isEmpty() && stored.getLast().isDirection();
+    if (writesDirection) {
+      stored = stored.subList(0, stored.size() - 1);
+    }
+    List<RelScanCandidate> relCandidates = relScans(extend);
+    // A property no scanned table stores reads as null in all of them (native INVALID_COLUMN_ID):
+    // a relationship value's type keeps the tables label pruning removed.
+    Map<Integer, VectorLayout> absentLayouts = new HashMap<>();
+    for (int i = 0; i < stored.size(); i++) {
+      if (!storedByAny(relCandidates, stored.get(i))) {
+        absentLayouts.put(1 + i, VectorLayouts.of(stored.get(i).type()));
+      }
+    }
     List<ScanRelTable.RelScan> scans = new ArrayList<>();
-    for (RelScanCandidate candidate : relScans(extend)) {
+    for (RelScanCandidate candidate : relCandidates) {
       List<Integer> columns = new ArrayList<>();
       columns.add(0);
-      for (PropertyExpression property : extend.properties()) {
+      for (PropertyExpression property : stored) {
+        if (property.isDirection()) {
+          throw new PlannerInvariantException(
+              "the direction of " + extend.rel().render() + " is not the extend's last property");
+        }
         int column = relColumn(candidate.table(), property);
         columns.add(column < 0 ? RelTableSource.ABSENT_COLUMN_ID : column);
       }
+      // Native DirectionInfo::needFlip: the edge is stored against the pattern's direction.
+      boolean flipped =
+          extend.extendFromSource()
+              ? candidate.direction() == RelDirection.BWD
+              : candidate.direction() == RelDirection.FWD;
       scans.add(
           new ScanRelTable.RelScan(
-              candidate.table(), candidate.direction(), candidate.boundTableId(), columns));
+              candidate.table(),
+              candidate.direction(),
+              candidate.boundTableId(),
+              columns,
+              null,
+              !writesDirection
+                  ? ScanRelTable.DirectionOutput.NONE
+                  : flipped
+                      ? ScanRelTable.DirectionOutput.FLIPPED
+                      : ScanRelTable.DirectionOutput.STORED,
+              absentLayouts));
     }
     List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(extend, List.of());
     // A degree count reads list lengths only; an owned predicate needs the decoded rows.
@@ -1679,7 +1744,8 @@ public final class PhysicalMapper {
       throw new PlannerInvariantException(
           "extend " + extend.rel().variableName() + " cannot write its degree column");
     }
-    scans = degreesOnly ? scans : withTemporalAdjacency(extend, scans, candidates);
+    scans =
+        degreesOnly || writesDirection ? scans : withTemporalAdjacency(extend, scans, candidates);
     boolean splitsLists =
         !degreesOnly
             && plan != null
@@ -1809,11 +1875,7 @@ public final class PhysicalMapper {
         continue;
       }
       planned.add(
-          new ScanRelTable.RelScan(
-              table,
-              scan.direction(),
-              scan.boundTableId(),
-              scan.columnIds(),
+          scan.withAdjacency(
               new ScanRelTable.AdjacencyPlan(
                   new TemporalAdjacencyKey(table.relTableId(), scan.direction(), column),
                   bounds,
@@ -2228,16 +2290,11 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Checks what binding and planning guarantee for a path-property probe: directed elements whose
-   * every property has an execution layout.
+   * Checks what binding and planning guarantee for a path-property probe: elements whose every
+   * property has an execution layout.
    */
   private static void requirePathProbe(LogicalOperator.PathPropertyProbe probe) {
     RecursiveInfo info = probe.recursive();
-    if (probe.rel().undirected()) {
-      throw Placeholder.fail(
-          ProcessorContracts.RECURSIVE_EXTEND,
-          "path value of the undirected pattern " + probe.rel().render());
-    }
     if (!VectorLayouts.of(info.valueType()).isSupported()) {
       throw Placeholder.fail(
           ProcessorContracts.RECURSIVE_EXTEND,
@@ -2269,11 +2326,13 @@ public final class PhysicalMapper {
             ? null
             : pathBuildSink(
                 probeId, nodeTop, nodeLayout, info.node().internalId(), info.nodeProperties());
+    // An undirected pattern's relationship payloads end with each one's stored source node ID.
+    List<PropertyExpression> relPayloads = new ArrayList<>(info.relProperties());
+    probe.relSource().ifPresent(relPayloads::add);
     HashJoinBuild relSink =
         relTop == null
             ? null
-            : pathBuildSink(
-                probeId, relTop, relLayout, info.rel().internalId(), info.relProperties());
+            : pathBuildSink(probeId, relTop, relLayout, info.rel().internalId(), relPayloads);
     if (nextId() != probeId) {
       throw new IllegalStateException("PATH_PROPERTY_PROBE would not take ID " + probeId);
     }
@@ -2295,6 +2354,7 @@ public final class PhysicalMapper {
             VectorLayouts.of(info.valueType()),
             probe.extendFromLeft(),
             probe.rel().srcNodeName().equals(probe.rel().leftNodeName()),
+            probe.relSource().isPresent() ? info.relProperties().size() : -1,
             nodes,
             rels,
             probe.rel().render(),

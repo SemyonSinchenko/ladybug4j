@@ -382,7 +382,7 @@ public final class PlanBuilder {
                 nbr,
                 rel,
                 direction,
-                properties.getOrDefault(rel.uniqueName(), List.of()),
+                directionLast(properties.getOrDefault(rel.uniqueName(), List.of())),
                 result,
                 alternatives));
     Set<Long> nbrTables = endpointTables(rel, direction, false);
@@ -390,6 +390,26 @@ public final class PlanBuilder {
       result = new NodeLabelFilter(nbr.internalId(), tableIds(nbr.entries()), result);
     }
     return result;
+  }
+
+  /**
+   * The extend's properties with an undirected relationship's direction, which no table stores and
+   * the scan writes itself, last: the scan's storage slots are then the leading ones.
+   */
+  private static List<PropertyExpression> directionLast(List<PropertyExpression> properties) {
+    List<PropertyExpression> ordered = new ArrayList<>(properties.size());
+    PropertyExpression direction = null;
+    for (PropertyExpression property : properties) {
+      if (property.isDirection()) {
+        direction = property;
+      } else {
+        ordered.add(property);
+      }
+    }
+    if (direction != null) {
+      ordered.add(direction);
+    }
+    return ordered;
   }
 
   /**
@@ -449,8 +469,12 @@ public final class PlanBuilder {
               new ScanNodeTable(node, tableIds(node.entries()), info.nodeProperties(), List.of()));
     }
     Optional<LogicalOperator> relBuild = Optional.empty();
-    if (!info.relProperties().isEmpty()) {
-      relBuild = Optional.of(pathRelPropertyScan(info, direction));
+    if (rel.undirected()) {
+      // Each relationship once, in a direction its tables store, with its stored source node.
+      ExtendDirection stored = storageDirections(info.rel()).getFirst();
+      relBuild = Optional.of(pathRelPropertyScan(info, stored, true));
+    } else if (!info.relProperties().isEmpty()) {
+      relBuild = Optional.of(pathRelPropertyScan(info, direction, false));
     }
     boolean fromLeft = rel.leftNodeName().equals(bound.uniqueName());
     return new PathPropertyProbe(rel, direction, fromLeft, extend, nodeBuild, relBuild);
@@ -460,10 +484,12 @@ public final class PlanBuilder {
    * Native {@code createPathRelPropertyScanPlan}: a scan of the intermediate node, an extension in
    * the recursive extend's direction to a copy of it over the relationship tables with the
    * relationship value's properties and {@code _ID}, and their projection. The comprehension's
-   * relationship has no endpoints, so its endpoints become the node and the copy here.
+   * relationship has no endpoints, so its endpoints become the node and the copy here. With {@code
+   * source} (an undirected pattern, {@code direction} then a stored one), the projection ends with
+   * the stored source node's internal ID ({@link LogicalOperator.PathPropertyProbe#relSource}).
    */
   private static LogicalOperator pathRelPropertyScan(
-      RecursiveInfo info, ExtendDirection direction) {
+      RecursiveInfo info, ExtendDirection direction, boolean source) {
     NodeExpression node = info.node();
     NodeExpression copy = PathTracking.nodeCopy(node);
     RelExpression rel = PathTracking.endpointRel(info.rel(), node, copy, direction);
@@ -475,8 +501,11 @@ public final class PlanBuilder {
     LogicalOperator plan =
         FlattenRules.flattenChildren(
             new Extend(node, copy, rel, direction, properties, scan, List.of()));
-    return FlattenRules.flattenChildren(
-        new LogicalOperator.Projection(List.<BoundExpression>copyOf(properties), plan));
+    List<BoundExpression> projected = new ArrayList<>(properties);
+    if (source) {
+      projected.add(direction == ExtendDirection.BWD ? copy.internalId() : node.internalId());
+    }
+    return FlattenRules.flattenChildren(new LogicalOperator.Projection(projected, plan));
   }
 
   /** The properties a predicate reads, in first-use order. */

@@ -67,6 +67,9 @@ public final class GroupDependencyAnalyzer {
         for (PropertyExpression property : rel.properties()) {
           visit(schema, property, out);
         }
+        if (rel.undirected() && !rel.isRecursive()) {
+          visit(schema, rel.direction(), out);
+        }
         visit(schema, rel.internalId(), out);
         visitName(schema, rel.srcNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
         visitName(schema, rel.dstNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
@@ -123,6 +126,9 @@ public final class GroupDependencyAnalyzer {
       case RelExpression rel -> {
         for (PropertyExpression property : rel.properties()) {
           collect(schema, property, out);
+        }
+        if (rel.undirected() && !rel.isRecursive()) {
+          collect(schema, rel.direction(), out);
         }
         collect(schema, rel.internalId(), out);
         for (BoundExpression inScope : schema.expressionsInScope()) {

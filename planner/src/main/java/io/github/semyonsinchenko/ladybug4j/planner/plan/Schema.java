@@ -104,6 +104,7 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
     if (expression instanceof BoundExpression.RelExpression rel && !rel.isRecursive()) {
       return inScope(rel.internalId())
           && allInScope(rel.properties())
+          && (!rel.undirected() || inScope(rel.direction()))
           && groupPos(rel.srcNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID) >= 0
           && groupPos(rel.dstNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID)
               >= 0;

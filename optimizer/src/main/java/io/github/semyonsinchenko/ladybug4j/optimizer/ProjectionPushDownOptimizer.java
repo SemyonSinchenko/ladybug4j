@@ -265,6 +265,9 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
           out.add(property.uniqueName());
         }
         out.add(rel.internalId().uniqueName());
+        if (rel.undirected() && !rel.isRecursive()) {
+          out.add(rel.direction().uniqueName());
+        }
       }
       case LiteralExpression _,
           BoundExpression.ParameterExpression _,

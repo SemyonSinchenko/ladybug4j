@@ -250,7 +250,7 @@ An aggregate in a `WHERE` or inline map MUST fail at binding with a binder error
 - **THEN** the final part binds a new aggregate `COUNT(b)` grouped by `a.ID` and `c`
 
 ### Requirement: Projection, ordering, and limit
-One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT`, grouping and aggregates, `ORDER BY` with direction, and `SKIP`/`LIMIT` for `RETURN` and `WITH`. After an aggregation or `DISTINCT`, an order key may name an aliased item by alias or expression text. `SKIP`/`LIMIT` SHALL be an `INT64` literal or a parameter read at binding; anything else, a negative value, or a parameter not evaluable as a row count MUST fail with a binder error naming the clause and value.
+One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT`, grouping and aggregates, `ORDER BY` with direction, and `SKIP`/`LIMIT` for `RETURN` and `WITH`. After an aggregation or `DISTINCT`, an order key may name an aliased item by alias or expression text, and a property of a projected node or relationship SHALL bind as `STRUCT_EXTRACT` over the projected value, as native's does. `SKIP`/`LIMIT` SHALL be an `INT64` literal or a parameter read at binding; anything else, a negative value, or a parameter not evaluable as a row count MUST fail with a binder error naming the clause and value.
 
 #### Scenario: Order by alias
 - **WHEN** `RETURN t.name, COUNT(*) AS tag_count ORDER BY tag_count DESC LIMIT 1` is bound
@@ -267,6 +267,10 @@ One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT
 #### Scenario: Order by the expression text of an aliased item
 - **WHEN** a query binds `RETURN DISTINCT a.name AS n ORDER BY a.name`
 - **THEN** binding succeeds, the order key is the projected item `n`, and the result equals the one the binder fixture records
+
+#### Scenario: Order by a property of a grouped node or relationship
+- **WHEN** `MATCH (a:Person)-[:KNOWS]->(m:Person) WITH m, count(*) AS c ORDER BY c, m.id DESC LIMIT 3 RETURN m.id, c`, the same with `WITH DISTINCT m ORDER BY m.name`, and `WITH a, e, count(*) AS c ORDER BY e.since DESC` over a relationship `e` run
+- **THEN** each returns native `v0.22.1`'s rows in native's order; `ORDER BY m.nope` fails with `Invalid struct field name: nope.`, `ORDER BY m._ID` with native's `Order by INTERNAL_ID is not supported.` error, and a property of a variable that only a projected property keeps (`RETURN count(*), m.id ORDER BY m.nope`) with `Variable m is not in scope.`
 
 #### Scenario: Parameter limit
 - **WHEN** `MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n` is bound with `n` = 3 as `INT64`, and then with `n` = -1, as a `STRING`, or as an untyped null
