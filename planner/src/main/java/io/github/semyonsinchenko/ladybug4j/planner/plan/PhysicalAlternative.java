@@ -20,10 +20,11 @@ public sealed interface PhysicalAlternative {
   String render();
 
   /**
-   * A single-table primary-key equality with a non-null literal or a query parameter, which
-   * native's filter push-down treats as a constant: the scan may become a primary-key index lookup.
-   * A parameter key is read per execution, so the plan holds no value. Whether the index is native,
-   * rebuilt, or unavailable is decided later.
+   * A primary-key equality with a non-null literal or a query parameter, which native's filter
+   * push-down treats as a constant: a single-table scan may become a primary-key index lookup, and
+   * a scan of several tables whose key is the primary key of each may read only the windows of its
+   * lookups ({@link PrimaryKeyWindows}). A parameter key is read per execution, so the plan holds
+   * no value. Whether the index is native, rebuilt, or unavailable is decided later.
    */
   record PrimaryKeyLookupCandidate(PropertyExpression key, BoundExpression value)
       implements PhysicalAlternative {
@@ -38,6 +39,29 @@ public sealed interface PhysicalAlternative {
     @Override
     public String render() {
       return "PrimaryKeyLookup(" + key.uniqueName() + "=" + value.render() + ")";
+    }
+  }
+
+  /**
+   * The chosen form of a {@link PrimaryKeyLookupCandidate} on a scan of several tables: the scan
+   * looks {@code value} up in the primary-key index of each table, every one with access mode
+   * {@code mode}, and reads only the aligned window holding each found node. The equality stays a
+   * filter above the scan, so the plan's conjuncts are unchanged. Native scans every table instead.
+   */
+  record PrimaryKeyWindows(PropertyExpression key, BoundExpression value, IndexAccessMode mode)
+      implements PhysicalAlternative {
+
+    public PrimaryKeyWindows {
+      Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(mode, "mode");
+      if (!isLookupKey(value)) {
+        throw new IllegalArgumentException("not a lookup key: " + value);
+      }
+    }
+
+    @Override
+    public String render() {
+      return "PrimaryKeyWindows(" + key.uniqueName() + "=" + value.render() + ") mode=" + mode;
     }
   }
 

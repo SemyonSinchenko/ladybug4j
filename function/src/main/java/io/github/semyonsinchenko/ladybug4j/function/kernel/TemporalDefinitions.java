@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DatetimePattern;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
@@ -110,6 +111,73 @@ public final class TemporalDefinitions {
   public static FunctionValueException makeDateFailure(long year, long month, long day) {
     return FunctionValueException.conversion(
         "Date out of range: " + year + "-" + month + "-" + day + ".");
+  }
+
+  /**
+   * Spark's {@code make_timestamp}: wall-clock fields in the zone {@code zone}, seconds with their
+   * fraction rounded to microseconds; 60 seconds without a fraction is the next minute.
+   */
+  public static long makeTimestamp(
+      long year,
+      long month,
+      long day,
+      long hour,
+      long minute,
+      double seconds,
+      long zone,
+      ErrorSink errors) {
+    long local = TemporalMath.makeLocal(year, month, day, hour, minute, seconds);
+    boolean fails = local == Long.MIN_VALUE || TemporalMath.localToInstantFails(zone, local);
+    if (fails) {
+      errors.fail();
+    }
+    return fails ? 0 : TemporalMath.localToInstant(zone, local);
+  }
+
+  public static FunctionValueException makeTimestampFailure(
+      long year, long month, long day, long hour, long minute, double seconds, long zone) {
+    return TemporalText.makeTimestampFailure(year, month, day, hour, minute, seconds, zone);
+  }
+
+  /** Spark's {@code months_between} over wall-clock microseconds; see {@link TemporalMath}. */
+  public static double monthsBetween(long first, long second, boolean roundOff) {
+    return TemporalMath.monthsBetween(first, second, roundOff);
+  }
+
+  /**
+   * Spark's {@code next_day}: the first date after {@code days} on the weekday named by its
+   * two-letter, three-letter or full English name, ignoring ASCII case.
+   */
+  public static int nextDay(
+      int days, MemorySegment name, long nameStart, int nameLength, ErrorSink errors) {
+    int weekday = TemporalMath.weekdayOf(name, nameStart, nameLength);
+    int ahead =
+        weekday < 0 ? 0 : Math.floorMod(weekday - TemporalMath.dayOfWeekIso(days) - 1, 7) + 1;
+    boolean fails = weekday < 0 || days > Integer.MAX_VALUE - ahead;
+    if (fails) {
+      errors.fail();
+    }
+    return fails ? 0 : days + ahead;
+  }
+
+  public static FunctionValueException nextDayFailure(
+      int days, MemorySegment name, long nameStart, int nameLength) {
+    return TemporalText.nextDayFailure(days, name, nameStart, nameLength);
+  }
+
+  /** The handle of a zone named by a value, UTC (with an error) when it names none. */
+  public static long zoneHandle(MemorySegment text, long start, int length, ErrorSink errors) {
+    long zone = TimeZones.handleOf(text, start, length);
+    boolean fails = zone == TimeZones.INVALID;
+    if (fails) {
+      errors.fail();
+    }
+    return fails ? TimeZones.UTC : zone;
+  }
+
+  public static FunctionValueException zoneHandleFailure(
+      MemorySegment text, long start, int length) {
+    return TemporalText.zoneFailure(text, start, length);
   }
 
   // Epoch conversions.

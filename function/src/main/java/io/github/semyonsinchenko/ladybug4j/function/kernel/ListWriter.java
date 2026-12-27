@@ -280,6 +280,49 @@ public final class ListWriter implements AutoCloseable {
   }
 
   /**
+   * Appends one valid flat fixed-width element whose little-endian bytes, as many as the element
+   * width, start at byte {@code at} of {@code source}.
+   */
+  public void appendFixed(MemorySegment source, long at) {
+    if (elementWidth == 0) {
+      throw new IllegalStateException("a fixed-width element needs a list of them: " + layout);
+    }
+    reserve(1);
+    ValueVector values = target.child(0);
+    int row = values.count();
+    target.ensureChildCapacity(0, row + 1);
+    values.setBaseAndCount(0, row + 1);
+    MemorySegment.copy(source, at, values.dataSnapshot(), (long) row * elementWidth, elementWidth);
+    copiedBytes += elementWidth;
+    if (elementNullable) {
+      Validity.setValid(values.validityForCopy(), row);
+      copiedBytes += 1;
+    }
+    written++;
+  }
+
+  /** Appends one valid {@code BOOL} element. */
+  public void appendBoolean(boolean value) {
+    if (fixedSize >= 0 || layout.child(0).form() != VectorLayout.Form.BOOLEAN) {
+      throw new IllegalStateException("a Boolean element needs a list of them: " + layout);
+    }
+    reserve(1);
+    ValueVector values = target.child(0);
+    int row = values.count();
+    target.ensureChildCapacity(0, row + 1);
+    values.setBaseAndCount(0, row + 1);
+    MemorySegment data = values.dataSnapshot();
+    if (value) {
+      Validity.setValid(data, row);
+    } else {
+      Validity.setNull(data, row);
+    }
+    Validity.setValid(values.validityForCopy(), row);
+    copiedBytes += 1;
+    written++;
+  }
+
+  /**
    * Appends the {@code count} {@code INT64} elements {@code first, first + step, ...}, all valid.
    * The caller has checked that the sequence neither overflows nor exceeds the element limit.
    */

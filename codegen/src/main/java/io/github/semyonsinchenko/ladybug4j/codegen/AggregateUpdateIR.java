@@ -29,8 +29,8 @@ record AggregateUpdateIR(List<AggregateStep> steps) implements OperatorIR {
 
   /**
    * Why {@code steps} have no generated update, or {@code null}: {@code MIN} and {@code MAX} over
-   * {@code BOOL}, {@code INTERVAL} and {@code STRING} keep the interpreted update, and a sink with
-   * no aggregate besides {@code DISTINCT} ones has nothing to update.
+   * {@code BOOL}, {@code INTERVAL} and {@code STRING} and {@code COLLECT} keep the interpreted
+   * update, and a sink with no aggregate besides {@code DISTINCT} ones has nothing to update.
    */
   static String unsupported(List<AggregateStep> steps) {
     boolean any = false;
@@ -43,10 +43,13 @@ record AggregateUpdateIR(List<AggregateStep> steps) implements OperatorIR {
           switch (step.kind()) {
             case MIN, MAX -> true;
             case COUNT_STAR, COUNT, SUM, AVG -> false;
-            case PLUGIN -> false;
+            case PLUGIN, COLLECT -> false;
           };
       if (step.kind() == AggregateKind.PLUGIN) {
         return PLUGIN_REFUSED;
+      }
+      if (step.kind() == AggregateKind.COLLECT) {
+        return "COLLECT keeps the interpreted update";
       }
       if (extreme) {
         switch (step.valueType()) {

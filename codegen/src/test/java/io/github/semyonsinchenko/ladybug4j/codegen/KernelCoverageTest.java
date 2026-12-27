@@ -173,7 +173,12 @@ class KernelCoverageTest {
         continue;
       }
       LogicalTypeId last = parameterType(descriptor);
-      Object value = last == null ? null : parameterValue(last, strings);
+      Object value =
+          last == null
+              ? null
+              : descriptor.implementation() == ScalarImplementation.NEXT_DAY
+                  ? strings.encode("Tue")
+                  : parameterValue(last, strings);
       if (value == null) {
         continue;
       }
@@ -215,7 +220,11 @@ class KernelCoverageTest {
       return null;
     }
     return isTemporalFunction(descriptor)
-        ? (LogicalTypeId) temporalOperands(descriptor.definition().method()).getLast()
+        ? temporalOperands(descriptor.definition().method()).stream()
+            .filter(LogicalTypeId.class::isInstance)
+            .map(LogicalTypeId.class::cast)
+            .reduce((first, second) -> second)
+            .orElseThrow()
         : inputLogicals(descriptor).getLast();
   }
 
@@ -362,7 +371,7 @@ class KernelCoverageTest {
    * timestamp types, 12 exact comparisons between {@code INT128} and {@code UINT128}, 19 interval
    * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, and 57 numeric function kernels.
    */
-  static final int NON_DECIMAL_FUSABLE = 460;
+  static final int NON_DECIMAL_FUSABLE = 464;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -824,6 +833,10 @@ class KernelCoverageTest {
       case "addDaysDate" -> List.of(int64, date);
       case "parseDateDefault", "parseTimestampText" -> List.of(text);
       case "parseInstantDefault" -> List.of(text, "Z");
+      case "monthsBetween" -> List.of(timestamp, timestamp, LogicalTypeId.BOOL);
+      case "makeTimestamp" -> List.of(int64, int64, int64, int64, int64, real, "Z");
+      case "nextDay" -> List.of(date, text);
+      case "zoneHandle" -> List.of(text);
       default -> throw new IllegalArgumentException("no operands for " + method);
     };
   }
@@ -1002,6 +1015,39 @@ class KernelCoverageTest {
     }
   }
 
+  /**
+   * Fields every row of which names a valid timestamp, weekday or zone, so the coverage run never
+   * fails; the failure paths have their own tests. {@code make_timestamp} reads one INT64 column
+   * for all five fields, so its values are valid months, days, hours and minutes alike.
+   */
+  private static void withValidTemporalFields(
+      KernelDescriptor descriptor, RegionHarness.Batch batch) {
+    String[] names =
+        switch (descriptor.implementation()) {
+          case NEXT_DAY -> new String[] {"mo", "Tue", "WEDNESDAY", "th", "fri", "Sat", "SUNDAY"};
+          case ZONE_HANDLE -> new String[] {"UTC", "+05:30", "Europe/Amsterdam", "PST", "UTC-8"};
+          default -> null;
+        };
+    for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+      Object[] strings = chunk.values()[slot(LogicalTypeId.STRING)];
+      Object[] longs = chunk.values()[slot(LogicalTypeId.INT64)];
+      Object[] reals = chunk.values()[slot(LogicalTypeId.DOUBLE)];
+      for (int row = 0; row < strings.length; row++) {
+        if (names != null && strings[row] != null) {
+          strings[row] = names[row % names.length];
+        }
+        if (descriptor.implementation() == ScalarImplementation.MAKE_TIMESTAMP) {
+          if (longs[row] != null) {
+            longs[row] = 1L + row % 12;
+          }
+          if (reals[row] != null) {
+            reals[row] = row % 60 + 0.25;
+          }
+        }
+      }
+    }
+  }
+
   static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
     RegionHarness.Batch batch =
         TestStages.batch(
@@ -1014,6 +1060,7 @@ class KernelCoverageTest {
             15);
     if (IntervalStageTest.covers(descriptor) || isTemporalFunction(descriptor)) {
       withSafeTemporalOperands(batch);
+      withValidTemporalFields(descriptor, batch);
       return withSafeIntervalOperands(batch);
     }
     // Arithmetic over one column computes x op x: keep the values non-zero and small, so this
@@ -1148,6 +1195,10 @@ class KernelCoverageTest {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -1225,6 +1276,7 @@ class KernelCoverageTest {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           LIST_CREATION,
           ARRAY_VALUE,
           LIST_SIZE,
@@ -1236,6 +1288,19 @@ class KernelCoverageTest {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,
@@ -1281,6 +1346,7 @@ class KernelCoverageTest {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,

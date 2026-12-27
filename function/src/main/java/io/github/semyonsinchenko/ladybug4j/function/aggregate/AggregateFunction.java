@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
@@ -34,10 +35,11 @@ import java.lang.foreign.ValueLayout;
  *   <li>{@code AVG}: a 128-bit sum, then the {@code int64} count; null while the count is 0. The
  *       sum is a signed {@code int128} over the signed widths and an unsigned {@code uint128} over
  *       the unsigned widths, native's {@code AvgState<int128_t>} and {@code AvgState<uint128_t>};
- *   <li>{@code SUM} and {@code AVG} over {@code FLOAT} and {@code DOUBLE}: native's {@code double}
- *       sum in the first eight bytes of the 128-bit sum column. A value is added once per unit of
- *       multiplicity, in row order, as native's {@code SumFunction} adds it, since a single
- *       multiply would round differently;
+ *       the result is their exact quotient rounded once ({@link ExactAverage});
+ *   <li>{@code SUM} and {@code AVG} over {@code FLOAT} and {@code DOUBLE}: a Neumaier-compensated
+ *       {@code double} sum, the sum word in the first eight bytes of the 128-bit sum column and the
+ *       compensation word in the last eight. A value of multiplicity {@code m} is one term {@code
+ *       value * m}, where native adds it {@code m} times in row order;
  *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, a 1-,
  *       2-, 4-, 8- or 16-byte integer whose unsigned values keep their bit pattern, a {@code FLOAT}
  *       or {@code DOUBLE} with its exact bits, or a 16-byte Arrow {@code Utf8View} view whose
@@ -67,6 +69,9 @@ public final class AggregateFunction {
 
   /** The value type {@code SUM}, {@code AVG}, {@code MIN} and {@code MAX} read; null otherwise. */
   private final KeyType valueType;
+
+  /** A {@code COLLECT} element's stored width ({@link CollectLists#elementWidth}); 0 otherwise. */
+  private final int collectWidth;
 
   /** A {@code PLUGIN} aggregate's definitions; null otherwise. */
   private final PluginAggregate plugin;
@@ -121,6 +126,7 @@ public final class AggregateFunction {
         kind == AggregateKind.COUNT_STAR || kind == AggregateKind.COUNT
             ? null
             : valueType(kind, argument);
+    this.collectWidth = kind == AggregateKind.COLLECT ? CollectLists.elementWidth(valueType) : 0;
     this.first = offset;
     this.second = offset + valueWidth;
   }
@@ -133,6 +139,7 @@ public final class AggregateFunction {
       case SUM -> value + 1;
       case AVG -> value + Long.BYTES;
       case MIN, MAX, PLUGIN -> value + 1;
+      case COLLECT -> value + Long.BYTES;
     };
   }
 
@@ -157,6 +164,10 @@ public final class AggregateFunction {
       case PLUGIN -> {
         valueType(kind, argument);
         yield Long.BYTES;
+      }
+      case COLLECT -> {
+        valueType(kind, argument);
+        yield 16;
       }
       case MIN, MAX ->
           switch (valueType(kind, argument)) {
@@ -188,7 +199,10 @@ public final class AggregateFunction {
             && switch (type) {
               case INT8, INT16, INT32, INT64 -> true;
               case UINT8, UINT16, UINT32, UINT64, INT128, UINT128 -> true;
-              case BOOL, STRING, INTERVAL -> kind == AggregateKind.MIN || kind == AggregateKind.MAX;
+              case BOOL, STRING, INTERVAL ->
+                  kind == AggregateKind.MIN
+                      || kind == AggregateKind.MAX
+                      || kind == AggregateKind.COLLECT;
               case FLOAT, DOUBLE -> true;
               case INTERNAL_ID -> false;
             };
@@ -241,7 +255,7 @@ public final class AggregateFunction {
     return switch (kind) {
       case COUNT_STAR, COUNT -> throw new IllegalArgumentException(kind + " has one state column");
       case SUM, MIN, MAX, PLUGIN -> 1;
-      case AVG -> Long.BYTES;
+      case AVG, COLLECT -> Long.BYTES;
     };
   }
 
@@ -279,6 +293,19 @@ public final class AggregateFunction {
       offerEach(entries, count, argument, positions);
       return;
     }
+    if (kind == AggregateKind.COLLECT) {
+      CollectLists.appendEach(
+          entries,
+          count,
+          argument,
+          positions,
+          multiplicity,
+          valueType,
+          collectWidth,
+          first,
+          second);
+      return;
+    }
     if (kind == AggregateKind.PLUGIN) {
       for (int i = 0; i < count; i++) {
         if (argument.isValid(positions[i])) {
@@ -307,6 +334,7 @@ public final class AggregateFunction {
             countValidInArea(entries, area, from, to, argument, positions, multiplicity, first);
         case SUM, AVG -> sumEachInArea(entries, area, from, to, argument, positions, multiplicity);
         case MIN, MAX -> throw new IllegalStateException("MIN and MAX offer per area");
+        case COLLECT -> throw new IllegalStateException("COLLECT appends per entry");
         case PLUGIN -> throw new IllegalStateException("a plugin aggregate updates per entry");
       }
       from = to;
@@ -680,12 +708,7 @@ public final class AggregateFunction {
       }
       double value = data.get(NativeLayouts.LE_FLOAT, row << 2);
       long entry = rows[i];
-      long at = sums + (entry << 4);
-      double sum = Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, at));
-      for (long m = 0; m < multiplicity; m++) {
-        sum = AggregateDefinitions.sumDouble(sum, value);
-      }
-      region.set(NativeLayouts.LE_LONG, at, Double.doubleToRawLongBits(sum));
+      addCompensatedAt(region, sums + (entry << 4), value * multiplicity);
     }
   }
 
@@ -716,12 +739,7 @@ public final class AggregateFunction {
       }
       double value = data.get(NativeLayouts.LE_DOUBLE, row << 3);
       long entry = rows[i];
-      long at = sums + (entry << 4);
-      double sum = Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, at));
-      for (long m = 0; m < multiplicity; m++) {
-        sum = AggregateDefinitions.sumDouble(sum, value);
-      }
-      region.set(NativeLayouts.LE_LONG, at, Double.doubleToRawLongBits(sum));
+      addCompensatedAt(region, sums + (entry << 4), value * multiplicity);
     }
   }
 
@@ -764,19 +782,14 @@ public final class AggregateFunction {
   }
 
   /**
-   * Adds the floating {@code value} to the entry's {@code double} sum once per unit of {@code
-   * multiplicity}, as native does, and counts it. The loop is bounded by the multiplicity the
-   * operator already counted.
+   * Adds the floating {@code value} times {@code multiplicity} to the entry's compensated {@code
+   * double} sum as one term, and counts it.
    */
   private void addFloating(AggregateEntries entries, int index, double value, long multiplicity) {
     if (multiplicity == 0) {
       return;
     }
-    double sum = readSum(entries, index);
-    for (long m = 0; m < multiplicity; m++) {
-      sum = AggregateDefinitions.sumDouble(sum, value);
-    }
-    writeSum(entries, index, sum);
+    addSum(entries, index, value * multiplicity);
     if (kind == AggregateKind.SUM) {
       markSeen(entries, index, second);
     } else {
@@ -856,6 +869,18 @@ public final class AggregateFunction {
       case COUNT -> addCount(entries, index, first, countInput(selection, argument, multiplicity));
       case SUM, AVG -> sumAll(entries, index, argument.view(), positions, count, multiplicity);
       case MIN, MAX -> offerAll(entries, index, argument.view(), positions, count);
+      case COLLECT ->
+          CollectLists.appendAll(
+              entries,
+              index,
+              argument.view(),
+              positions,
+              count,
+              multiplicity,
+              valueType,
+              collectWidth,
+              first,
+              second);
       case PLUGIN -> {
         VectorView view = argument.view();
         for (int i = 0; i < count; i++) {
@@ -1031,7 +1056,8 @@ public final class AggregateFunction {
     MemorySegment data = view.data();
     long base = view.base();
     boolean isFloat = valueType == KeyType.FLOAT;
-    double sum = readSum(entries, index);
+    MemorySegment region = entries.region(index);
+    long at = column(entries, index, first) + (entries.rows[index] << 4);
     long valid = 0;
     for (int i = 0; i < count; i++) {
       long row = base + positions[i];
@@ -1042,15 +1068,12 @@ public final class AggregateFunction {
           isFloat
               ? data.get(NativeLayouts.LE_FLOAT, row << 2)
               : data.get(NativeLayouts.LE_DOUBLE, row << 3);
-      for (long m = 0; m < multiplicity; m++) {
-        sum = AggregateDefinitions.sumDouble(sum, value);
-      }
+      addCompensatedAt(region, at, value * multiplicity);
       valid++;
     }
     if (valid == 0) {
       return;
     }
-    writeSum(entries, index, sum);
     if (kind == AggregateKind.SUM) {
       markSeen(entries, index, second);
     } else {
@@ -1162,6 +1185,8 @@ public final class AggregateFunction {
         }
       }
       case PLUGIN -> addPlugin(entries, index, value, 1);
+      case COLLECT ->
+          CollectLists.appendFixed(entries, index, value, 0, collectWidth, first, second);
     }
   }
 
@@ -1184,6 +1209,8 @@ public final class AggregateFunction {
         }
       }
       case PLUGIN -> throw new IllegalStateException("a plugin aggregate takes no 128-bit value");
+      case COLLECT ->
+          CollectLists.appendFixed(entries, index, low, high, collectWidth, first, second);
     }
   }
 
@@ -1213,6 +1240,7 @@ public final class AggregateFunction {
     switch (kind) {
       case COUNT -> addCount(entries, index, first, 1);
       case MIN, MAX -> offerBytes(entries, index, data, start, length);
+      case COLLECT -> CollectLists.appendString(entries, index, data, start, length, first, second);
       case COUNT_STAR, SUM, AVG, PLUGIN ->
           throw new IllegalStateException(kind + " takes no STRING argument");
     }
@@ -1236,10 +1264,8 @@ public final class AggregateFunction {
           return;
         }
         if (floatingSum()) {
-          writeSum(
-              target,
-              to,
-              AggregateDefinitions.sumDouble(readSum(target, to), readSum(source, from)));
+          addSum(target, to, readInt128Double(source, from, 0));
+          addSum(target, to, readInt128Double(source, from, 8));
         } else if (unsignedSum()) {
           addUInt128At(
               target.region(to),
@@ -1263,10 +1289,8 @@ public final class AggregateFunction {
           return;
         }
         if (floatingSum()) {
-          writeSum(
-              target,
-              to,
-              AggregateDefinitions.sumDouble(readSum(target, to), readSum(source, from)));
+          addSum(target, to, readInt128Double(source, from, 0));
+          addSum(target, to, readInt128Double(source, from, 8));
           addCount(target, to, second, count);
           return;
         }
@@ -1284,6 +1308,7 @@ public final class AggregateFunction {
           offerStored(target, to, source, from);
         }
       }
+      case COLLECT -> CollectLists.combine(target, to, source, from, collectWidth, first, second);
       case PLUGIN -> {
         if (bit(source, from, second)) {
           long state = readLong(source, from, first);
@@ -1317,7 +1342,7 @@ public final class AggregateFunction {
   /** Whether entry {@code index}'s result is null. */
   public boolean isNull(AggregateEntries entries, int index) {
     return switch (kind) {
-      case COUNT_STAR, COUNT -> false;
+      case COUNT_STAR, COUNT, COLLECT -> false;
       case AVG -> readLong(entries, index, second) == 0;
       case SUM, MIN, MAX, PLUGIN -> !bit(entries, index, second);
     };
@@ -1325,10 +1350,10 @@ public final class AggregateFunction {
 
   /**
    * Writes entry {@code index}'s finalized result to {@code out} row {@code row}, or marks it null;
-   * {@code AVG} finalizes through {@code x87}. A {@code STRING} result is written by the caller
-   * through {@link #stringLength} and {@link #copyString}.
+   * an integer {@code AVG} finalizes through {@link ExactAverage}. A {@code STRING} result is
+   * written by the caller through {@link #stringLength} and {@link #copyString}.
    */
-  public void write(AggregateEntries entries, int index, VectorView out, int row, X87 x87) {
+  public void write(AggregateEntries entries, int index, VectorView out, int row) {
     if (isNull(entries, index)) {
       out.setNull(row);
       return;
@@ -1346,7 +1371,6 @@ public final class AggregateFunction {
       }
       case AVG -> {
         if (floatingSum()) {
-          // Native's floating average is a double division, not the x87 path.
           out.setDouble(row, readSum(entries, index) / (double) readLong(entries, index, second));
           return;
         }
@@ -1355,7 +1379,9 @@ public final class AggregateFunction {
         long count = readLong(entries, index, second);
         out.setDouble(
             row,
-            unsignedSum() ? x87.averageUnsigned(low, high, count) : x87.average(low, high, count));
+            unsignedSum()
+                ? ExactAverage.unsigned(low, high, count)
+                : ExactAverage.signed(low, high, count));
       }
       case MIN, MAX -> {
         switch (valueType) {
@@ -1374,7 +1400,19 @@ public final class AggregateFunction {
         }
       }
       case PLUGIN -> plugin.write(out, row, plugin.finish(readLong(entries, index, first)));
+      case COLLECT -> throw new IllegalStateException("a COLLECT result is written with writeList");
     }
+  }
+
+  /**
+   * Writes entry {@code index}'s {@code COLLECT} list, its elements in arrival order, as the valid
+   * list at {@code row} of the vector {@code writer} is bound to.
+   */
+  public void writeList(AggregateEntries entries, int index, ListWriter writer, int row) {
+    if (kind != AggregateKind.COLLECT) {
+      throw new IllegalStateException(kind + " has no list result");
+    }
+    CollectLists.write(entries, index, writer, row, valueType, first, second);
   }
 
   /** The byte length of entry {@code index}'s non-null {@code STRING} result. */
@@ -3265,17 +3303,40 @@ public final class AggregateFunction {
   }
 
   /** The entry's {@code double} sum: the first eight bytes of its 128-bit sum slot. */
-  private double readSum(AggregateEntries entries, int index) {
-    return Double.longBitsToDouble(readInt128(entries, index, first, 0));
+  /** Word {@code word} (0 sum, 8 compensation) of the entry's compensated sum, as a double. */
+  private double readInt128Double(AggregateEntries entries, int index, int word) {
+    return Double.longBitsToDouble(readInt128(entries, index, first, word));
   }
 
-  private void writeSum(AggregateEntries entries, int index, double sum) {
-    entries
-        .region(index)
-        .set(
-            NativeLayouts.LE_LONG,
-            column(entries, index, first) + (entries.rows[index] << 4),
-            Double.doubleToRawLongBits(sum));
+  /** The value of the entry's compensated {@code double} sum. */
+  private double readSum(AggregateEntries entries, int index) {
+    return AggregateDefinitions.compensatedValue(
+        Double.longBitsToDouble(readInt128(entries, index, first, 0)),
+        Double.longBitsToDouble(readInt128(entries, index, first, 8)));
+  }
+
+  /** Adds {@code term} to the entry's compensated {@code double} sum. */
+  private void addSum(AggregateEntries entries, int index, double term) {
+    addCompensatedAt(
+        entries.region(index), column(entries, index, first) + (entries.rows[index] << 4), term);
+  }
+
+  /**
+   * Adds {@code term} to the compensated {@code double} sum at {@code at}: the sum word, then the
+   * compensation word in the upper half of the 128-bit sum column.
+   */
+  private static void addCompensatedAt(MemorySegment region, long at, double term) {
+    double sum = Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, at));
+    double compensation = Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, at + 8));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at,
+        Double.doubleToRawLongBits(AggregateDefinitions.compensatedSum(sum, compensation, term)));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at + 8,
+        Double.doubleToRawLongBits(
+            AggregateDefinitions.compensatedCompensation(sum, compensation, term)));
   }
 
   /** Word {@code word} (0 low, 8 high) of the entry's value in an {@code int128} column. */

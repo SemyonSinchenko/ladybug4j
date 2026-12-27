@@ -25,6 +25,7 @@ public sealed interface ExpressionEvaluator extends AutoCloseable
         FunctionExpressionEvaluator,
         LambdaParamEvaluator,
         ListLambdaEvaluator,
+        ListReduceEvaluator,
         CaseExpressionEvaluator,
         ShortCircuitEvaluator {
 

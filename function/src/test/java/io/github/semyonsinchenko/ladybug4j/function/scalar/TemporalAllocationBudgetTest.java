@@ -6,6 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.TemporalDefinitions;
+import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -32,6 +35,27 @@ class TemporalAllocationBudgetTest {
           sink += TemporalMath.instantAdd(zone, VALUE, IntervalMath.word0(1, 1), 5);
           sink += TemporalMath.localToInstant(zone, VALUE);
         });
+  }
+
+  @Test
+  void sparkDateKernelsAndColumnZones() {
+    MemorySegment names =
+        MemorySegment.ofArray("Asia/Tokyo+05:30PSTTue".getBytes(StandardCharsets.UTF_8));
+    ErrorSink errors = new ErrorSink();
+    long tokyo = TimeZones.resolve("Asia/Tokyo");
+    AllocationBudget.assertAtMost(
+        "spark date kernels and column zones",
+        0,
+        () -> {
+          long zone = TemporalDefinitions.zoneHandle(names, 0, 10, errors);
+          sink += zone;
+          sink += TemporalDefinitions.zoneHandle(names, 10, 6, errors);
+          sink += TemporalDefinitions.zoneHandle(names, 16, 3, errors);
+          sink += TemporalDefinitions.nextDay(19_000, names, 19, 3, errors);
+          sink += TemporalDefinitions.makeTimestamp(2024, 3, 17, 11, 22, 33.5, zone, errors);
+          sink += (long) TemporalDefinitions.monthsBetween(VALUE, VALUE / 3, true);
+        });
+    assertEquals(tokyo, TemporalDefinitions.zoneHandle(names, 0, 10, errors));
   }
 
   @Test

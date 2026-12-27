@@ -334,8 +334,10 @@ public final class ExpressionMapper {
       decimal |= child.type().id() == LogicalTypeId.DECIMAL;
     }
     // A temporal cast's kernel depends on the logical source and target, since every timestamp is
-    // physical INT64.
-    if ((!decimal || implementation.isVarLength()) && !implementation.isTemporalCast()) {
+    // physical INT64; a list sum's on its element type, which its LIST operand does not tell.
+    if ((!decimal || implementation.isVarLength())
+        && !implementation.isTemporalCast()
+        && !implementation.choosesKernelByResult()) {
       return KernelDescriptors.lookup(implementation, kernelInputTypes(overload, children));
     }
     List<LogicalType> types = new ArrayList<>(children.size());

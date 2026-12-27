@@ -562,7 +562,7 @@ class GraphValueCompatibilityTest {
         assertThrows(
             UnsupportedFeatureException.class,
             () -> connection.query("MATCH (n:P) RETURN collect(n)"));
-    assertEquals("LBJ-function-unsupported-builtin", collect.diagnosticId());
+    assertEquals("LBJ-binder-unsupported-types", collect.diagnosticId());
   }
 
   @Test

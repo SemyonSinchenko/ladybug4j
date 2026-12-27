@@ -1435,13 +1435,6 @@ final class ExpressionBinder {
    */
   private BoundExpression bindListFunction(
       ParsedFunctionExpression parsed, FunctionOverload overload, List<BoundExpression> children) {
-    if (overload.scalarImplementation() == ScalarImplementation.LIST_POSITION
-        && children.get(1).type().id() == LogicalTypeId.ANY) {
-      // Native list_position visits the element's physical type, and ANY reaches an internal
-      // assertion (type_utils.h, UNREACHABLE_CODE) at prepare.
-      UnsupportedTypes.reject(
-          overload.name() + " over an untyped NULL element: " + parsed.rawName());
-    }
     ListFunctionBinder.Binding binding;
     try {
       binding = ListFunctionBinder.bind(overload, children, parsed.span());
@@ -1948,9 +1941,10 @@ final class ExpressionBinder {
   }
 
   /**
-   * A non-constant cast between {@code STRING} and {@code INTERVAL}, or from {@code STRING} to
-   * {@code DATE} or a timestamp type, by the parsers constants fold with; {@code null} for any
-   * other cast. A timestamp unit goes through {@code TIMESTAMP}.
+   * A non-constant cast between {@code STRING} and {@code INTERVAL}, from {@code STRING} to {@code
+   * DATE} or a timestamp type, by the parsers constants fold with, or from an 8- to 64-bit integer
+   * to {@code STRING}; {@code null} for any other cast. A timestamp unit goes through {@code
+   * TIMESTAMP}.
    */
   private BoundExpression runTimeTextCast(
       BoundExpression expression, LogicalType target, SourceSpan span) {
@@ -1965,6 +1959,11 @@ final class ExpressionBinder {
       kernel = "_UUID_TO_TEXT";
     } else if (source == LogicalTypeId.JSON && target.id() == LogicalTypeId.STRING) {
       kernel = "_JSON_TO_TEXT";
+    } else if (target.id() == LogicalTypeId.STRING
+        && isPlainInteger(expression.type())
+        && source != LogicalTypeId.INT128
+        && source != LogicalTypeId.UINT128) {
+      kernel = "_INTEGER_TO_TEXT";
     } else if (source != LogicalTypeId.STRING) {
       return null;
     } else if (target.id() == LogicalTypeId.BLOB) {
@@ -1983,7 +1982,14 @@ final class ExpressionBinder {
     } else {
       return null;
     }
-    FunctionOverload overload = state.registry.lookup(kernel).orElseThrow().overloads().getFirst();
+    List<FunctionOverload> overloads = state.registry.lookup(kernel).orElseThrow().overloads();
+    FunctionOverload overload = overloads.getFirst();
+    for (FunctionOverload candidate : overloads) {
+      if (candidate.parameterTypes().getFirst() == source) {
+        overload = candidate;
+        break;
+      }
+    }
     BoundExpression cast =
         new ScalarFunctionExpression(
             ExpressionType.FUNCTION,
@@ -2938,6 +2944,11 @@ final class ExpressionBinder {
       }
     }
     return false;
+  }
+
+  /** {@code expression} folded to a literal when it is constant, as a bound call would be. */
+  BoundExpression foldIfConstant(BoundExpression expression) {
+    return isConstant(expression) ? fold(expression) : expression;
   }
 
   /**

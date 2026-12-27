@@ -9,9 +9,10 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
-import io.github.semyonsinchenko.ladybug4j.function.aggregate.X87;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.ExactAverage;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.List;
@@ -20,13 +21,16 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Every aggregate edge value native {@code v0.22.1} returned for an {@code INT64} literal list
- * ({@code aggregateEdgeValues} of the pipeline fixture manifest) is reproduced bit for bit: the
- * {@code INT128} sum, the count, and the {@code AVG} double through {@link X87}. The overflow
- * message is native's.
+ * ({@code aggregateEdgeValues} of the pipeline fixture manifest) is reproduced: the {@code INT128}
+ * sum and the count bit for bit, and the {@code AVG} double as the exact quotient rounded once
+ * ({@link ExactAverage}), which is within half an ulp of the exact value where native's x87 path
+ * may differ in the last bit. The overflow message is native's.
  */
 class AggregateEdgeValuesTest {
 
   private static final ValueLayout.OfLong LONG = ValueLayout.JAVA_LONG_UNALIGNED;
+
+  private static final BigDecimal TWO = BigDecimal.valueOf(2);
 
   @SuppressWarnings("unchecked")
   private static Map<String, Object> edges() {
@@ -46,7 +50,6 @@ class AggregateEdgeValuesTest {
     assertTrue(values.size() >= 10);
     AggregateFunction sum = new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.INT64, 0);
     AggregateFunction avg = new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.INT64, 17);
-    X87 x87 = new X87();
     for (Map<String, Object> entry : values) {
       String name = (String) entry.get("name");
       List<String> inputs = (List<String>) entry.get("inputs");
@@ -64,11 +67,19 @@ class AggregateEdgeValuesTest {
       assertEquals(entry.get("sum"), total.toString(), name + " sum");
       long count = region.get(LONG, 17 + 16);
       assertEquals(entry.get("count"), Long.toString(count), name + " count");
-      double average = x87.average(low, high, count);
-      assertEquals(
-          entry.get("avgBits"),
-          String.format("%016x", Double.doubleToRawLongBits(average)),
-          name + " avg " + average);
+      double average = ExactAverage.signed(low, high, count);
+      BigDecimal error =
+          new BigDecimal(total)
+              .subtract(new BigDecimal(average).multiply(BigDecimal.valueOf(count)))
+              .abs();
+      BigDecimal halfUlp =
+          new BigDecimal(Math.ulp(average)).multiply(BigDecimal.valueOf(count)).divide(TWO);
+      assertTrue(error.compareTo(halfUlp) <= 0, name + " avg " + average + " is not rounded once");
+      double nativeAverage =
+          Double.longBitsToDouble(Long.parseUnsignedLong((String) entry.get("avgBits"), 16));
+      assertTrue(
+          Math.abs(average - nativeAverage) <= Math.ulp(nativeAverage),
+          name + " avg " + average + " is more than an ulp from native's " + nativeAverage);
     }
   }
 

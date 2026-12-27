@@ -926,18 +926,24 @@ public sealed interface BoundExpression {
       return ExpressionType.AGGREGATE_FUNCTION;
     }
 
+    /** The overload's return type; {@code COLLECT} returns a list of its argument's type. */
     @Override
     public LogicalType type() {
+      if (overload.name().equals("COLLECT")) {
+        return LogicalType.list(children.getFirst().type());
+      }
       return LogicalType.of(overload.returnType());
     }
 
     /**
-     * {@code COUNT} and {@code COUNT_STAR} never return null; every other aggregate returns null
-     * when it saw no non-null argument.
+     * {@code COUNT} and {@code COUNT_STAR} never return null and {@code COLLECT} returns an empty
+     * list; every other aggregate returns null when it saw no non-null argument.
      */
     @Override
     public boolean nullable() {
-      return !overload.name().equals("COUNT") && !overload.name().equals("COUNT_STAR");
+      return !overload.name().equals("COUNT")
+          && !overload.name().equals("COUNT_STAR")
+          && !overload.name().equals("COLLECT");
     }
 
     /** Whether the aggregate consumes distinct input values only. */

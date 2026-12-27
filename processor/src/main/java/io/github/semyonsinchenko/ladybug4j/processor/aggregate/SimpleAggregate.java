@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
@@ -70,7 +71,7 @@ public final class SimpleAggregate implements PhysicalOperator {
     boolean strings = false;
     for (AggregateSpec aggregate : aggregates) {
       bytes += aggregate.function().stateBytes();
-      strings |= HashAggregate.stringState(aggregate);
+      strings |= HashAggregate.stringState(aggregate) || aggregate.kind() == AggregateKind.COLLECT;
     }
     this.stateBytes = bytes;
     this.stringState = strings;

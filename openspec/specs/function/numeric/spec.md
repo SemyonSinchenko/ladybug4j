@@ -310,3 +310,18 @@ The registry SHALL implement native's numeric scalar functions with native's nam
 #### Scenario: Casts to INT64
 - **WHEN** `MATCH (n:T) RETURN n.i64 & n.i32, n.i8 << 2` is bound
 - **THEN** the columns are `BITWISE_AND(n.i64,CAST(n.i32, INT64))` and `BITSHIFT_LEFT(CAST(n.i8, INT64),2)`, typed `INT64`
+
+### Requirement: Integer to STRING casts
+A cast of an 8- to 64-bit integer (`INT8` to `INT64`, `SERIAL`, `UINT8` to `UINT64`) to `STRING` SHALL bind at run time, explicit or inserted by the binder (a string function over an integer, `CONTAINS` over an integer parameter, a `CASE` whose `THEN` is a `STRING` and `ELSE` an integer), as native `CastToString` does, rendered `CAST(<expr>, STRING)`: the decimal digits, a leading `-` for a negative signed value, unsigned values read as unsigned, `NULL` for `NULL`. Its kernel writes the digits into the result without allocating per value. The casts of `INT128`, `UINT128`, floating, `DECIMAL` and `BOOL` values to `STRING` stay `LBJ-binder-unsupported-casts`.
+
+#### Scenario: Range edges in every tier
+- **WHEN** `CAST(x AS STRING)` runs over each integer type at its minimum, maximum, zero and `NULL`, in every tier with 1 and 4 workers
+- **THEN** it returns the decimal text (`-9223372036854775808`, `18446744073709551615`, `0`) and `NULL`
+
+#### Scenario: Concatenated as in SNB ic1
+- **WHEN** `'year' + '\u0001' + CAST(t.i32 AS STRING)` runs
+- **THEN** it returns the concatenation, and SNB Interactive ic1 binds past the cast over SNB SF0.1
+
+#### Scenario: Native inserts the cast
+- **WHEN** `MATCH (p:Person) RETURN lower(p.ID)`, `RETURN $i CONTAINS 'a'` with an `INT64` `$i`, and `CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END` are bound
+- **THEN** they bind as native does, with native's column names (`CASE WHEN GREATER_THAN(p.ID,1) THEN a ELSE CAST(1, STRING)`)

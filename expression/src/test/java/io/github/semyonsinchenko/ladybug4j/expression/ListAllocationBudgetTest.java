@@ -23,8 +23,9 @@ import org.junit.jupiter.api.Timeout;
 /**
  * Warmed list kernels allocate a schema-sized constant of shell objects per batch, independent of
  * the parent count and of the element count: constructors, extraction, comparison, membership,
- * slices, movement, ranges, and the lambdas, over a few short lists and many long ones. Capacity
- * reached while warming is reused, so no batch reserves governed memory.
+ * slices, movement, ranges, ordering, deduplication, extremes, sums, and the lambdas and the
+ * reduce, over a few short lists and many long ones. Capacity reached while warming is reused, so
+ * no batch reserves governed memory.
  *
  * <p>The documented allowance: the operand and output view shells of one batch, about one view per
  * schema node per operand, plus, for a lambda, the same per child batch of 2048 elements.
@@ -61,10 +62,12 @@ class ListAllocationBudgetTest {
     FunctionOverload overload = REGISTRY.lookup(name).orElseThrow().matchScalar(ids);
     ScalarImplementation implementation = overload.scalarImplementation();
     KernelDescriptor kernel =
-        KernelDescriptors.lookup(
-                implementation,
-                implementation.isVarLength() ? List.of(PhysicalTypeId.ANY) : physical)
-            .orElseThrow();
+        implementation.choosesKernelByResult()
+            ? KernelDescriptors.forTypes(implementation, List.of(INT64_LIST), result).orElseThrow()
+            : KernelDescriptors.lookup(
+                    implementation,
+                    implementation.isVarLength() ? List.of(PhysicalTypeId.ANY) : physical)
+                .orElseThrow();
     return new ExpressionDescription.Function(
         overload, kernel, List.of(children), result, source(name));
   }
@@ -89,6 +92,33 @@ class ListAllocationBudgetTest {
         overload, kernel, list(), List.of("_x"), body, INT64_LIST, source("filter"));
   }
 
+  /** {@code list_reduce(l, (a, b) -> a + b)}, its elements dropping the nulls first. */
+  private static ExpressionDescription reduce() {
+    FunctionOverload overload =
+        REGISTRY
+            .lookup("LIST_REDUCE")
+            .orElseThrow()
+            .matchScalar(List.of(LogicalTypeId.LIST, LogicalTypeId.ANY));
+    KernelDescriptor kernel =
+        KernelDescriptors.lookup(
+                ScalarImplementation.LIST_REDUCE, List.of(PhysicalTypeId.LIST, PhysicalTypeId.ANY))
+            .orElseThrow();
+    ExpressionDescription body =
+        call(
+            "+",
+            LogicalType.INT64,
+            new ExpressionDescription.LambdaVariable(LogicalType.INT64, "_a", source("a")),
+            new ExpressionDescription.LambdaVariable(LogicalType.INT64, "_b", source("b")));
+    return new ExpressionDescription.ListLambda(
+        overload,
+        kernel,
+        call("LIST_DISTINCT", INT64_LIST, list()),
+        List.of("_a", "_b"),
+        body,
+        LogicalType.INT64,
+        source("reduce"));
+  }
+
   private record Case(String name, ExpressionDescription description) {}
 
   private static List<Case> cases() {
@@ -105,7 +135,17 @@ class ListAllocationBudgetTest {
         new Case("LIST_CONCAT", call("LIST_CONCAT", INT64_LIST, list(), list())),
         new Case("LIST_REVERSE", call("LIST_REVERSE", INT64_LIST, list())),
         new Case("RANGE", call("RANGE", INT64_LIST, literal(1), literal(40))),
-        new Case("LIST_FILTER", filter()));
+        new Case("LIST_FILTER", filter()),
+        new Case("LIST_SORT", call("LIST_SORT", INT64_LIST, list())),
+        new Case("LIST_REVERSE_SORT", call("LIST_REVERSE_SORT", INT64_LIST, list())),
+        new Case("LIST_DISTINCT", call("LIST_DISTINCT", INT64_LIST, list())),
+        new Case("LIST_UNIQUE", call("LIST_UNIQUE", LogicalType.INT64, list())),
+        new Case("LIST_HAS_ALL", call("LIST_HAS_ALL", LogicalType.BOOL, list(), list())),
+        new Case("LIST_MIN", call("LIST_MIN", LogicalType.INT64, list())),
+        new Case("LIST_MAX", call("LIST_MAX", LogicalType.INT64, list())),
+        new Case("LIST_ANY_VALUE", call("LIST_ANY_VALUE", LogicalType.INT64, list())),
+        new Case("LIST_SUM", call("LIST_SUM", LogicalType.INT64, list())),
+        new Case("LIST_REDUCE", reduce()));
   }
 
   /** One chunk of a list column and an INT64 column, {@code rows} parents of {@code length}. */
@@ -161,10 +201,12 @@ class ListAllocationBudgetTest {
       for (int s = 0; s < shapes.length; s++) {
         // The lambda's shells repeat per child batch of 2048 elements.
         long childBatches =
-            c.name().equals("LIST_FILTER")
-                ? Math.max(
-                    1, (long) shapes[s][0] * shapes[s][1] / ListLambdaEvaluator.CHILD_BATCH + 1)
-                : 1;
+            switch (c.name()) {
+              case "LIST_FILTER" ->
+                  Math.max(
+                      1, (long) shapes[s][0] * shapes[s][1] / ListLambdaEvaluator.CHILD_BATCH + 1);
+              default -> 1;
+            };
         long budget = BATCH_SHELL_BYTES * childBatches;
         if (bytes[s] > budget) {
           throw new AssertionError(

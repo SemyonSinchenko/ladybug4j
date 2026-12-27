@@ -158,6 +158,10 @@ public final class ConstantFolder {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -216,7 +220,7 @@ public final class ConstantFolder {
         }
         yield new BoundValue.NullValue();
       }
-      case COUNT, SUM, AVG, MIN, MAX ->
+      case COUNT, SUM, AVG, MIN, MAX, COLLECT ->
           throw new IllegalStateException("aggregates are never constant");
       case LIST_CREATION,
           ARRAY_VALUE,
@@ -229,6 +233,19 @@ public final class ConstantFolder {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,
@@ -276,6 +293,7 @@ public final class ConstantFolder {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,

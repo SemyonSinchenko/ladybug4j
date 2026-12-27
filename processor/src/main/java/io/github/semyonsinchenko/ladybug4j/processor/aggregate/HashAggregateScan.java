@@ -13,7 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
-import io.github.semyonsinchenko.ladybug4j.function.aggregate.X87;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
@@ -52,7 +53,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>applies each {@code DISTINCT} table's distinct, non-null arguments of the partition to
  *       their groups' representatives;
  *   <li>emits the representatives in batches: keys copied, results finalized ({@code AVG} through
- *       {@link X87}, null when unseen);
+ *       {@code ExactAverage}, null when unseen);
  *   <li>releases the partition of every table and the directory before taking another.
  * </ol>
  *
@@ -257,9 +258,10 @@ public final class HashAggregateScan implements PhysicalOperator {
     private final AggregateEntries target = new AggregateEntries(1);
     private final AggregateEntries source = new AggregateEntries(1);
     private final AggregateEntries output;
+    // The list writer of each COLLECT aggregate's result vector, null for the others.
+    private final ListWriter[] listWriters;
     private final long[] emitted;
     private final int[] positions;
-    private final X87 x87 = new X87();
 
     private int partition = -1;
     private AggregateMerge merge;
@@ -286,6 +288,8 @@ public final class HashAggregateScan implements PhysicalOperator {
     private long[] copyHandles = HeapScratch.emptyLongs();
     private long[] scratchRows = HeapScratch.emptyLongs();
     private int chunkIndex;
+    // Whether the current merge has started combining states into representatives.
+    private boolean combining;
     private long localRow;
     private long ordinal;
 
@@ -322,6 +326,7 @@ public final class HashAggregateScan implements PhysicalOperator {
       // Grown per batch to the emitted rows: a DISTINCT scan with few groups never pays for the
       // full-capacity entry arrays.
       this.output = AggregateEntries.growable(chunk.capacity());
+      this.listWriters = listWriters(aggregates, vectors, aggregateSlots, worker);
       this.emitted = new long[chunk.capacity()];
       this.positions = new int[chunk.capacity()];
       for (int i = 0; i < positions.length; i++) {
@@ -459,13 +464,22 @@ public final class HashAggregateScan implements PhysicalOperator {
         return;
       }
       long room = room();
-      long bytes = runBytes(p) + mergeBytes(main.partitionRows(p));
+      long runs = runBytes(p);
+      // A combine copies the source's COLLECT elements into the representative's store: at most
+      // every stored element once more.
+      long bytes = runs + (collects() ? runs : 0) + mergeBytes(main.partitionRows(p));
       if (bytes <= room) {
+        combining = false;
         try {
           pinPartition(p);
           mergeTables(main, distinct, p);
           return;
         } catch (MemoryLimitExceededException denied) {
+          if (combining) {
+            // States already combined into their representatives would be combined again by the
+            // passes, so a denial after the first combine fails the query.
+            throw denied;
+          }
           // Other readers hold the memory the grants promised; nothing was combined yet, so the
           // partition merges in passes within what is free now.
           RuntimeException cleanup = Cleanup.close(merge, null);
@@ -551,6 +565,7 @@ public final class HashAggregateScan implements PhysicalOperator {
 
     private void combineTables(
         HashTable table, HashTable[] distinctTables, int p, AggregateMerge[] distinctMerges) {
+      combining = true;
       long partitionBits = (long) p << HashTable.REFERENCE_BITS;
       long merged = 0;
       long position = 0;
@@ -611,6 +626,16 @@ public final class HashAggregateScan implements PhysicalOperator {
       }
       int readers = Math.min(worker.execution().options().maxThreads(), main.partitionCount());
       return grants / Math.max(1, readers);
+    }
+
+    /** Whether an aggregate of this operator is a {@code COLLECT}, whose combines allocate. */
+    private boolean collects() {
+      for (AggregateSpec aggregate : aggregates) {
+        if (aggregate.kind() == AggregateKind.COLLECT) {
+          return true;
+        }
+      }
+      return false;
     }
 
     /** The bytes the query's governor can still admit below its limit. */
@@ -994,16 +1019,31 @@ public final class HashAggregateScan implements PhysicalOperator {
       for (int a = 0; a < aggregates.length; a++) {
         ValueVector vector = vectors[aggregateSlots[a]];
         AggregateFunction function = aggregates[a].function();
+        if (listWriters[a] != null) {
+          copied += writeLists(function, listWriters[a], vector, rows);
+          continue;
+        }
         if (HashAggregate.stringState(aggregates[a])) {
           copied += writeStrings(function, vector, rows);
           continue;
         }
         VectorView out = vector.openWriteView(0, rows);
         for (int i = 0; i < rows; i++) {
-          function.write(output, i, out, i, x87);
+          function.write(output, i, out, i);
         }
       }
       profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
+    }
+
+    /** Writes a {@code COLLECT} result column; returns the bytes copied. */
+    private long writeLists(
+        AggregateFunction function, ListWriter writer, ValueVector vector, int rows) {
+      writer.bind(vector);
+      for (int i = 0; i < rows; i++) {
+        function.writeList(output, i, writer, i);
+      }
+      writer.finish();
+      return writer.takeCopiedBytes();
     }
 
     /** Writes a {@code STRING} {@code MIN} or {@code MAX} result column; returns bytes copied. */
@@ -1087,9 +1127,24 @@ public final class HashAggregateScan implements PhysicalOperator {
       for (TableColumnGather.Nested nested : payloadNested) {
         failure = Cleanup.close(nested, failure);
       }
+      for (ListWriter writer : listWriters) {
+        failure = Cleanup.close(writer, failure);
+      }
       if (failure != null) {
         throw failure;
       }
     }
+  }
+
+  /** A list writer over each {@code COLLECT} aggregate's result vector, null for the others. */
+  static ListWriter[] listWriters(
+      AggregateSpec[] aggregates, ValueVector[] vectors, int[] slots, WorkerContext worker) {
+    ListWriter[] writers = new ListWriter[aggregates.length];
+    for (int a = 0; a < aggregates.length; a++) {
+      if (aggregates[a].kind() == AggregateKind.COLLECT) {
+        writers[a] = new ListWriter(vectors[slots[a]].layout(), worker.governor());
+      }
+    }
+    return writers;
   }
 }

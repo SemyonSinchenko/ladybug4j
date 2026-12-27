@@ -50,6 +50,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyLookupCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyWindows;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
@@ -424,9 +425,11 @@ public final class PlanValidator {
     switch (operator) {
       // Every native join type is supported.
       case HashJoin join -> {
-        if (!join.valueConditions().isEmpty() && join.joinType() == JoinType.INNER) {
+        if (!join.valueConditions().isEmpty()
+            && join.joinType() == JoinType.INNER
+            && !join.joinNodeIds().isEmpty()) {
           throw new PlannerInvariantException(
-              "HASH_JOIN value conditions come only from an optional leg or a subquery");
+              "an INNER HASH_JOIN joins either on node IDs or on value conditions");
         }
         requireSupportedSip(join.sipInfo());
       }
@@ -515,6 +518,7 @@ public final class PlanValidator {
     switch (operator) {
       case ScanNodeTable scan -> {
         scan.primaryKeyScan().ifPresent(primaryKey -> checkPrimaryKeyScan(scan, primaryKey));
+        checkPrimaryKeyWindows(scan);
         checkPushedPredicates(scan.pushedPredicates(), scan.properties(), filtered);
       }
       case Extend extend -> {
@@ -959,6 +963,27 @@ public final class PlanValidator {
     }
   }
 
+  /** Key windows only on a full scan of several tables whose key is each table's primary key. */
+  private static void checkPrimaryKeyWindows(ScanNodeTable scan) {
+    for (PhysicalAlternative alternative : scan.alternatives()) {
+      if (!(alternative instanceof PrimaryKeyWindows windows)) {
+        continue;
+      }
+      PropertyExpression key = windows.key();
+      boolean everyTable = key.infos().size() == scan.tableIds().size();
+      for (var info : key.infos()) {
+        everyTable &= info.exists() && info.primaryKey();
+      }
+      if (scan.scanType() != ScanNodeTableType.SCAN
+          || scan.tableIds().size() < 2
+          || !key.variableUniqueName().equals(scan.node().uniqueName())
+          || !everyTable) {
+        throw new PlannerInvariantException(
+            "PrimaryKeyWindows key " + key.uniqueName() + " is not the primary key of every table");
+      }
+    }
+  }
+
   /** A single-table primary-key equality with a non-null constant, its candidate consumed. */
   private static void checkPrimaryKeyScan(ScanNodeTable scan, PrimaryKeyScan primaryKey) {
     PropertyExpression key = primaryKey.key();
@@ -1259,13 +1284,16 @@ public final class PlanValidator {
 
   /**
    * The conjuncts that hash joins apply as value conditions: an unnested optional leg or subquery
-   * turns {@code outer = inner} into the condition {@code (outer, inner)}, in either operand order
-   * of the conjunct. A self condition {@code (e, e)} of a correlated leg applies no conjunct, and a
-   * subquery's mark or count join applies a conjunct of the subquery, not of the statement.
+   * turns {@code outer = inner} into the condition {@code (outer, inner)}, and an inner join
+   * replacing a cross product turns {@code probe = build} into {@code (probe, build)}, in either
+   * operand order of the conjunct. A self condition {@code (e, e)} of a correlated leg applies no
+   * conjunct, and a subquery's mark or count join applies a conjunct of the subquery, not of the
+   * statement.
    */
   private static void collectJoinConditionConjuncts(
       LogicalOperator operator, List<BoundExpression> expected, List<String> applied) {
-    if (operator instanceof HashJoin join && join.joinType() == JoinType.LEFT) {
+    if (operator instanceof HashJoin join
+        && (join.joinType() == JoinType.LEFT || join.joinType() == JoinType.INNER)) {
       for (JoinCondition condition : join.valueConditions()) {
         if (condition.probeKey().equals(condition.buildKey())) {
           continue;

@@ -102,7 +102,7 @@ class IntervalAggregateTest {
                 allEntries, 0, values, SelectionVector.all(0, ROWS), identity(ROWS), ROWS, 1);
             AggregateEntries eachEntries = entries(function, each);
             for (AggregateEntries result : List.of(eachEntries, allEntries)) {
-              function.write(result, 0, out.openWriteView(0, ROWS), 0, null);
+              function.write(result, 0, out.openWriteView(0, ROWS), 0);
               assertEquals(expectedWord0, out.view().int128Low(0), kind + " nulls " + nulls);
               assertEquals(0, out.view().int128High(0), kind + " nulls " + nulls);
             }
@@ -110,7 +110,7 @@ class IntervalAggregateTest {
             AggregateEntries target = entries(function, merged);
             function.combine(target, 0, eachEntries, 0);
             function.combine(target, 0, allEntries, 0);
-            function.write(target, 0, out.openWriteView(0, ROWS), 0, null);
+            function.write(target, 0, out.openWriteView(0, ROWS), 0);
             assertEquals(expectedWord0, out.view().int128Low(0), "merged " + kind);
           }
         }

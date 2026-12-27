@@ -110,7 +110,7 @@ The timestamp parser SHALL apply the text's UTC offset for every timestamp type,
 - **THEN** the first resolves the `INT64` overload, and the result of the second is `TIMESTAMP_TZ` with no cast to `TIMESTAMP`
 
 ### Requirement: Temporal function binding
-The binder SHALL resolve this capability's temporal functions with their argument and result types, reject a non-constant `date_part` unit, resolve constant units, patterns and zones once at binding, failing there on an invalid one, and fold constant arguments of zone-dependent functions in the statement's session zone. `current_date()` and `current_timestamp()` SHALL NOT fold into a cached plan and SHALL return one value per query on every row and tier, `current_date` in the session zone.
+The binder SHALL resolve this capability's temporal functions with their argument and result types, reject a non-constant `date_part` unit, resolve constant units, patterns and zones once at binding, failing there on an invalid one, resolve a zone given as a STRING value per row without allocating, failing on that row with an error naming an invalid one, and fold constant arguments of zone-dependent functions in the statement's session zone. `current_date()` and `current_timestamp()` SHALL NOT fold into a cached plan and SHALL return one value per query on every row and tier, `current_date` in the session zone.
 
 #### Scenario: Non-constant unit and invalid pattern
 - **WHEN** `MATCH (n:T) RETURN date_part(n.s, n.ts)` and `MATCH (n:T) RETURN date_format(n.ts, 'w')` are bound
@@ -253,6 +253,10 @@ A `DATE` result SHALL fail when its day count leaves the signed 32-bit range, or
 - **WHEN** `from_utc_timestamp(x, 'Nope/Zone')` is evaluated
 - **THEN** it fails with an error naming `Nope/Zone`
 
+#### Scenario: Zone from a row
+- **WHEN** at UTC `from_utc_timestamp(timestamp('2024-07-01 12:00:00'), z)` is evaluated over rows whose `z` holds `Asia/Tokyo`, `+05:30`, `UTC-8`, `PST`, NULL and `Nope/Zone`, in every execution tier and with one and four workers
+- **THEN** the first five give `2024-07-01 21:00:00`, `2024-07-01 17:30:00`, `2024-07-01 04:00:00`, `2024-07-01 05:00:00` and NULL, and the last row fails with `Runtime exception: Invalid time zone: Nope/Zone.`
+
 ### Requirement: Date part extraction
 `date_part(unit, x)`/`datepart` SHALL take a constant, case-insensitive unit over `DATE`, timestamps and `INTERVAL`, returning `INT32` (`DECIMAL(8,6)` for seconds). Over dates and timestamps the units SHALL be Spark's `YEAR`, `YEAROFWEEK`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `DOW` (Sunday 1), `DOW_ISO` (Monday 1), `DOY`, `HOUR`, `MINUTE`, `SECOND` with Spark's aliases, plus `DECADE`, `CENTURY`, `MILLENNIUM`; over intervals `YEAR` to `SECOND`, carried as in Spark. Other units MUST fail.
 
@@ -316,6 +320,21 @@ Accessors `year`, `quarter`, `month`, `day`, `dayofmonth`, `dayofweek`, `weekday
 #### Scenario: Overflow
 - **WHEN** `epoch_ms(9223372036854775807)`, `timestamp_seconds(1e300)`, `to_years(1000000000)`, `to_days(3000000000)` or `to_hours(9223372036854775807)` is evaluated
 - **THEN** it fails with a range error and does not wrap
+
+### Requirement: Spark date functions without a native name
+The binder SHALL accept Spark 4.0's `date_add`/`dateadd`, `date_sub`, `datediff`/`date_diff`, `add_months`, `months_between`, `next_day`, `trunc`, `make_timestamp`, `unix_timestamp`/`to_unix_timestamp` and `from_unixtime` with Spark's results, binding them onto this capability's operators and kernels. A STRING argument where Spark takes a date or timestamp SHALL be cast to it. `datediff` SHALL return `INT32`; `add_months` SHALL clamp to the month's last day; `months_between` SHALL return `DOUBLE`, rounded to 8 digits unless the third argument is false, and count whole months when both days are equal or both are the last of their month. `next_day` SHALL accept Spark's two-letter, three-letter and full English day names in any case, returning the first later date, and fail with `Illegal input for day of week: <name>.` otherwise. `trunc` SHALL accept the units `YEAR`/`YYYY`/`YY`, `QUARTER`, `MONTH`/`MM`/`MON` and `WEEK`, failing at binding on another constant unit. `make_timestamp(y, mo, d, h, mi, s[, zone])` SHALL return `TIMESTAMP_TZ`, read the fields in the given zone or the session zone, round the seconds to microseconds, roll 60 seconds over to the next minute, and fail with a range error on any other invalid field. `unix_timestamp` without arguments SHALL return the query's current second; over text it SHALL parse with the pattern (default `yyyy-MM-dd HH:mm:ss`), and over a wall-clock value it SHALL read it in the session zone, like `unix_seconds`. `from_unixtime(seconds[, pattern])` SHALL format in the session zone with the same default pattern. `strftime` and `strptime` SHALL stay unbound: neither Spark nor native v0.22.1 has them, and `date_format`/`to_timestamp` cover them.
+
+#### Scenario: Spark documentation examples
+- **WHEN** at UTC `datediff(date('2024-03-01'), date('2024-02-01'))`, `add_months('2016-08-31', 1)`, `months_between(timestamp('1997-02-28 10:30:00'), timestamp('1996-10-30 00:00:00'))`, `next_day(date('2015-01-14'), 'TU')`, `trunc(date('2019-08-04'), 'week')`, `make_timestamp(2014, 12, 28, 6, 30, 45.887, 'CET')`, `unix_timestamp('2016-04-08', 'yyyy-MM-dd')` and `from_unixtime(0)` are evaluated
+- **THEN** the results are 29, `2016-09-30`, 3.94959677, `2015-01-20`, `2019-07-29`, `2014-12-28 05:30:45.887Z`, 1460073600 and `1970-01-01 00:00:00`
+
+#### Scenario: Session zone
+- **WHEN** the session zone is `America/New_York` and `unix_timestamp('2016-04-08', 'yyyy-MM-dd')` and `from_unixtime(0)` are evaluated
+- **THEN** the results are 1460088000 and `1969-12-31 19:00:00`
+
+#### Scenario: Invalid arguments
+- **WHEN** `next_day(date('2015-01-14'), 'xx')`, `trunc(date('2019-08-04'), 'DD')` and `make_timestamp(2019, 13, 1, 10, 11, 12)` are evaluated
+- **THEN** the first fails with `Illegal input for day of week: xx.`, the second at binding with `Cannot use unit DD with DATE.`, and the third with a range error naming `2019-13-1`
 
 ### Requirement: Spark datetime patterns
 `date_format(x, pattern)`, `to_date(text[, pattern])` and `to_timestamp(text[, pattern])` SHALL implement Spark 4.0.1's datetime patterns and reject what Spark rejects, including week-based letters. A constant invalid pattern SHALL fail at binding. Parsing MUST consume the whole text and reject impossible dates. A NULL argument SHALL give NULL. `to_timestamp` over text SHALL return `TIMESTAMP_TZ`.

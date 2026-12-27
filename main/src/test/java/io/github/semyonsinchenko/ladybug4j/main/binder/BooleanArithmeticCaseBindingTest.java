@@ -292,9 +292,10 @@ class BooleanArithmeticCaseBindingTest {
 
   @Test
   void asymmetricResultTypes() {
+    // An integer ELSE after a STRING THEN is cast to STRING at run time, as native does.
     assertEquals(
-        "LBJ-binder-unsupported-casts",
-        unsupported("MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END"));
+        List.of("CASE WHEN GREATER_THAN(p.ID,1) THEN a ELSE CAST(1, STRING):STRING"),
+        columns(bind("MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END")));
     assertEquals(
         "Binder exception: Expression a has data type STRING but expected INT64. Implicit cast is"
             + " not supported.",

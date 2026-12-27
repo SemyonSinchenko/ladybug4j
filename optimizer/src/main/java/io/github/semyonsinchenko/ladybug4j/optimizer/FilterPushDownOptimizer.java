@@ -2,14 +2,18 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Aggregate;
@@ -39,9 +43,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMask
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyLookupCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyWindows;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -60,9 +67,11 @@ import java.util.Optional;
  * {@code REBUILT}; the scan records the mode, the filter and the candidate go. Under {@code SCAN}
  * or without statistics scan and filter stay. Native {@code ColumnPredicateUtil::tryConvert}
  * conjuncts that stay as filters are attached as zone-map hints to the scan's or extension's
- * properties. Cross products keep their remaining filters; native's conversion to a hash join is
- * not implemented. No expression is created: filters move, primary-key scans reuse the bound
- * equality's operands, and hints reuse the bound conjunct.
+ * properties. A remaining equality between a property of each side of a regular cross product, of
+ * one scalar key type, turns the cross product into an inner hash join on those values (native
+ * converts such cross products too); other remaining filters stay above it. No expression is
+ * created: filters move, primary-key scans reuse the bound equality's operands, and hints reuse the
+ * bound conjunct.
  */
 final class FilterPushDownOptimizer implements OptimizerRule {
 
@@ -74,6 +83,86 @@ final class FilterPushDownOptimizer implements OptimizerRule {
   @Override
   public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return push(root, List.of(), context);
+  }
+
+  /**
+   * The value-keyed condition of an inner hash join replacing {@code crossProduct}, when {@code
+   * predicate} equates a property of the probe side with a property of the build side of one scalar
+   * key type, or null. Properties never raise errors, so applying the equality as the join keeps
+   * the error order of the conjuncts left above it; a null key never matches, as the equality's
+   * null drops the row.
+   */
+  private static JoinCondition valueCondition(
+      BoundExpression predicate, CrossProduct crossProduct) {
+    if (predicate.expressionType() != ExpressionType.EQUALS || predicate.children().size() != 2) {
+      return null;
+    }
+    BoundExpression left = predicate.children().get(0);
+    BoundExpression right = predicate.children().get(1);
+    if (!(left instanceof PropertyExpression) || !(right instanceof PropertyExpression)) {
+      return null;
+    }
+    if (!left.type().equals(right.type()) || !scalarJoinKey(left.type())) {
+      return null;
+    }
+    Schema probe = crossProduct.probe().schema();
+    Schema build = crossProduct.build().schema();
+    if (probe.evaluable(left) && build.evaluable(right) && !build.evaluable(left)) {
+      return new JoinCondition(left, right);
+    }
+    if (probe.evaluable(right) && build.evaluable(left) && !build.evaluable(right)) {
+      return new JoinCondition(right, left);
+    }
+    return null;
+  }
+
+  /**
+   * Key types a value-keyed hash join compares exactly as the equality does: floating keys (signed
+   * zeros, NaN), intervals (normalized comparison), decimals and nested or graph values stay as
+   * filters.
+   */
+  private static boolean scalarJoinKey(LogicalType type) {
+    return switch (type.id()) {
+      case BOOL,
+          INT8,
+          INT16,
+          INT32,
+          INT64,
+          INT128,
+          UINT8,
+          UINT16,
+          UINT32,
+          UINT64,
+          UINT128,
+          SERIAL,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_NS,
+          TIMESTAMP_MS,
+          TIMESTAMP_SEC,
+          TIMESTAMP_TZ,
+          STRING,
+          BLOB,
+          UUID ->
+          true;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          DECIMAL,
+          INTERNAL_ID,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          JSON ->
+          false;
+    };
   }
 
   /** {@code operator} with {@code predicates} (top-down plan order) pushed into it. */
@@ -111,12 +200,32 @@ final class FilterPushDownOptimizer implements OptimizerRule {
             remaining.add(predicate);
           }
         }
+        List<JoinCondition> conditions = new ArrayList<>();
+        List<BoundExpression> above = new ArrayList<>();
+        for (BoundExpression predicate : remaining) {
+          JoinCondition condition = valueCondition(predicate, crossProduct);
+          if (condition == null) {
+            above.add(predicate);
+          } else {
+            conditions.add(condition);
+          }
+        }
+        LogicalOperator probeChild = push(crossProduct.probe(), probe, context);
+        LogicalOperator buildChild = push(crossProduct.build(), build, context);
         LogicalOperator pushed =
-            crossProduct.withChildren(
-                List.of(
-                    push(crossProduct.probe(), probe, context),
-                    push(crossProduct.build(), build, context)));
-        yield reapply(pushed, remaining, context);
+            conditions.isEmpty()
+                ? crossProduct.withChildren(List.of(probeChild, buildChild))
+                : new HashJoin(
+                    List.of(),
+                    conditions,
+                    JoinType.INNER,
+                    null,
+                    SipInfo.NONE,
+                    probeChild,
+                    buildChild,
+                    List.of(),
+                    null);
+        yield reapply(pushed, above, context);
       }
       case Extend extend -> {
         List<BoundExpression> below = new ArrayList<>();
@@ -222,6 +331,11 @@ final class FilterPushDownOptimizer implements OptimizerRule {
       }
     }
     if (primaryKey.isEmpty()
+        && scan.tableIds().size() > 1
+        && scan.scanType() == ScanNodeTableType.SCAN) {
+      keyWindows(scan, remaining, alternatives, context);
+    }
+    if (primaryKey.isEmpty()
         && scan.tableIds().size() == 1
         && scan.scanType() == ScanNodeTableType.SCAN) {
       primaryKey = secondaryIndexScan(scan, remaining, context);
@@ -235,7 +349,9 @@ final class FilterPushDownOptimizer implements OptimizerRule {
     List<PushedPredicate> hints = hints(scan.properties(), remaining);
     reportHints(scan, scan.pushedPredicates(), hints, context);
     LogicalOperator chosen =
-        primaryKey.equals(scan.primaryKeyScan()) && hints.equals(scan.pushedPredicates())
+        primaryKey.equals(scan.primaryKeyScan())
+                && hints.equals(scan.pushedPredicates())
+                && alternatives.equals(scan.alternatives())
             ? scan
             : new ScanNodeTable(
                 scan.node(),
@@ -340,17 +456,52 @@ final class FilterPushDownOptimizer implements OptimizerRule {
     return null;
   }
 
+  /**
+   * A scan of several tables whose primary-key equality has a filter directly above it reads only
+   * the windows of its lookups when every table's primary-key index has the same access mode: the
+   * candidate becomes {@link PrimaryKeyWindows} and the equality stays a filter.
+   */
+  private static void keyWindows(
+      ScanNodeTable scan,
+      List<BoundExpression> remaining,
+      List<PhysicalAlternative> alternatives,
+      RuleContext context) {
+    for (int i = 0; i < alternatives.size(); i++) {
+      if (!(alternatives.get(i) instanceof PrimaryKeyLookupCandidate candidate)) {
+        continue;
+      }
+      BoundExpression conjunct = equality(remaining, candidate);
+      if (conjunct == null) {
+        continue;
+      }
+      Optional<IndexAccessMode> mode = Optional.empty();
+      for (long tableId : scan.tableIds()) {
+        Optional<IndexAccessMode> tableMode = indexMode(scan, tableId, conjunct, context);
+        if (tableMode.isEmpty() || mode.isPresent() && !mode.equals(tableMode)) {
+          return;
+        }
+        mode = tableMode;
+      }
+      alternatives.set(i, new PrimaryKeyWindows(candidate.key(), candidate.value(), mode.get()));
+      return;
+    }
+  }
+
   /** The index mode a primary-key scan would record, with the reason when none applies. */
   private static Optional<IndexAccessMode> indexMode(
       ScanNodeTable scan, BoundExpression conjunct, RuleContext context) {
+    return indexMode(scan, scan.tableIds().getFirst(), conjunct, context);
+  }
+
+  private static Optional<IndexAccessMode> indexMode(
+      ScanNodeTable scan, long tableId, BoundExpression conjunct, RuleContext context) {
     String what = Describe.operator(scan) + " " + conjunct.render();
     if (context.statistics().isEmpty()) {
       context.reason(
           what + ": scan kept, primary-key index mode unknown (" + context.statisticsState() + ")");
       return Optional.empty();
     }
-    NodeTableStatistics table =
-        context.statistics().get().nodeTables().get(scan.tableIds().getFirst());
+    NodeTableStatistics table = context.statistics().get().nodeTables().get(tableId);
     if (table == null) {
       context.reason(what + ": scan kept, no statistics for the table");
       return Optional.empty();

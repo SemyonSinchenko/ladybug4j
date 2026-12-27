@@ -159,7 +159,7 @@ public record KeyHashSchema(
       boolean twoColumns =
           switch (function.kind()) {
             case COUNT_STAR, COUNT -> false;
-            case SUM, AVG, MIN, MAX, PLUGIN -> true;
+            case SUM, AVG, MIN, MAX, PLUGIN, COLLECT -> true;
           };
       steps.add(
           new AggregateStep(

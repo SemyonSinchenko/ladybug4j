@@ -7,18 +7,22 @@ Executes grouped and ungrouped Cypher aggregates and DISTINCT over partitioned h
 ## Requirements
 
 ### Requirement: Implemented aggregate functions
-Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except `COUNT_STAR`: `COUNT_STAR`, `COUNT` (`INT64`); `SUM` over signed integers, `SERIAL`, `INT128` (`INT128`), unsigned integers, `UINT128` (`UINT128`), `DOUBLE`, `FLOAT` (`DOUBLE`); `AVG` over every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT` (`DOUBLE`); `MIN`, `MAX` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING` (input type).
+Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except `COUNT_STAR`: `COUNT_STAR`, `COUNT` (`INT64`); `SUM` over signed integers, `SERIAL`, `INT128` (`INT128`), unsigned integers, `UINT128` (`UINT128`), `DOUBLE`, `FLOAT` (`DOUBLE`); `AVG` over every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT` (`DOUBLE`); `MIN`, `MAX` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING` (input type); `COLLECT` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING`, `BLOB`, `UUID` (`LIST` of the input type).
 
 #### Scenario: Every function grouped and ungrouped
 - **WHEN** each implemented function is evaluated over hand-checked rows with duplicates, once grouped by a key and once without keys
 - **THEN** each group's value and the single ungrouped value equal the hand-checked results, with the listed result type
 
 #### Scenario: DISTINCT forms
-- **WHEN** `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` with `DISTINCT` run over values with repeats
+- **WHEN** `COUNT`, `SUM`, `AVG`, `MIN`, `MAX` and `COLLECT` with `DISTINCT` run over values with repeats
 - **THEN** each result equals the same function over the set of distinct values
 
+#### Scenario: Collected lists
+- **WHEN** `COLLECT` runs grouped and ungrouped over `STRING`, `INT64`, `BOOL` and `INT128` values with nulls, with an input multiplicity of 2, and over a group whose every value is null
+- **THEN** each list holds the group's non-null values once per unit of multiplicity, the all-null group's list is empty and not null, and with one worker the elements keep input order
+
 ### Requirement: Null and empty inputs
-Every aggregate except `COUNT_STAR` SHALL ignore null arguments. A `SUM`, `AVG`, `MIN`, or `MAX` that saw no non-null argument SHALL return null; `COUNT` and `COUNT_STAR` SHALL never return null. An ungrouped aggregate over empty input SHALL return exactly one row, `COUNT` and `COUNT_STAR` 0 and every other aggregate null; a grouped aggregate over empty input SHALL return no row.
+Every aggregate except `COUNT_STAR` SHALL ignore null arguments. A `SUM`, `AVG`, `MIN`, or `MAX` that saw no non-null argument SHALL return null; `COUNT` and `COUNT_STAR` SHALL never return null, and `COLLECT` SHALL return an empty list instead (native `CollectFunction`). An ungrouped aggregate over empty input SHALL return exactly one row, `COUNT` and `COUNT_STAR` 0, `COLLECT` an empty list and every other aggregate null; a grouped aggregate over empty input SHALL return no row.
 
 #### Scenario: All-null group
 - **WHEN** a group whose every argument is null is aggregated
@@ -63,7 +67,7 @@ An aggregate SHALL weight each input tuple by its multiplicity: the result set's
 - **THEN** the distinct count equals the number of distinct non-null values, and `COUNT(x)` is 4 times the valid rows
 
 ### Requirement: SUM arithmetic
-`SUM` over signed integers and `INT128` SHALL accumulate exactly in signed, over unsigned ones and `UINT128` in unsigned, 128-bit arithmetic; a sum outside the result type's range SHALL fail with `LBJ-processor-aggregate-overflow`, its message naming the result type. `SUM` and `AVG` over `FLOAT` and `DOUBLE` SHALL add each value widened to `DOUBLE` to a `DOUBLE` sum in processing order (`m` times for multiplicity `m`, partials added on merge), `AVG` dividing by the count, and SHALL never fail.
+`SUM` over signed integers and `INT128` SHALL accumulate exactly in signed, over unsigned ones and `UINT128` in unsigned, 128-bit arithmetic; a sum outside the result type's range SHALL fail with `LBJ-processor-aggregate-overflow`, its message naming the result type. `SUM` and `AVG` over `FLOAT` and `DOUBLE` SHALL add each value widened to `DOUBLE`, times its multiplicity as one rounded term, to a Neumaier-compensated `DOUBLE` sum in processing order (partials added word by word on merge), return the sum plus its compensation (the plain sum once it is infinite or NaN), `AVG` dividing by the count, and SHALL never fail. Native adds a value `m` times in row order without compensation; the results may differ, and this is a deliberate divergence. The update costs the same for every multiplicity.
 
 #### Scenario: Integer sums
 - **WHEN** `SUM` adds `2^62` eight times, and runs over `UINT64` values 2^64 − 1 repeated three times
@@ -75,14 +79,14 @@ An aggregate SHALL weight each input tuple by its multiplicity: the result set's
 
 #### Scenario: Floating sums in order
 - **WHEN** one worker runs `SUM` and `AVG` over the `DOUBLE` values 1e16, 1.0, -1e16 and over `FLOAT` values in scan order
-- **THEN** each result bit pattern equals the single-threaded in-order result, here 0.0 for the `DOUBLE` sum, and a tuple with multiplicity 3 contributes three additions
+- **THEN** each result bit pattern equals the single-threaded in-order result, here 1.0 for the `DOUBLE` sum (native returns 0.0), and a tuple with value `v` and multiplicity 3 contributes the one term `3 * v` (1e16 then 1.0 with multiplicity 3 give `1e16 + 3`)
 
 #### Scenario: Special floating sums
 - **WHEN** `SUM` runs over values containing +inf and -inf, and over values containing a NaN
 - **THEN** the results are NaN, and no error is raised
 
 ### Requirement: Integer AVG finalization
-`AVG` over integer and 128-bit types SHALL accumulate the sum exactly (without overflow) and return the quotient of the sum by the count as `DOUBLE`, within one unit in the last place of the exact quotient. Bit-for-bit agreement with native Ladybug's x87 `long double` finalization is not required.
+`AVG` over integer and 128-bit types SHALL accumulate the sum exactly (without overflow) and return the exact quotient of the sum by the count rounded once to the nearest `DOUBLE`, ties to even, without allocating. Native Ladybug rounds three times through x87 `long double`; its results are within one unit in the last place of these, and bit-for-bit agreement with them is not required.
 
 #### Scenario: Unsigned average
 - **WHEN** `AVG` runs over `UINT64` values 2^64 − 1 and 2^64 − 3
@@ -115,7 +119,11 @@ Each worker SHALL pre-aggregate through a local directory with a fixed maximum c
 - **THEN** the first directory stays at most the documented initial size, the second grows without clearing, and the profile reports entries stored equal to the distinct groups and no resets
 
 ### Requirement: Merge one partition at a time
-The aggregate's result source SHALL take one hash partition per morsel. It SHALL merge every worker's entries of that partition, emit the partition's groups, and release the partition's memory before taking another. Finalizing the sink SHALL NOT merge entries.
+The aggregate's result source SHALL take one hash partition per morsel. It SHALL merge every worker's entries of that partition, emit the partition's groups, and release the partition's memory before taking another. Finalizing the sink SHALL NOT merge entries. A merge whose combines allocate (`COLLECT` copies the source list's elements into the target's store) SHALL count those bytes in the partition's merge estimate; a memory denial after the first combine of a partition SHALL fail the query rather than fall back to passes, which would combine already-combined entries again.
+
+#### Scenario: Collected lists spill and merge
+- **WHEN** a grouped `COLLECT` over strings with many groups runs forced to spill with 1 and 3 workers, and one with a single hash partition whose collected lists exceed the room
+- **THEN** each returns, as multisets per group, the lists of the same query without spilling, and no element is duplicated or lost
 
 #### Scenario: Partition released after emission
 - **WHEN** a grouped aggregate with 16 partitions is read to the end with one worker

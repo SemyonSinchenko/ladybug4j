@@ -95,7 +95,7 @@ final class AggregateUpdateEmitter {
   private static final int VALUE_HIGH = 29;
   private static final int ROW = 31;
   private static final int SUM = 33;
-  private static final int UNIT = 35;
+  private static final int COMPENSATION = 35;
   private static final int FIRST_AGGREGATE = 37;
 
   // Per aggregate, from its first local.
@@ -292,6 +292,7 @@ final class AggregateUpdateEmitter {
       case COUNT_STAR -> false;
       case COUNT, SUM, AVG, MIN, MAX -> true;
       case PLUGIN -> throw new IllegalStateException(AggregateUpdateIR.PLUGIN_REFUSED);
+      case COLLECT -> throw new IllegalStateException("COLLECT keeps the interpreted update");
     };
   }
 
@@ -468,6 +469,7 @@ final class AggregateUpdateEmitter {
       }
       case MIN, MAX -> reduceExtreme(cob, a, step);
       case PLUGIN -> throw new IllegalStateException(AggregateUpdateIR.PLUGIN_REFUSED);
+      case COLLECT -> throw new IllegalStateException("COLLECT keeps the interpreted update");
     }
     cob.return_();
   }
@@ -677,7 +679,10 @@ final class AggregateUpdateEmitter {
     cob.labelBinding(done);
   }
 
-  /** A floating {@code SUM} or {@code AVG}: each valid row once per unit of multiplicity. */
+  /**
+   * A floating {@code SUM} or {@code AVG}: each valid row's value times the multiplicity added as
+   * one term to the compensated sum.
+   */
   private void reduceFloatingSum(CodeBuilder cob, int a, AggregateStep step) {
     KeyType type = step.valueType();
     Label done = cob.newLabel();
@@ -690,6 +695,10 @@ final class AggregateUpdateEmitter {
           cob.aload(REGION).lload(AT);
           cob.invokestatic(CD_STATE, "getLong", MethodTypeDesc.of(J, CD_SEGMENT, J));
           cob.invokestatic(CD_DOUBLE, "longBitsToDouble", MethodTypeDesc.of(D, J)).dstore(SUM);
+          cob.aload(REGION).lload(AT).loadConstant(8L).ladd();
+          cob.invokestatic(CD_STATE, "getLong", MethodTypeDesc.of(J, CD_SEGMENT, J));
+          cob.invokestatic(CD_DOUBLE, "longBitsToDouble", MethodTypeDesc.of(D, J))
+              .dstore(COMPENSATION);
           cob.lconst_0().lstore(R_VALID);
           rowsLoop(
               cob,
@@ -701,22 +710,12 @@ final class AggregateUpdateEmitter {
                 } else {
                   argument(cob, a, "doubleAt", D);
                 }
-                cob.dstore(VALUE);
-                Label test = cob.newLabel();
-                Label body = cob.newLabel();
-                cob.lconst_0().lstore(UNIT).goto_(test);
-                cob.labelBinding(body);
-                cob.dload(SUM).dload(VALUE);
-                cob.invokestatic(CD_STEPS, "sumDouble", MethodTypeDesc.of(D, D, D)).dstore(SUM);
-                cob.lload(UNIT).lconst_1().ladd().lstore(UNIT);
-                cob.labelBinding(test);
-                cob.lload(UNIT).lload(local(a, A_MULTIPLICITY)).lcmp().iflt(body);
+                cob.lload(local(a, A_MULTIPLICITY)).l2d().dmul().dstore(VALUE);
+                compensatedStep(cob);
                 countValid(cob);
               });
           cob.lload(R_VALID).lconst_0().lcmp().ifeq(next);
-          cob.aload(REGION).lload(AT);
-          cob.dload(SUM).invokestatic(CD_DOUBLE, "doubleToRawLongBits", MethodTypeDesc.of(J, D));
-          cob.invokestatic(CD_STATE, "setLong", MethodTypeDesc.of(V, CD_SEGMENT, J, J));
+          storeCompensated(cob);
           reducedTail(cob, a, step, next);
         });
     cob.labelBinding(done);
@@ -807,6 +806,7 @@ final class AggregateUpdateEmitter {
       case SUM, AVG -> sumStep(cob, a, step, next);
       case MIN, MAX -> extremeStep(cob, a, step, next);
       case PLUGIN -> throw new IllegalStateException(AggregateUpdateIR.PLUGIN_REFUSED);
+      case COLLECT -> throw new IllegalStateException("COLLECT keeps the interpreted update");
     }
   }
 
@@ -910,7 +910,7 @@ final class AggregateUpdateEmitter {
     cob.lload(local(a, A_MULTIPLICITY));
   }
 
-  /** The {@code double} sum plus the value once per unit of multiplicity, in row order. */
+  /** The compensated {@code double} sum plus the value times the multiplicity, as one term. */
   private void floatingSum(CodeBuilder cob, int a, KeyType type) {
     if (type == KeyType.FLOAT) {
       argument(cob, a, "floatAt", F);
@@ -918,21 +918,37 @@ final class AggregateUpdateEmitter {
     } else {
       argument(cob, a, "doubleAt", D);
     }
-    cob.dstore(VALUE);
+    cob.lload(local(a, A_MULTIPLICITY)).l2d().dmul().dstore(VALUE);
     cob.aload(REGION).lload(AT);
     cob.invokestatic(CD_STATE, "getLong", MethodTypeDesc.of(J, CD_SEGMENT, J));
     cob.invokestatic(CD_DOUBLE, "longBitsToDouble", MethodTypeDesc.of(D, J)).dstore(SUM);
-    Label test = cob.newLabel();
-    Label body = cob.newLabel();
-    cob.lconst_0().lstore(UNIT).goto_(test);
-    cob.labelBinding(body);
-    cob.dload(SUM).dload(VALUE);
-    cob.invokestatic(CD_STEPS, "sumDouble", MethodTypeDesc.of(D, D, D)).dstore(SUM);
-    cob.lload(UNIT).lconst_1().ladd().lstore(UNIT);
-    cob.labelBinding(test);
-    cob.lload(UNIT).lload(local(a, A_MULTIPLICITY)).lcmp().iflt(body);
+    cob.aload(REGION).lload(AT).loadConstant(8L).ladd();
+    cob.invokestatic(CD_STATE, "getLong", MethodTypeDesc.of(J, CD_SEGMENT, J));
+    cob.invokestatic(CD_DOUBLE, "longBitsToDouble", MethodTypeDesc.of(D, J)).dstore(COMPENSATION);
+    compensatedStep(cob);
+    storeCompensated(cob);
+  }
+
+  /**
+   * {@code (SUM, COMPENSATION) += VALUE} through the compensated-sum steps; both words are computed
+   * from the words before the step.
+   */
+  private static void compensatedStep(CodeBuilder cob) {
+    MethodTypeDesc step = MethodTypeDesc.of(D, D, D, D);
+    cob.dload(SUM).dload(COMPENSATION).dload(VALUE);
+    cob.invokestatic(CD_STEPS, "compensatedCompensation", step);
+    cob.dload(SUM).dload(COMPENSATION).dload(VALUE);
+    cob.invokestatic(CD_STEPS, "compensatedSum", step).dstore(SUM);
+    cob.dstore(COMPENSATION);
+  }
+
+  /** Stores {@code SUM} and {@code COMPENSATION} at {@code AT} and {@code AT + 8}. */
+  private static void storeCompensated(CodeBuilder cob) {
     cob.aload(REGION).lload(AT);
     cob.dload(SUM).invokestatic(CD_DOUBLE, "doubleToRawLongBits", MethodTypeDesc.of(J, D));
+    cob.invokestatic(CD_STATE, "setLong", MethodTypeDesc.of(V, CD_SEGMENT, J, J));
+    cob.aload(REGION).lload(AT).loadConstant(8L).ladd();
+    cob.dload(COMPENSATION).invokestatic(CD_DOUBLE, "doubleToRawLongBits", MethodTypeDesc.of(J, D));
     cob.invokestatic(CD_STATE, "setLong", MethodTypeDesc.of(V, CD_SEGMENT, J, J));
   }
 

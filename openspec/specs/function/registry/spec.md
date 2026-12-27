@@ -25,7 +25,7 @@ The table functions of binder/query-binding "In-query CALL binding" SHALL be imp
 - **THEN** the registry fails with `LBJ-function-table-functions` naming it
 
 #### Scenario: Known but unregistered functions
-- **WHEN** `MATCH (a:Person)-[r:knows]->(b:Person) RETURN label(a)` and `MATCH (p:Person) RETURN collect(p.firstName)` are bound
+- **WHEN** `MATCH (a:Person)-[r:knows]->(b:Person) RETURN start_node(r)` and `MATCH (p:Person) RETURN properties(p)` are bound
 - **THEN** each fails with `LBJ-function-unsupported-builtin`
 
 ### Requirement: Overload resolution

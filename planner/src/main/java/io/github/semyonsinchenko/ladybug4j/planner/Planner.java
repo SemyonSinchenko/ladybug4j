@@ -343,10 +343,10 @@ public final class Planner {
       for (BoundReadingClause reading : single.queryParts().get(i).readingClauses()) {
         switch (reading) {
           case BoundMatchClause match -> {
+            // The first match clause has a prefix too when an UNWIND or an earlier part precedes
+            // it: a conjunct reading their variables is pulled up above the join.
             LogicalOperator prefix =
-                result.isEmpty()
-                    ? null
-                    : new Planner(referencePlans, result).planClausePrefix(single, result.size());
+                new Planner(referencePlans, result).planClausePrefix(single, result.size());
             Set<String> carried = prefix == null ? Set.of() : internalIdsInScope(prefix.schema());
             OptionalLegs.OptionalLeg leg =
                 match.matchClauseType() == MatchClauseType.OPTIONAL_MATCH
@@ -397,9 +397,6 @@ public final class Planner {
           return plan;
         }
         plan = planReadingClause(clause, plan);
-      }
-      if (nextClause == clauseIndex) {
-        return plan;
       }
       plan = planProjectionBody(part.projectionBody(), plan);
       if (part.projectionBodyPredicate().isPresent()) {

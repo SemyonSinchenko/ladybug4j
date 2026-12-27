@@ -1,8 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
@@ -21,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
@@ -47,10 +53,21 @@ import java.util.Map;
  * order: the storage scan decodes the slots they read, evaluates them, and decodes the rest of the
  * projection only for the rows that pass. The filters above still apply every one.
  *
+ * <p>A scan with {@link KeyWindows} looks its key up in the primary-key index of every scanned
+ * table once per execution and reads only the aligned window of {@link
+ * NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} rows holding each found node; the equality stays a
+ * filter, which keeps the one matching row of each window.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
  * state per table lazily and reuses it for every later morsel of that table.
  */
 public final class ScanNodeTable implements PredicateScan {
+
+  /**
+   * A primary-key equality over every scanned table: {@code key} (a literal or a parameter) is
+   * looked up in each table's primary-key index, whose planned access mode is {@code plannedMode}.
+   */
+  public record KeyWindows(ExpressionDescription key, String plannedMode) {}
 
   /** One scanned table: its storage handle, projected column IDs, and pushed predicates. */
   public record TableScan(
@@ -80,6 +97,7 @@ public final class ScanNodeTable implements PredicateScan {
   private final List<VectorLayout> layouts;
   private final int chunkPosition;
   private final ScanPredicates scanPredicates;
+  private final KeyWindows keyWindows;
 
   /**
    * Whether the scan owns its predicates: no filter above applies them again, so it applies them to
@@ -91,7 +109,7 @@ public final class ScanNodeTable implements PredicateScan {
   private final int hash;
 
   public ScanNodeTable(int id, String alias, List<TableScan> tables, int chunkPosition) {
-    this(id, alias, tables, chunkPosition, List.of(), false);
+    this(id, alias, tables, chunkPosition, List.of(), false, null);
   }
 
   /** A scan with the scan predicates its layouts take ({@link ScanPredicates#of}). */
@@ -102,7 +120,23 @@ public final class ScanNodeTable implements PredicateScan {
       int chunkPosition,
       List<ScanPredicates.Candidate> scanPredicates,
       boolean owned) {
+    this(id, alias, tables, chunkPosition, scanPredicates, owned, null);
+  }
+
+  /**
+   * A scan with the scan predicates its layouts take ({@link ScanPredicates#of}), reading only the
+   * windows of {@code keyWindows} when it is not null.
+   */
+  public ScanNodeTable(
+      int id,
+      String alias,
+      List<TableScan> tables,
+      int chunkPosition,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean owned,
+      KeyWindows keyWindows) {
     this.id = id;
+    this.keyWindows = keyWindows;
     this.alias = alias;
     this.tables = List.copyOf(tables);
     this.layouts = sharedLayouts(this.tables);
@@ -147,6 +181,9 @@ public final class ScanNodeTable implements PredicateScan {
     }
     MaskBindings masks = MaskBindings.resolve(context, context.maskersOf(id), tableIds);
     try {
+      if (keyWindows != null) {
+        return keyWindowMorsels(context, handles, masks);
+      }
       return NodeScanMorsels.plan(
           handles,
           context.options().maxThreads(),
@@ -156,6 +193,70 @@ public final class ScanNodeTable implements PredicateScan {
     } catch (RuntimeException | Error failure) {
       masks.close();
       throw failure;
+    }
+  }
+
+  /** Whether this scan reads only the windows of a primary-key lookup. */
+  public KeyWindows keyWindows() {
+    return keyWindows;
+  }
+
+  /**
+   * One morsel per table whose primary-key index holds the key: the aligned window of the found
+   * node inside its node group. A null key finds no node.
+   */
+  private NodeScanMorsels keyWindowMorsels(
+      ExecutionContext context, List<NodeTableSource> handles, MaskBindings masks) {
+    int[] tableIndexes = new int[handles.size()];
+    long[] starts = new long[handles.size()];
+    long[] ends = new long[handles.size()];
+    int count = 0;
+    try (ExpressionEvaluator key =
+        ExpressionEvaluators.create(
+            keyWindows.key(),
+            List.of(),
+            context.parameters(),
+            context.governor(),
+            context.queryScope())) {
+      key.evaluate();
+      ValueVector value = key.resultVector();
+      int position = value.state().selection().positionAt(0);
+      if (!value.isNull(position)) {
+        for (int t = 0; t < handles.size(); t++) {
+          NodeTableSource table = handles.get(t);
+          long offset = lookup(context, table, value, position);
+          if (offset < 0) {
+            continue;
+          }
+          long group = offset / NativeFormat.NODE_GROUP_SIZE;
+          long groupEnd =
+              group * NativeFormat.NODE_GROUP_SIZE + table.numRowsInNodeGroup((int) group);
+          long start = offset - offset % NativeFormat.CHUNKED_NODE_GROUP_CAPACITY;
+          tableIndexes[count] = t;
+          starts[count] = start;
+          ends[count] = Math.min(groupEnd, start + NativeFormat.CHUNKED_NODE_GROUP_CAPACITY);
+          count++;
+        }
+      }
+    }
+    return NodeScanMorsels.ranges(tableIndexes, starts, ends, count, masks);
+  }
+
+  private long lookup(
+      ExecutionContext context, NodeTableSource table, ValueVector value, int position) {
+    try (IndexProbeContext probe =
+        table.newIndexReadContext(new GovernedMemory(context.governor(), context.queryScope()))) {
+      try {
+        long offset = table.lookupPrimaryKey(value, position, probe);
+        var metrics = probe.metrics().snapshot();
+        QueryProfile profile = context.profile();
+        profile.add(QueryProfile.Metric.PAGES_READ, id, metrics.pagesRead());
+        profile.add(QueryProfile.Metric.INDEX_REBUILD_DENIALS, id, metrics.rebuildDenials());
+        profile.add(QueryProfile.Metric.INDEX_SCAN_LOOKUPS, id, metrics.scanLookups());
+        return offset;
+      } finally {
+        probe.endWindow();
+      }
     }
   }
 
@@ -336,6 +437,12 @@ public final class ScanNodeTable implements PredicateScan {
         + " pushedPredicates="
         + predicates
         + scanPredicates.describe(owned ? "predicates" : "scanPredicates")
+        + (keyWindows == null
+            ? ""
+            : " keyWindows="
+                + keyWindows.key().source().renderedText()
+                + " index=_PK mode="
+                + keyWindows.plannedMode())
         + " out=chunk "
         + chunkPosition;
   }

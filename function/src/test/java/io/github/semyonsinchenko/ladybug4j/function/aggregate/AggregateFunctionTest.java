@@ -127,11 +127,17 @@ class AggregateFunctionTest {
 
     @Override
     public long append(MemorySegment source, long offset, int length) {
+      long location = allocate(length);
+      MemorySegment.copy(source, offset, buffers.getLast(), location & 0xFFFFFFFFL, length);
+      return location;
+    }
+
+    @Override
+    public long allocate(int length) {
       if (buffers.isEmpty() || used + length > buffers.getLast().byteSize()) {
         buffers.add(MemorySegment.ofArray(new byte[Math.max(32, length)]));
         used = 0;
       }
-      MemorySegment.copy(source, offset, buffers.getLast(), used, length);
       long location = ((long) (buffers.size() - 1) << 32) | used;
       used += length;
       return location;
@@ -175,7 +181,7 @@ class AggregateFunctionTest {
     ValueVector out = keep(ValueVector.allocate(layout, CAPACITY, state, governor, scope));
     out.setBaseAndCount(0, 1);
     VectorView view = out.openWriteView(0, 1);
-    area.function.write(area.entries, index, view, 0, new X87());
+    area.function.write(area.entries, index, view, 0);
     if (!view.isValid(0)) {
       return null;
     }
@@ -428,6 +434,10 @@ class AggregateFunctionTest {
     int[] positions = range(CAPACITY);
     List<Area> areas = new ArrayList<>();
     for (AggregateKind kind : AggregateKind.values()) {
+      if (kind == AggregateKind.COLLECT) {
+        // Its state grows with every value; CollectListsTest measures it over off-heap stores.
+        continue;
+      }
       PhysicalTypeId argument = kind == AggregateKind.COUNT_STAR ? null : PhysicalTypeId.INT64;
       Area area = new Area(kind, argument, CAPACITY);
       for (int i = 0; i < CAPACITY; i++) {
@@ -1467,21 +1477,31 @@ class AggregateFunctionTest {
     return raw instanceof Double d ? Double.doubleToRawLongBits(d) : ((Number) raw).longValue();
   }
 
-  /** Native adds a value once per unit of multiplicity; one multiply would round differently. */
+  /**
+   * A value of multiplicity {@code m} is one term {@code value * m} of a compensated sum, where
+   * native adds it {@code m} times: {@code 1e16} plus {@code 1.0} three times is {@code 1e16 + 3}
+   * rounded once, not {@code 1e16}.
+   */
   @Test
-  void floatingSumsAddOncePerUnitOfMultiplicity() {
+  void floatingSumsAddValueTimesMultiplicityCompensated() {
     Area sum = new Area(AggregateKind.SUM, PhysicalTypeId.DOUBLE, 1).at(0, 0);
     ValueVector values = doubles(1e16, 1.0);
     sum.function.updateEach(sum.entries, 1, values.view(), new int[] {0}, 1);
     sum.function.updateEach(sum.entries, 1, values.view(), new int[] {1}, 3);
-    // 1e16 + 1.0 rounds back to 1e16 three times; 1e16 + 3.0 would not.
-    assertEquals(Double.doubleToRawLongBits(1e16), floatingResult(sum, 8));
+    assertEquals(Double.doubleToRawLongBits(1e16 + 3.0), floatingResult(sum, 8));
+
+    Area compensated = new Area(AggregateKind.SUM, PhysicalTypeId.DOUBLE, 1).at(0, 0);
+    ValueVector cancelling = doubles(1e16, 1.0, -1e16, 1.0);
+    for (int i = 0; i < 4; i++) {
+      compensated.function.updateEach(compensated.entries, 1, cancelling.view(), new int[] {i}, 1);
+    }
+    assertEquals(Double.doubleToRawLongBits(2.0), floatingResult(compensated, 8));
 
     Area avg = new Area(AggregateKind.AVG, PhysicalTypeId.FLOAT, 1).at(0, 0);
     ValueVector small = floats(0.1f, 0.2f);
     avg.function.updateAll(
         avg.entries, 0, small, SelectionVector.all(0, 2), new int[] {0, 1}, 2, 2);
-    double expected = ((((double) 0.1f) + 0.1f) + 0.2f + 0.2f) / 4;
+    double expected = (((double) 0.1f) * 2 + ((double) 0.2f) * 2) / 4;
     assertEquals(Double.doubleToRawLongBits(expected), floatingResult(avg, 8));
   }
 

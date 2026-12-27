@@ -1,6 +1,7 @@
-# Proposal: STRING and run-time casts
+# Proposal: STRING and the remaining run-time casts
 
-Status: draft stub from change 320 (2026-12-27), split from the original numeric-library stub;
+Status: draft stub from change 367 (2026-12-27), which implemented only the 8- to 64-bit integer to
+`STRING` casts (SNB ic1); the rest of the original 367 scope stays here;
 scope to be designed.
 
 ## Why
@@ -13,7 +14,9 @@ cases of the "Unsupported binder categories" requirement.
 
 ## What Changes
 
-- `CAST(<string> AS <numeric or BOOL>)` and the reverse, with native's parsing and error rules.
+- `CAST(<string> AS <numeric or BOOL>)`, and `CAST(<floating, DECIMAL, BOOL, INT128 or UINT128> AS
+  STRING)` with native's rendering (the integer types up to 64 bits are done), with native's parsing
+  and error rules.
 - Run-time `STRING` <-> `DECIMAL`, `DATE`, timestamp casts.
 - Binder-inserted casts where native casts instead of rejecting; per-table casts for multi-label
   properties of differing types.

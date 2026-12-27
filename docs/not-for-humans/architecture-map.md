@@ -345,7 +345,7 @@ native counterpart to claim.
 | `LBJ-function-aggregate-function` | `function.aggregate.AggregateFunction` | `src/include/function/aggregate/count.h`, `count_star.h`, `sum.h`, `avg.h`, `min_max.h` | Arrow-layout state columns and the update, combine, and finalize kernels; native keeps one state struct per entry |
 | `LBJ-function-aggregate-entries` | `function.aggregate.AggregateEntries` | JVM batch addressing of `AggregateState` pointers | where each entry's state lives for one batch |
 | `LBJ-function-byte-store` | `function.aggregate.ByteStore` | `src/include/common/in_mem_overflow_buffer.h` | out-of-line MIN/MAX string state as Utf8View data buffers |
-| `LBJ-function-x87` | `function.aggregate.X87` | `AvgState::finalize` in `src/include/function/aggregate/avg.h`, `CastInt128ToFloating` in `src/common/types/int128_t.cpp` | x87 long double emulation of native AVG finalization |
+| `LBJ-function-exact-average` | `function.aggregate.ExactAverage` | `AvgState::finalize` in `src/include/function/aggregate/avg.h` | integer AVG as the exact quotient rounded once, replacing native's x87 long double path |
 | `LBJ-function-aggregate-overflow-exception` | `function.aggregate.AggregateOverflowException` | `Int128_t::Add` in `src/common/types/int128_t.cpp` | aggregate results outside their range |
 | `LBJ-function-table-functions` | `function.TableFunctions` | `src/include/function/table/table_function.h` | deferred: table function placeholder |
 | `LBJ-function-unsupported-builtin` | `function.UnsupportedBuiltin` | `src/function/function_collection.cpp` entries Ladybug4j does not implement | deferred: natively known built-in placeholder |

@@ -319,7 +319,7 @@ final class AggregateTestPlans {
         case SUM -> LogicalTypeId.INT128;
         case AVG -> LogicalTypeId.DOUBLE;
         case MIN, MAX -> type;
-        case PLUGIN -> throw new IllegalStateException("no plugin aggregate here");
+        case PLUGIN, COLLECT -> throw new IllegalStateException("no " + kind + " aggregate here");
       };
     }
   }

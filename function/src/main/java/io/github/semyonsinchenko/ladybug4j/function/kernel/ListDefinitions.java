@@ -358,6 +358,344 @@ public final class ListDefinitions {
         Byte.toUnsignedLong(start), Byte.toUnsignedLong(end), Byte.toUnsignedLong(step), false);
   }
 
+  // Ordering, deduplication and searches over one list's own elements.
+
+  public static boolean sort(
+      ValueAccess list, int row, NestedComparator comparator, ListWriter out, int position) {
+    return ListKernels.sort(list, row, false, true, comparator, out, position);
+  }
+
+  public static boolean sortWithOrder(
+      ValueAccess list,
+      int row,
+      MemorySegment orderData,
+      long orderOffset,
+      int orderLength,
+      NestedComparator comparator,
+      ListWriter out,
+      int position,
+      ErrorSink errors) {
+    return ListKernels.sortByTexts(
+        list,
+        row,
+        false,
+        orderData,
+        orderOffset,
+        orderLength,
+        null,
+        0L,
+        0,
+        comparator,
+        out,
+        position,
+        errors);
+  }
+
+  public static FunctionValueException sortWithOrderFailure(
+      ValueAccess list,
+      int row,
+      MemorySegment orderData,
+      long orderOffset,
+      int orderLength,
+      NestedComparator comparator,
+      ListWriter out,
+      int position) {
+    return ListKernels.sortOrderFailure();
+  }
+
+  public static boolean sortWithOrders(
+      ValueAccess list,
+      int row,
+      MemorySegment orderData,
+      long orderOffset,
+      int orderLength,
+      MemorySegment nullsData,
+      long nullsOffset,
+      int nullsLength,
+      NestedComparator comparator,
+      ListWriter out,
+      int position,
+      ErrorSink errors) {
+    return ListKernels.sortByTexts(
+        list,
+        row,
+        false,
+        orderData,
+        orderOffset,
+        orderLength,
+        nullsData,
+        nullsOffset,
+        nullsLength,
+        comparator,
+        out,
+        position,
+        errors);
+  }
+
+  /** Native checks the sort order before the null order. */
+  public static FunctionValueException sortWithOrdersFailure(
+      ValueAccess list,
+      int row,
+      MemorySegment orderData,
+      long orderOffset,
+      int orderLength,
+      MemorySegment nullsData,
+      long nullsOffset,
+      int nullsLength,
+      NestedComparator comparator,
+      ListWriter out,
+      int position) {
+    return ListKernels.sortOrder(orderData, orderOffset, orderLength) < 0
+        ? ListKernels.sortOrderFailure()
+        : ListKernels.nullOrderFailure();
+  }
+
+  public static boolean reverseSort(
+      ValueAccess list, int row, NestedComparator comparator, ListWriter out, int position) {
+    return ListKernels.sort(list, row, true, true, comparator, out, position);
+  }
+
+  public static boolean reverseSortWithNullOrder(
+      ValueAccess list,
+      int row,
+      MemorySegment nullsData,
+      long nullsOffset,
+      int nullsLength,
+      NestedComparator comparator,
+      ListWriter out,
+      int position,
+      ErrorSink errors) {
+    return ListKernels.sortByTexts(
+        list,
+        row,
+        true,
+        null,
+        0L,
+        0,
+        nullsData,
+        nullsOffset,
+        nullsLength,
+        comparator,
+        out,
+        position,
+        errors);
+  }
+
+  public static FunctionValueException reverseSortWithNullOrderFailure(
+      ValueAccess list,
+      int row,
+      MemorySegment nullsData,
+      long nullsOffset,
+      int nullsLength,
+      NestedComparator comparator,
+      ListWriter out,
+      int position) {
+    return ListKernels.nullOrderFailure();
+  }
+
+  public static boolean distinct(
+      ValueAccess list, int row, NestedComparator comparator, ListWriter out, int position) {
+    return ListKernels.distinct(list, row, comparator, out, position);
+  }
+
+  public static long unique(ValueAccess list, int row, NestedComparator comparator) {
+    return ListKernels.unique(list, row, comparator);
+  }
+
+  public static boolean anyValue(ValueAccess list, int row, ValueWriter out, int position) {
+    return ListKernels.anyValue(list, row, out, position);
+  }
+
+  public static boolean hasAll(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.hasElements(left, leftRow, right, rightRow, comparator, true);
+  }
+
+  public static boolean hasAny(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.hasElements(left, leftRow, right, rightRow, comparator, false);
+  }
+
+  public static boolean min(
+      ValueAccess list, int row, NestedComparator comparator, ValueWriter out, int position) {
+    return ListKernels.extreme(list, row, false, comparator, out, position);
+  }
+
+  public static boolean max(
+      ValueAccess list, int row, NestedComparator comparator, ValueWriter out, int position) {
+    return ListKernels.extreme(list, row, true, comparator, out, position);
+  }
+
+  public static boolean toText(
+      MemorySegment separator,
+      long separatorOffset,
+      int separatorLength,
+      ValueAccess list,
+      int row,
+      ValueWriter out,
+      int position,
+      ErrorSink errors) {
+    return ListKernels.toText(
+        separator, separatorOffset, separatorLength, list, row, out, position, errors);
+  }
+
+  public static FunctionValueException toTextFailure(
+      MemorySegment separator,
+      long separatorOffset,
+      int separatorLength,
+      ValueAccess list,
+      int row,
+      ValueWriter out,
+      int position) {
+    return ListKernels.toTextFailure();
+  }
+
+  // Sums and products, one per element type, chosen by the call's result type.
+
+  public static long sumInt64(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumInt64(list, row, errors);
+  }
+
+  public static FunctionValueException sumInt64Failure(ValueAccess list, int row) {
+    return ListKernels.sumInt64Failure(list, row);
+  }
+
+  public static long productInt64(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productInt64(list, row, errors);
+  }
+
+  public static FunctionValueException productInt64Failure(ValueAccess list, int row) {
+    return ListKernels.productInt64Failure(list, row);
+  }
+
+  public static int sumInt32(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumInt32(list, row, errors);
+  }
+
+  public static FunctionValueException sumInt32Failure(ValueAccess list, int row) {
+    return ListKernels.sumInt32Failure(list, row);
+  }
+
+  public static int productInt32(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productInt32(list, row, errors);
+  }
+
+  public static FunctionValueException productInt32Failure(ValueAccess list, int row) {
+    return ListKernels.productInt32Failure(list, row);
+  }
+
+  public static short sumInt16(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumInt16(list, row, errors);
+  }
+
+  public static FunctionValueException sumInt16Failure(ValueAccess list, int row) {
+    return ListKernels.sumInt16Failure(list, row);
+  }
+
+  public static short productInt16(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productInt16(list, row, errors);
+  }
+
+  public static FunctionValueException productInt16Failure(ValueAccess list, int row) {
+    return ListKernels.productInt16Failure(list, row);
+  }
+
+  public static byte sumInt8(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumInt8(list, row, errors);
+  }
+
+  public static FunctionValueException sumInt8Failure(ValueAccess list, int row) {
+    return ListKernels.sumInt8Failure(list, row);
+  }
+
+  public static byte productInt8(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productInt8(list, row, errors);
+  }
+
+  public static FunctionValueException productInt8Failure(ValueAccess list, int row) {
+    return ListKernels.productInt8Failure(list, row);
+  }
+
+  public static long sumUInt64(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumUInt64(list, row, errors);
+  }
+
+  public static FunctionValueException sumUInt64Failure(ValueAccess list, int row) {
+    return ListKernels.sumUInt64Failure(list, row);
+  }
+
+  public static long productUInt64(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productUInt64(list, row, errors);
+  }
+
+  public static FunctionValueException productUInt64Failure(ValueAccess list, int row) {
+    return ListKernels.productUInt64Failure(list, row);
+  }
+
+  public static int sumUInt32(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumUInt32(list, row, errors);
+  }
+
+  public static FunctionValueException sumUInt32Failure(ValueAccess list, int row) {
+    return ListKernels.sumUInt32Failure(list, row);
+  }
+
+  public static int productUInt32(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productUInt32(list, row, errors);
+  }
+
+  public static FunctionValueException productUInt32Failure(ValueAccess list, int row) {
+    return ListKernels.productUInt32Failure(list, row);
+  }
+
+  public static short sumUInt16(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumUInt16(list, row, errors);
+  }
+
+  public static FunctionValueException sumUInt16Failure(ValueAccess list, int row) {
+    return ListKernels.sumUInt16Failure(list, row);
+  }
+
+  public static short productUInt16(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productUInt16(list, row, errors);
+  }
+
+  public static FunctionValueException productUInt16Failure(ValueAccess list, int row) {
+    return ListKernels.productUInt16Failure(list, row);
+  }
+
+  public static byte sumUInt8(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.sumUInt8(list, row, errors);
+  }
+
+  public static FunctionValueException sumUInt8Failure(ValueAccess list, int row) {
+    return ListKernels.sumUInt8Failure(list, row);
+  }
+
+  public static byte productUInt8(ValueAccess list, int row, ErrorSink errors) {
+    return ListKernels.productUInt8(list, row, errors);
+  }
+
+  public static FunctionValueException productUInt8Failure(ValueAccess list, int row) {
+    return ListKernels.productUInt8Failure(list, row);
+  }
+
+  public static float sumFloat(ValueAccess list, int row) {
+    return ListKernels.sumFloat(list, row);
+  }
+
+  public static float productFloat(ValueAccess list, int row) {
+    return ListKernels.productFloat(list, row);
+  }
+
+  public static double sumDouble(ValueAccess list, int row) {
+    return ListKernels.sumDouble(list, row);
+  }
+
+  public static double productDouble(ValueAccess list, int row) {
+    return ListKernels.productDouble(list, row);
+  }
+
   public static boolean equals(
       ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
     return ListKernels.equal(left, leftRow, right, rightRow, comparator);

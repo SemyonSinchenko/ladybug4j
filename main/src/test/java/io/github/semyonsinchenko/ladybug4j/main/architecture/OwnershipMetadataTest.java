@@ -135,7 +135,6 @@ class OwnershipMetadataTest {
           owns("LBJ-function-aggregate-function", IMMUTABLE_PLAN),
           owns("LBJ-function-aggregate-entries", WORKER_LOCAL),
           owns("LBJ-function-byte-store", WORKER_LOCAL),
-          owns("LBJ-function-x87", WORKER_LOCAL),
           owns("LBJ-function-byte-string-view", BATCH_LOCAL),
           owns("LBJ-function-utf8-constant", IMMUTABLE_PLAN),
           owns("LBJ-function-utf8-constant-pool", IMMUTABLE_PLAN),

@@ -509,7 +509,7 @@ final class AggregateWorker implements AutoCloseable {
   private static boolean twoColumns(AggregateFunction function) {
     return switch (function.kind()) {
       case COUNT_STAR, COUNT -> false;
-      case SUM, AVG, MIN, MAX, PLUGIN -> true;
+      case SUM, AVG, MIN, MAX, PLUGIN, COLLECT -> true;
     };
   }
 
@@ -560,7 +560,10 @@ final class AggregateWorker implements AutoCloseable {
     for (int column = 0; column < (twoColumns(function) ? 2 : 1); column++) {
       int width = function.columnWidth(column);
       long start = base + function.columnStart(capacity, column);
-      boolean bitmap = column == 1 && function.kind() != AggregateKind.AVG;
+      boolean bitmap =
+          column == 1
+              && function.kind() != AggregateKind.AVG
+              && function.kind() != AggregateKind.COLLECT;
       long state = bitmap ? start + (row >>> 3) : start + row * width;
       if (save) {
         MemorySegment.copy(region, ValueLayout.JAVA_BYTE, state, bytes, at, width);

@@ -185,6 +185,47 @@ final class TemporalFolder {
         }
         yield new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_TZ, moved);
       }
+      case ZONE_HANDLE -> {
+        byte[] text = text(arguments.get(0));
+        MemorySegment segment = DatetimePattern.planText(text);
+        long zone = TemporalDefinitions.zoneHandle(segment, 0, text.length, errors);
+        if (errors.takeFailure()) {
+          throw TemporalDefinitions.zoneHandleFailure(segment, 0, text.length);
+        }
+        yield new BoundValue.IntegerValue(LogicalTypeId.INT64, zone);
+      }
+      case MONTHS_BETWEEN ->
+          new BoundValue.DoubleValue(
+              TemporalDefinitions.monthsBetween(
+                  micros(arguments.get(0)),
+                  micros(arguments.get(1)),
+                  ((BoundValue.BooleanValue) arguments.get(2)).value()));
+      case NEXT_DAY -> {
+        int days = ((BoundValue.DateValue) arguments.get(0)).days();
+        byte[] text = text(arguments.get(1));
+        MemorySegment segment = DatetimePattern.planText(text);
+        int next = TemporalDefinitions.nextDay(days, segment, 0, text.length, errors);
+        if (errors.takeFailure()) {
+          throw TemporalDefinitions.nextDayFailure(days, segment, 0, text.length);
+        }
+        yield new BoundValue.DateValue(next);
+      }
+      case MAKE_TIMESTAMP -> {
+        long[] fields = new long[5];
+        for (int i = 0; i < fields.length; i++) {
+          fields[i] = integer(arguments.get(i));
+        }
+        double seconds = ((BoundValue.DoubleValue) arguments.get(5)).value();
+        long zone = integer(arguments.get(6));
+        long instant =
+            TemporalDefinitions.makeTimestamp(
+                fields[0], fields[1], fields[2], fields[3], fields[4], seconds, zone, errors);
+        if (errors.takeFailure()) {
+          throw TemporalDefinitions.makeTimestampFailure(
+              fields[0], fields[1], fields[2], fields[3], fields[4], seconds, zone);
+        }
+        yield new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_TZ, instant);
+      }
       case PARSE_DATE_DEFAULT -> {
         byte[] text = text(arguments.get(0));
         MemorySegment segment = DatetimePattern.planText(text);
@@ -306,6 +347,7 @@ final class TemporalFolder {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -327,6 +369,7 @@ final class TemporalFolder {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           LIST_CREATION,
           ARRAY_VALUE,
           LIST_SIZE,
@@ -338,6 +381,19 @@ final class TemporalFolder {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,

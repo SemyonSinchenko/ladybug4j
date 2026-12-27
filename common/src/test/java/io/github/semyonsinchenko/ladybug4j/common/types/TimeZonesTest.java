@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -11,6 +15,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
+import java.time.zone.ZoneRulesProvider;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -104,6 +111,64 @@ class TimeZonesTest {
     assertEquals(-25_200, TimeZones.offsetAtInstant(TimeZones.resolve("PST"), july));
     assertEquals(0, TimeZones.offsetAtInstant(TimeZones.resolve("UT"), 0));
     assertEquals(0, TimeZones.offsetAtInstant(TimeZones.resolve("Z"), 0));
+  }
+
+  @Test
+  void handleOfTextAgreesWithResolve() {
+    List<String> names = new ArrayList<>(ZoneRulesProvider.getAvailableZoneIds());
+    names.addAll(ZoneId.SHORT_IDS.keySet());
+    names.addAll(
+        List.of(
+            "+5",
+            "+05",
+            "+0530",
+            "+05:30",
+            "+05:30:15",
+            "+053015",
+            "-18",
+            "+18",
+            "+18:01",
+            "+19",
+            "+5:30",
+            "+05:3",
+            "+05:",
+            "-00",
+            "UTC+3",
+            "GMT-08:00",
+            "UT+1",
+            "UTC",
+            "GMT",
+            "UT",
+            "Z",
+            "z",
+            "",
+            "+",
+            "UTC+",
+            "Europe/amsterdam",
+            "Europe/Amsterdam ",
+            " Asia/Tokyo",
+            "Asia/Tōkyō",
+            "PST8PDT",
+            "Etc/GMT-3",
+            "UTC+05:30:15x",
+            "GMT0"));
+    try (Arena arena = Arena.ofConfined()) {
+      for (String name : names) {
+        byte[] bytes = ("xx" + name).getBytes(StandardCharsets.UTF_8);
+        MemorySegment text = arena.allocate(bytes.length);
+        MemorySegment.copy(bytes, 0, text, ValueLayout.JAVA_BYTE, 0, bytes.length);
+        assertEquals(
+            expectedHandle(name), TimeZones.handleOf(text, 2, bytes.length - 2), "'" + name + "'");
+      }
+    }
+  }
+
+  private static long expectedHandle(String name) {
+    try {
+      return TimeZones.resolve(name);
+    } catch (DateTimeException unknown) {
+      return TimeZones.INVALID;
+    }
   }
 
   @Test

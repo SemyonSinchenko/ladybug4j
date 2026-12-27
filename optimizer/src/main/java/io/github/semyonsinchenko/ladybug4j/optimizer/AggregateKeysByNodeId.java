@@ -250,8 +250,9 @@ final class AggregateKeysByNodeId implements OptimizerRule {
       case SUM ->
           function.type().id() == LogicalTypeId.INT128
               || function.type().id() == LogicalTypeId.UINT128;
-      // A plugin's partial result is its finished value, not its state.
-      case AVG, PLUGIN -> false;
+      // A plugin's partial result is its finished value, not its state; partial COLLECT lists
+      // would need a list concatenation aggregate.
+      case AVG, PLUGIN, COLLECT -> false;
     };
   }
 
@@ -264,7 +265,7 @@ final class AggregateKeysByNodeId implements OptimizerRule {
           case COUNT_STAR, COUNT, SUM -> "SUM";
           case MIN -> "MIN";
           case MAX -> "MAX";
-          case AVG, PLUGIN -> throw new IllegalArgumentException(kind + " has no merge");
+          case AVG, PLUGIN, COLLECT -> throw new IllegalArgumentException(kind + " has no merge");
         };
     for (FunctionOverload overload : REGISTRY.lookup(name).orElseThrow().overloads()) {
       if (!overload.distinct() && overload.parameterTypes().equals(List.of(type))) {

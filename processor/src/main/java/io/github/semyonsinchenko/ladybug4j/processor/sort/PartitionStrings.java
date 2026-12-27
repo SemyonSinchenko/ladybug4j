@@ -79,12 +79,18 @@ public final class PartitionStrings implements ByteStore, AutoCloseable {
 
   @Override
   public long append(MemorySegment source, long offset, int length) {
+    long location = allocate(length);
+    MemorySegment.copy(source, offset, buffers.getLast(), location & 0xFFFFFFFFL, length);
+    return location;
+  }
+
+  @Override
+  public long allocate(int length) {
     if (buffers.isEmpty() || used + length > buffers.getLast().byteSize()) {
       long previous = buffers.isEmpty() ? FIRST_BUFFER_BYTES / 2 : buffers.getLast().byteSize();
       grow(Math.max(Math.min(previous * 2, maxBufferBytes), length));
     }
     int index = buffers.size() - 1;
-    MemorySegment.copy(source, offset, buffers.getLast(), used, length);
     long location = ((long) index << 32) | used;
     used += length;
     return location;

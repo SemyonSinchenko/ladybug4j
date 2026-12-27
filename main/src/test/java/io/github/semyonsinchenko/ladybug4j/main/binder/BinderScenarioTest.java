@@ -757,14 +757,11 @@ class BinderScenarioTest {
   }
 
   @Test
-  void listFunctionsAddedByV0221AreKnownButNotImplemented() {
-    for (String name : List.of("LIST_MIN", "LIST_MAX", "LIST_HAS_ANY")) {
-      UnsupportedFeatureException failure =
-          assertThrows(
-              UnsupportedFeatureException.class,
-              () -> bind("MATCH (p:Person) RETURN " + name + "(p.ID)"),
-              name);
-      assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId(), name);
+  void listFunctionsAddedByV0221BindOverListsOnly() {
+    for (String name : List.of("LIST_MIN", "LIST_MAX", "LIST_SORT")) {
+      bind("MATCH (p:Person) RETURN " + name + "([p.ID])");
+      assertThrows(
+          BinderException.class, () -> bind("MATCH (p:Person) RETURN " + name + "(p.ID)"), name);
     }
   }
 

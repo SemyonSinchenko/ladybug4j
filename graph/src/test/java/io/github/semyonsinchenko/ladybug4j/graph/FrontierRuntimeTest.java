@@ -742,6 +742,8 @@ class FrontierRuntimeTest {
           if (expected == null) expected = levels;
           else assertEquals(expected, levels);
           assertEquals(0, runtime.bitmapWordsTouched());
+          // Nodes 0 to 2 share the first page: setup does not grow with the table.
+          assertEquals(1, runtime.preparedPages());
         }
       }
     }

@@ -84,6 +84,26 @@ public final class KernelDescriptors {
           LogicalTypeId.TIMESTAMP_NS,
           LogicalTypeId.TIMESTAMP_TZ);
 
+  /** The element types of {@code LIST_SUM} and {@code LIST_PRODUCT}. */
+  private static final List<PhysicalTypeId> LIST_ARITHMETIC =
+      List.of(
+          PhysicalTypeId.INT64,
+          PhysicalTypeId.INT32,
+          PhysicalTypeId.INT16,
+          PhysicalTypeId.INT8,
+          PhysicalTypeId.UINT64,
+          PhysicalTypeId.UINT32,
+          PhysicalTypeId.UINT16,
+          PhysicalTypeId.UINT8,
+          PhysicalTypeId.FLOAT,
+          PhysicalTypeId.DOUBLE);
+
+  /** The definition-name suffixes of {@link #LIST_ARITHMETIC}, in its order. */
+  private static final List<String> LIST_ARITHMETIC_SUFFIXES =
+      List.of(
+          "Int64", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt16", "UInt8", "Float",
+          "Double");
+
   private static final List<KernelDescriptor> ALL = build();
 
   private KernelDescriptors() {}
@@ -669,6 +689,34 @@ public final class KernelDescriptors {
             ErrorBehavior.RUNTIME));
     table.add(
         temporal(
+            ScalarImplementation.MONTHS_BETWEEN,
+            "monthsBetween",
+            List.of(i64, i64, PhysicalTypeId.BOOL),
+            PhysicalTypeId.DOUBLE,
+            ErrorBehavior.NEVER));
+    table.add(
+        temporal(
+            ScalarImplementation.MAKE_TIMESTAMP,
+            "makeTimestamp",
+            List.of(i64, i64, i64, i64, i64, PhysicalTypeId.DOUBLE, i64),
+            i64,
+            ErrorBehavior.RUNTIME));
+    table.add(
+        temporal(
+            ScalarImplementation.NEXT_DAY,
+            "nextDay",
+            List.of(PhysicalTypeId.INT32, PhysicalTypeId.STRING),
+            PhysicalTypeId.INT32,
+            ErrorBehavior.RUNTIME));
+    table.add(
+        temporal(
+            ScalarImplementation.ZONE_HANDLE,
+            "zoneHandle",
+            List.of(PhysicalTypeId.STRING),
+            i64,
+            ErrorBehavior.RUNTIME));
+    table.add(
+        temporal(
             ScalarImplementation.INSTANT_TO_LOCAL,
             "instantToLocal",
             List.of(i64, i64),
@@ -1049,6 +1097,24 @@ public final class KernelDescriptors {
             text,
             ErrorBehavior.RUNTIME,
             computed));
+    String[] integerMethods = {
+      "int8ToText", "int16ToText", "int32ToText", "int64ToText",
+      "uint8ToText", "uint16ToText", "uint32ToText", "uint64ToText"
+    };
+    PhysicalTypeId[] integerTypes = {
+      PhysicalTypeId.INT8, PhysicalTypeId.INT16, PhysicalTypeId.INT32, PhysicalTypeId.INT64,
+      PhysicalTypeId.UINT8, PhysicalTypeId.UINT16, PhysicalTypeId.UINT32, PhysicalTypeId.UINT64
+    };
+    for (int i = 0; i < integerTypes.length; i++) {
+      table.add(
+          blobUuid(
+              ScalarImplementation.INTEGER_TO_TEXT,
+              integerMethods[i],
+              List.of(integerTypes[i]),
+              text,
+              ErrorBehavior.NEVER,
+              computed));
+    }
   }
 
   /** The regex functions, over SafeRE. */
@@ -1497,6 +1563,27 @@ public final class KernelDescriptors {
       table.add(aggregate(ScalarImplementation.MIN, List.of(type), type, "min_max"));
       table.add(aggregate(ScalarImplementation.MAX, List.of(type), type, "min_max"));
     }
+    // COLLECT: one descriptor per physical type its state stores; the result is a list.
+    for (PhysicalTypeId type :
+        List.of(
+            PhysicalTypeId.BOOL,
+            PhysicalTypeId.INT8,
+            PhysicalTypeId.INT16,
+            PhysicalTypeId.INT32,
+            PhysicalTypeId.INT64,
+            PhysicalTypeId.INT128,
+            PhysicalTypeId.UINT8,
+            PhysicalTypeId.UINT16,
+            PhysicalTypeId.UINT32,
+            PhysicalTypeId.UINT64,
+            PhysicalTypeId.UINT128,
+            PhysicalTypeId.FLOAT,
+            PhysicalTypeId.DOUBLE,
+            PhysicalTypeId.INTERVAL,
+            PhysicalTypeId.STRING)) {
+      table.add(
+          aggregate(ScalarImplementation.COLLECT, List.of(type), PhysicalTypeId.LIST, "collect"));
+    }
     // An unsigned width sums to UINT128, now a query type.
     for (PhysicalTypeId type : INTEGER_WIDTHS) {
       if (unsignedWidth(type)) {
@@ -1841,6 +1928,9 @@ public final class KernelDescriptors {
       ScalarImplementation implementation, List<LogicalType> inputs, LogicalType output) {
     if (implementation.isTemporalCast()) {
       return temporalCast(inputs.getFirst().id(), output.id());
+    }
+    if (implementation.choosesKernelByResult()) {
+      return lookup(implementation, List.of(PhysicalTypeId.LIST), output.physicalType());
     }
     List<PhysicalTypeId> physical = new ArrayList<>(inputs.size());
     boolean decimalInput = false;
@@ -2291,6 +2381,23 @@ public final class KernelDescriptors {
               WRITES_LIST,
               "src/function/list/list_range_function.cpp"));
     }
+    elementDescriptors(table);
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.LIST_REDUCE,
+            KernelMethod.NONE,
+            List.of(list, any),
+            any,
+            NullRule.PROPAGATE,
+            ErrorBehavior.RUNTIME,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            8,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            SWITCHES_DOMAIN,
+            "src/function/list/list_reduce.cpp",
+            List.of()));
     for (ScalarImplementation lambda :
         List.of(ScalarImplementation.LIST_TRANSFORM, ScalarImplementation.LIST_FILTER)) {
       table.add(
@@ -2670,12 +2777,28 @@ public final class KernelDescriptors {
       PhysicalTypeId outputType,
       String unfusableReason,
       String nativeSource) {
+    return listDescriptor(
+        implementation,
+        method,
+        inputTypes,
+        outputType,
+        implementation == ScalarImplementation.LIST_EXTRACT
+            || implementation == ScalarImplementation.RANGE,
+        unfusableReason,
+        nativeSource);
+  }
+
+  private static KernelDescriptor listDescriptor(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputTypes,
+      PhysicalTypeId outputType,
+      boolean fallible,
+      String unfusableReason,
+      String nativeSource) {
     boolean construction =
         implementation == ScalarImplementation.LIST_CREATION
             || implementation == ScalarImplementation.ARRAY_VALUE;
-    boolean fallible =
-        implementation == ScalarImplementation.LIST_EXTRACT
-            || implementation == ScalarImplementation.RANGE;
     return new KernelDescriptor(
         implementation,
         new KernelMethod("ListDefinitions", method),
@@ -2691,6 +2814,148 @@ public final class KernelDescriptors {
         unfusableReason,
         nativeSource,
         List.of());
+  }
+
+  /**
+   * The kernels over one list's own elements ({@code src/function/list}): ordering, deduplication,
+   * membership of a second list, extremes, joins, and the sums and products, one descriptor per
+   * element type, which a call's result type chooses ({@link #forTypes}).
+   */
+  private static void elementDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId list = PhysicalTypeId.LIST;
+    PhysicalTypeId string = PhysicalTypeId.STRING;
+    String sort = "src/function/list/list_sort_function.cpp";
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_SORT, "sort", List.of(list), list, WRITES_LIST, sort));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_SORT,
+            "sortWithOrder",
+            List.of(list, string),
+            list,
+            true,
+            WRITES_LIST,
+            sort));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_SORT,
+            "sortWithOrders",
+            List.of(list, string, string),
+            list,
+            true,
+            WRITES_LIST,
+            sort));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_REVERSE_SORT,
+            "reverseSort",
+            List.of(list),
+            list,
+            WRITES_LIST,
+            sort));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_REVERSE_SORT,
+            "reverseSortWithNullOrder",
+            List.of(list, string),
+            list,
+            true,
+            WRITES_LIST,
+            sort));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_DISTINCT,
+            "distinct",
+            List.of(list),
+            list,
+            WRITES_LIST,
+            "src/function/list/list_distinct_function.cpp"));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_UNIQUE,
+            "unique",
+            List.of(list),
+            PhysicalTypeId.INT64,
+            READS_ELEMENTS,
+            "src/function/list/list_unique_function.cpp"));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_ANY_VALUE,
+            "anyValue",
+            List.of(list),
+            PhysicalTypeId.ANY,
+            COPIES_ELEMENT,
+            "src/function/list/list_any_value_function.cpp"));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_HAS_ALL,
+            "hasAll",
+            List.of(list, list),
+            PhysicalTypeId.BOOL,
+            READS_ELEMENTS,
+            "src/function/list/list_has_all.cpp"));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_HAS_ANY,
+            "hasAny",
+            List.of(list, list),
+            PhysicalTypeId.BOOL,
+            READS_ELEMENTS,
+            "src/function/list/list_has_any.cpp"));
+    String aggregates = "src/function/list/list_agg_function.cpp";
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_MIN,
+            "min",
+            List.of(list),
+            PhysicalTypeId.ANY,
+            COPIES_ELEMENT,
+            aggregates));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_MAX,
+            "max",
+            List.of(list),
+            PhysicalTypeId.ANY,
+            COPIES_ELEMENT,
+            aggregates));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_TO_STRING,
+            "toText",
+            List.of(string, list),
+            string,
+            true,
+            READS_ELEMENTS,
+            "src/function/list/list_to_string_function.cpp"));
+    for (PhysicalTypeId element : LIST_ARITHMETIC) {
+      boolean checked = element != PhysicalTypeId.FLOAT && element != PhysicalTypeId.DOUBLE;
+      String suffix = listArithmeticSuffix(element);
+      table.add(
+          listDescriptor(
+              ScalarImplementation.LIST_SUM,
+              "sum" + suffix,
+              List.of(list),
+              element,
+              checked,
+              READS_ELEMENTS,
+              aggregates));
+      table.add(
+          listDescriptor(
+              ScalarImplementation.LIST_PRODUCT,
+              "product" + suffix,
+              List.of(list),
+              element,
+              checked,
+              READS_ELEMENTS,
+              aggregates));
+    }
+  }
+
+  /** The definition-name suffix of a {@code LIST_SUM} or {@code LIST_PRODUCT} element type. */
+  private static String listArithmeticSuffix(PhysicalTypeId element) {
+    return LIST_ARITHMETIC_SUFFIXES.get(LIST_ARITHMETIC.indexOf(element));
   }
 
   /** The {@code ListDefinitions} method of a whole-value comparison. */
@@ -3214,6 +3479,10 @@ public final class KernelDescriptors {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -3280,6 +3549,7 @@ public final class KernelDescriptors {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -3301,6 +3571,7 @@ public final class KernelDescriptors {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           LIST_CREATION,
           ARRAY_VALUE,
           LIST_SIZE,
@@ -3312,6 +3583,19 @@ public final class KernelDescriptors {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,

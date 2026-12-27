@@ -507,7 +507,7 @@ final class OperatorCompilation {
         boolean weighed =
             switch (step.kind()) {
               case COUNT_STAR, COUNT, SUM, AVG -> true;
-              case MIN, MAX, PLUGIN -> false;
+              case MIN, MAX, PLUGIN, COLLECT -> false;
             };
         if (!step.distinct() && weighed) {
           frame.multiplicity[a]++;

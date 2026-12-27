@@ -314,7 +314,7 @@ The plan SHALL support `Accumulate` of type `REGULAR` without a mark, materializ
 - **THEN** it holds only its accumulate type, its flat expressions, child, its spread-rows flag, and schema
 
 ### Requirement: Join kinds
-A hash join SHALL accept every `JoinType` (`INNER`, `LEFT`, `MARK`, `COUNT`), all printable; only a `MARK` join carries a mark expression. A `LEFT`, `MARK` or `COUNT` join keyed on a property value is valid in the plan, and physical mapping decides which value keys it executes (processor/id-hash-join "Supported hash join shape"); an `INNER` join with a value condition is invalid. A `LEFT` join's value condition from an unnested optional leg SHALL count as the applied equality conjunct of its two keys, in either operand order. A `LEFT` join SHALL require flat probe key groups (factorization flattens them and every build group but one key group), and every build expression it adds to the probe's scope SHALL be nullable.
+A hash join SHALL accept every `JoinType` (`INNER`, `LEFT`, `MARK`, `COUNT`), all printable; only a `MARK` join carries a mark expression. A `LEFT`, `MARK` or `COUNT` join keyed on a property value is valid in the plan, and physical mapping decides which value keys it executes (processor/id-hash-join "Supported hash join shape"); an `INNER` join with a value condition is valid only without node-ID keys (the optimizer's replacement of a cross product, optimizer/rules). A `LEFT` join's value condition from an unnested optional leg, and an `INNER` join's value condition, SHALL count as the applied equality conjunct of its two keys, in either operand order. A `LEFT` join SHALL require flat probe key groups (factorization flattens them and every build group but one key group), and every build expression it adds to the probe's scope SHALL be nullable.
 
 #### Scenario: Left and mark joins are printable and valid
 - **WHEN** a test constructs a `LEFT` hash join with flat probe keys, and a `MARK` hash join with its mark, and validates them at every checkpoint
@@ -365,6 +365,17 @@ A node scan SHALL support `PRIMARY_KEY_SCAN` with a constant primary-key equalit
 #### Scenario: Valid secondary index scan
 - **WHEN** a test turns the `p` scan of a person-by-first-name query into a secondary index scan on `Person_firstName_art` with key `"Justine"` and removes that equality filter
 - **THEN** every checkpoint admits the plan and the conjunct is counted as applied once
+
+### Requirement: Primary-key windows over several tables
+A full scan of a node over several tables SHALL carry a primary-key lookup candidate for an equality between a property that is the primary key of every scanned table and a non-null literal or a parameter. When a filter directly above the scan applies that equality and every table's primary-key index has the same costed access mode, the optimizer SHALL replace the candidate with `PrimaryKeyWindows` and keep the filter; each execution then looks the key up in every table's index and scans only the aligned 2,048-row window holding each found node (one morsel per found table, none for a null key). A candidate whose tables' modes differ, or whose index has no mode, SHALL keep the full scan. Native v0.22.1 scans every table instead.
+
+#### Scenario: Message lookup
+- **WHEN** `MATCH (n:A:B {id: $k}) RETURN label(n), n.id, n.x, n.y` runs over two tables of 10,000 nodes whose primary key `id` overlaps on [5000, 10000), with `k` 7000, 100, 14999, 20000, 2047, 2048 and NULL, in every execution tier with one and four workers
+- **THEN** the plan scans with `keyWindows` under its filter, a key in both tables reads two morsels, and the rows equal the full scan's: both nodes, one node of A, one of B, none, and none for NULL
+
+#### Scenario: Not every table's key
+- **WHEN** `MATCH (n:A:B {x: 3}) RETURN n.id` is planned and `x` is no primary key
+- **THEN** the scan keeps no key windows
 
 ### Requirement: Pushed property predicates
 Node scans and extensions SHALL carry pushed property predicates pairing one of the operator's own properties with comparisons against constants or `IS NULL`/`IS NOT NULL`; they are zone-map hints that MUST also be applied by a filter. An equality bound as a mixed exact comparison (function/numeric "Exact comparisons of mismatched exact types") SHALL NOT be pushed, nor be a primary-key lookup candidate, optional-leg lookup or secondary index key; its filter applies it.
@@ -512,6 +523,7 @@ A normalized single query SHALL be planned part by part into one plan: each part
 
 ### Requirement: Correlated matches join on shared node IDs
 A `MATCH` over a non-empty previous plan SHALL push into its graph the predicates over only its own variables that read no expression the previous plan has in scope (native `getDependentExprs`), and pull the others up as filters above the join; a predicate on a property of a carried node is therefore pulled up, whatever its comparison. If its graph binds node IDs the previous plan projects, it SHALL be planned in a new context and inner-hash-joined on them, a carried node planned by an ID-only scan capped at the previous plan's cardinality unless a pushed predicate equates it with a constant; otherwise it is cross-joined. A graph of only carried nodes and no relationship adds no join.
+The previous plan of a `MATCH` includes every earlier part's projection body, and exists for the first `MATCH` too when an `UNWIND` or a part without a `MATCH` precedes it. A variable that neither an operator's schema nor an enclosing list lambda binds is not evaluable at that operator, so no filter push-down moves a predicate reading an `UNWIND` variable or a `WITH` alias below the operator that produces it.
 
 #### Scenario: Correlated node
 - **WHEN** `MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) RETURN b.ID` is planned
@@ -524,6 +536,10 @@ A `MATCH` over a non-empty previous plan SHALL push into its graph the predicate
 #### Scenario: Predicate on a carried node's property
 - **WHEN** `MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) WHERE a.ID < 3 RETURN b.ID` is planned, and the same with `a.ID = 3`
 - **THEN** each predicate is a filter directly above the join (flattens aside), the build side scans `a` by ID only and has no filter, and over a graph the rows equal those of the predicate applied in the first part (`<`, `>=`, `<>`, `=`, `IN`, `STARTS WITH`, and a comparison with a new node's property)
+
+#### Scenario: Predicate on an UNWIND variable or a WITH alias
+- **WHEN** `UNWIND [933, 2, 7] AS x MATCH (r:Person) WHERE r.id = x RETURN x, r.name`, `UNWIND [[933, 5], [5, 933]] AS pair WITH pair[1] AS x MATCH (r:Person) WHERE r.id = x RETURN x`, and `WITH [933, 7] AS ids UNWIND [[ids[1], ids[2]]] AS pair WITH ids, pair[1] AS a, pair[2] AS b MATCH (r:Person), (s:Person) WHERE r.id = a AND s.id = b RETURN r.name, s.name` run in every tier with 1 and 4 workers
+- **THEN** each predicate is a filter above the cross product with the `UNWIND` side, the rows are those of the predicate applied row by row, and a conjunct over only the new graph's variables (`r.id > 5`) still filters the scan
 
 #### Scenario: Re-matching only the carried node
 - **WHEN** `MATCH (a:Person) WITH a MATCH (a) RETURN a.ID` is planned
@@ -623,7 +639,7 @@ The correlated expressions of an optional leg or subquery SHALL be every express
 - **THEN** the first's correlated expressions are `a.ID`, correlated although it shares no node, and the second's include `a.ID` and `a._ID`
 
 ### Requirement: Decorrelation strategy
-A subquery without correlated expressions SHALL be planned standalone, followed by a keyless aggregate of its `COUNT_STAR` (and for `EXISTS` a projection `COUNT_STAR() > 0`), joined by a `REGULAR` cross product. A correlated one SHALL be unnested when the predicate pull-up analysis allows it (an optional leg also needs every correlated node constant-filtered or a join condition between variables); a leg eligible for a primary-key lookup is unsupported; others use an expressions scan.
+A subquery without correlated expressions SHALL be planned standalone, followed by a keyless aggregate of its `COUNT_STAR` (and for `EXISTS` a projection `COUNT_STAR() > 0`), joined by a `REGULAR` cross product. A correlated one SHALL be unnested when the predicate pull-up analysis allows it (an optional leg also needs every correlated node constant-filtered or a join condition between variables; a side that reads an `UNWIND` variable or a `WITH` alias is not constant); a leg eligible for a primary-key lookup is unsupported; others use an expressions scan.
 
 #### Scenario: Common optional shape is correlated
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID` is planned
@@ -632,6 +648,10 @@ A subquery without correlated expressions SHALL be planned standalone, followed 
 #### Scenario: Constant-filtered correlated node unnests
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE a.ID = 933 RETURN b.ID` is planned
 - **THEN** the leg is unnested
+
+#### Scenario: Equality with an UNWIND variable is not constant
+- **WHEN** `UNWIND [933, 7] AS x MATCH (r:Person {id: x}) OPTIONAL MATCH (r)-[:KNOWS]->(f:Person) RETURN r.name, count(f)` runs, whose leg repeats the inline equality `r.id = x`
+- **THEN** the leg is not unnested on it as a constant filter, and the query returns each matched person with its friend count
 
 #### Scenario: Primary-key lookup leg
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (b:Person) WHERE b.ID = a.ID RETURN b.ID` is planned

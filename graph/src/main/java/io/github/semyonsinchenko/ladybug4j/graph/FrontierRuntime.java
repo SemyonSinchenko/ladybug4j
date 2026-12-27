@@ -56,6 +56,13 @@ public final class FrontierRuntime implements AutoCloseable {
   }
 
   private static final long STAMP_STRIDE = 1L << 31;
+
+  /**
+   * Node arrays are zeroed lazily, one page of {@code 1 << PAGE_SHIFT} offsets on its first touch,
+   * so a run that reaches few nodes zeroes (and faults in) only their pages, not the whole table.
+   */
+  private static final int PAGE_SHIFT = 9;
+
   private static final long RECORD_POSITION_MASK = (1L << 40) - 1;
   private static final int MAX_RECORD_BUFFERS = 1 << 23;
   private final RecursiveGraph graph;
@@ -395,7 +402,11 @@ public final class FrontierRuntime implements AutoCloseable {
       }
       buildingDense = false;
       buildingEntries = 0;
-      if (direction != Direction.TOP_DOWN && bottomUpCapable && degrees == null) buildDegrees();
+      if (direction != Direction.TOP_DOWN && bottomUpCapable) {
+        // A bottom-up level reads the stamps of every node, so every page must be zeroed.
+        for (Node node : nodes) node.prepareAll();
+        if (degrees == null) buildDegrees();
+      }
       visitedEdges = visitedNodes = frontierEdges = 0;
       initialize(sources);
       entries = buildingEntries;
@@ -486,6 +497,7 @@ public final class FrontierRuntime implements AutoCloseable {
         throw new IllegalArgumentException("sources multiplicity: null");
       long value = policy.trackMultiplicity() ? sources.vector(1).getLong(row) : 1;
       if (value < 1) throw new IllegalArgumentException("sources multiplicity");
+      node.prepare(offset);
       boolean exists = get(node.stamps, offset) == stamp;
       if (!exists) {
         put(node.stamps, offset, stamp);
@@ -900,6 +912,7 @@ public final class FrontierRuntime implements AutoCloseable {
     for (int i = 0; i < bucket.size; i++) {
       if ((i & (vectorCapacity - 1)) == 0 && stop(current)) return false;
       long offset = get(data, i);
+      node.prepare(offset);
       boolean exists = get(node.stamps, offset) == stamp;
       if (!exists && node.visited != null && get(node.visited, offset) == epoch) continue;
       if (!exists) {
@@ -1027,6 +1040,15 @@ public final class FrontierRuntime implements AutoCloseable {
     return bitmapWordsTouched;
   }
 
+  /** Node-array pages zeroed so far over every table; a run zeroes the pages it touches. */
+  long preparedPages() {
+    long pages = 0;
+    for (Node node : nodes) {
+      for (byte flag : node.prepared) pages += flag;
+    }
+    return pages;
+  }
+
   int partitionCount() {
     return partitionTable.length;
   }
@@ -1073,7 +1095,9 @@ public final class FrontierRuntime implements AutoCloseable {
   /** Head of one node's parent list for the current recording run, or -1 when unreached. */
   long nodeHead(int table, long offset) {
     Node node = nodes[table];
-    return get(node.headEpoch, offset) == epoch ? get(node.head, offset) : -1;
+    return node.isPrepared(offset) && get(node.headEpoch, offset) == epoch
+        ? get(node.head, offset)
+        : -1;
   }
 
   int sourceTableIndex() {
@@ -1109,7 +1133,11 @@ public final class FrontierRuntime implements AutoCloseable {
     if (node.visited == null) {
       throw new IllegalStateException("reached: only first-visit runs track visited nodes");
     }
-    return epoch != 0 && offset >= 0 && offset < node.size && get(node.visited, offset) == epoch;
+    return epoch != 0
+        && offset >= 0
+        && offset < node.size
+        && node.isPrepared(offset)
+        && get(node.visited, offset) == epoch;
   }
 
   private ParentBuffer recordBuffer(long record) {
@@ -1297,6 +1325,10 @@ public final class FrontierRuntime implements AutoCloseable {
     final MemorySegment[] bits = new MemorySegment[2];
     final MemorySegment[] multiplicity;
     final MemorySegment[][] states;
+    // One flag per page: whether its stamps, visited epochs and parent epochs were zeroed. A page
+    // lies inside one partition, whose single writer sets the flag; levels publish it.
+    final byte[] prepared;
+    boolean allPrepared;
 
     Node(long size, long span, int partitionBase) {
       this.size = size;
@@ -1312,11 +1344,12 @@ public final class FrontierRuntime implements AutoCloseable {
       long nodeBytes = Math.multiplyExact(size, 8);
       long bitmapBytes = Math.multiplyExact(ceil(size, 64), 8);
       allocation =
-          ScratchBuffers.allocate(
+          ScratchBuffers.allocateUnzeroed(
               Math.addExact(
                   Math.multiplyExact(nodeBytes, arrays), Math.multiplyExact(bitmapBytes, 2)),
               governor,
               scope);
+      prepared = new byte[Math.toIntExact(ceil(size, 1L << PAGE_SHIFT))];
       MemorySegment data = allocation.segment();
       long position = 0;
       stamps = data.asSlice(position, nodeBytes);
@@ -1342,8 +1375,39 @@ public final class FrontierRuntime implements AutoCloseable {
       if (headEpoch != null) position += nodeBytes;
       for (int p = 0; p < 2; p++) {
         bits[p] = data.asSlice(position, bitmapBytes);
+        bits[p].fill((byte) 0);
         position += bitmapBytes;
       }
+    }
+
+    /**
+     * Zeroes the page of {@code offset} on its first touch; multiplicities, states and parent heads
+     * are written before they are read.
+     */
+    void prepare(long offset) {
+      int page = (int) (offset >>> PAGE_SHIFT);
+      if (prepared[page] == 0) preparePage(page);
+    }
+
+    boolean isPrepared(long offset) {
+      return prepared[(int) (offset >>> PAGE_SHIFT)] != 0;
+    }
+
+    void prepareAll() {
+      if (allPrepared) return;
+      for (int page = 0; page < prepared.length; page++) {
+        if (prepared[page] == 0) preparePage(page);
+      }
+      allPrepared = true;
+    }
+
+    private void preparePage(int page) {
+      long start = ((long) page << PAGE_SHIFT) * 8;
+      long bytes = Math.min(1L << PAGE_SHIFT, size - ((long) page << PAGE_SHIFT)) * 8;
+      stamps.asSlice(start, bytes).fill((byte) 0);
+      if (visited != null) visited.asSlice(start, bytes).fill((byte) 0);
+      if (headEpoch != null) headEpoch.asSlice(start, bytes).fill((byte) 0);
+      prepared[page] = 1;
     }
 
     void close() {

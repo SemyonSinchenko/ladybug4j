@@ -295,7 +295,9 @@ final class OptionalLegs {
 
   /**
    * Native {@code isRoutableConstantEquality}: an equality with one side that reads no variable,
-   * whose other side reads only the leg's own nodes and relationships.
+   * whose other side reads only the leg's own nodes and relationships. A side reading an {@code
+   * UNWIND} variable or a {@code WITH} alias (a variable expression) is not constant: the leg's own
+   * plan does not bind it.
    */
   static boolean isRoutableConstantEquality(BoundExpression predicate, List<QueryGraph> graphs) {
     if (predicate.expressionType() != ExpressionType.EQUALS) {
@@ -313,13 +315,25 @@ final class OptionalLegs {
     boolean constantSide = false;
     for (BoundExpression side : predicate.children()) {
       Set<String> variables = PlanBuilder.variables(side);
-      if (variables.isEmpty()) {
+      if (variables.isEmpty() && !readsVariable(side)) {
         constantSide = true;
       } else if (!inner.containsAll(variables)) {
         return false;
       }
     }
     return constantSide;
+  }
+
+  private static boolean readsVariable(BoundExpression expression) {
+    if (expression instanceof BoundExpression.VariableExpression) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (readsVariable(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

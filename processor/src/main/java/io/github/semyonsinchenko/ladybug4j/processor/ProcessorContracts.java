@@ -564,7 +564,9 @@ public final class ProcessorContracts {
           "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE"
               + " comparisons and string equality as storage predicates, semi-mask morsel skips and"
               + " row intersection, non-empty batches only; in a multi-table scan a property"
-              + " some tables lack reads as null from them, as native INVALID_COLUMN_ID");
+              + " some tables lack reads as null from them, as native INVALID_COLUMN_ID; a"
+              + " primary-key equality over several tables reads only the window of each table's"
+              + " index lookup");
 
   /** PrimaryKeyScanNodeTable. */
   public static final SupportEntry PRIMARY_KEY_SCAN_NODE_TABLE =
@@ -891,7 +893,9 @@ public final class ProcessorContracts {
               + " width, INT128, UINT128 and SERIAL (unsigned inputs as a checked UINT128 sum),"
               + " AVG over every integer width, INT128, UINT128 and SERIAL, SUM and AVG over FLOAT"
               + " and DOUBLE, MIN and MAX over BOOL, every integer width, INT128, UINT128, SERIAL,"
-              + " FLOAT, DOUBLE, DATE, and STRING, and the DISTINCT form of each, with"
+              + " FLOAT, DOUBLE, DATE, and STRING, COLLECT over the same scalar types plus"
+              + " INTERVAL, BLOB and UUID (an empty list for no non-null input; elements in the"
+              + " group's run store), and the DISTINCT form of each, with"
               + " native result"
               + " types, null and empty-input semantics, and multiplicity over factorized input;"
               + " group keys of the QUERY types with null as one group; a node or relationship"

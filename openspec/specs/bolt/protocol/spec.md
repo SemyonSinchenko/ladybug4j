@@ -14,15 +14,19 @@ The Bolt protocol SHALL live in the optional subproject `bolt` (module `io.githu
 - **THEN** the session answers every message in order into the output stream, without any network
 
 ### Requirement: Bolt result format
-The `bolt` result format SHALL write each result row as one complete, chunk-framed Bolt `RECORD` message, encoded straight from the engine's column views with no Java object per row, into units of at most 1,024 records that close once their bytes reach 64 KiB, each unit holding the end offset of every record. A unit's bytes SHALL be leased from the result's memory and counted as copied bytes. Before the statement runs, the format SHALL reject a column of type `UINT64`, `INT128`, `UINT128`, `DECIMAL`, `ANY` or `POINTER`, or a map whose keys are not strings, at any nesting depth, with `LBJ-bolt-column-type`.
+The `bolt` result format SHALL write each result row as one complete, chunk-framed Bolt `RECORD` message, encoded straight from the engine's column views with no Java object per row, into units of at most 1,024 records that close once their bytes reach 64 KiB, each unit holding the end offset of every record. A unit's bytes SHALL be leased from the result's memory and counted as copied bytes. Before the statement runs, the format SHALL reject a column of type `DECIMAL`, `ANY` or `POINTER`, or a map whose keys are not strings, at any nesting depth, with `LBJ-bolt-column-type`. `UINT64`, `INT128` and `UINT128` values SHALL be Bolt Integers value by value; a value outside the signed 64-bit range SHALL fail the stream with `LBJ-bolt-column-type` naming its column and the value in decimal.
 
 #### Scenario: Rows arrive as Bolt values
 - **WHEN** a query returns a node, a relationship, a one-hop path and a `DATE` from the `benchmark-small` fixture through a Bolt session
 - **THEN** the record holds a `Node` with its labels, its properties and an element id `"<tableId>:<offset>"` that matches its integer id `tableId << 48 | offset`, a `Relationship` of eight fields whose start id is that node's, a `Path` of two nodes, one unbound relationship and indices `[1, 1]`, and a `Date`
 
 #### Scenario: Unencodable columns fail before the query runs
-- **WHEN** a Bolt `RUN` returns a `UINT64` column
+- **WHEN** a Bolt `RUN` returns a `DECIMAL` column
 - **THEN** the `RUN` is answered by a `FAILURE` with `Neo.ClientError.Statement.UnsupportedOperationError` and no record is produced
+
+#### Scenario: Wide integers while they fit
+- **WHEN** a Bolt session pulls `sum` over `[1, 2, 3]` (an `INT128`), a `UINT64` 7, an `INT128` -5 and a `UINT128` 9, and then `CAST(9223372036854775807 AS INT128) + 1 AS big`
+- **THEN** the first record holds the Integers 6, 7, -5 and 9, and the second pull is answered by a `FAILURE` with `Neo.ClientError.Statement.UnsupportedOperationError` whose message names column `big` and the value 9223372036854775808
 
 #### Scenario: Encoding allocates nothing per row
 - **WHEN** rows of `INT64`, `STRING`, `INTERNAL_ID` and `DATE` columns are encoded repeatedly after warm-up

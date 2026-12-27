@@ -1299,11 +1299,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         long size = operator.graph().nodes().get(table).maxOffset() + 1;
         SemiMask mask = inputMask == null ? null : inputMask[table];
         NodeTableSource nodeTable = operator.nodeTables()[table];
-        for (long offset = 0; offset < size; offset++) {
-          if (mask != null && !mask.isMasked(offset)) continue;
-          if (!nodeTable.isVisible(offset)) continue;
-          if (runner.control().stopRequested()) return;
-          consumer.accept(table, offset);
+        // A masked run jumps from one masked offset to the next instead of testing every offset.
+        long offset = mask == null ? 0 : mask.nextMasked(0, size);
+        while (offset >= 0 && offset < size) {
+          if (nodeTable.isVisible(offset)) {
+            if (runner.control().stopRequested()) return;
+            consumer.accept(table, offset);
+          }
+          offset = mask == null ? offset + 1 : mask.nextMasked(offset + 1, size);
         }
       }
     }

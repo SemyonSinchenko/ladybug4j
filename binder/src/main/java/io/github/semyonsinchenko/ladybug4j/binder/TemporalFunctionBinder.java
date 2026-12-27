@@ -20,6 +20,7 @@ import java.time.DayOfWeek;
 import java.time.Month;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -84,7 +85,50 @@ final class TemporalFunctionBinder {
           "MONTHNAME",
           "DATE_FORMAT",
           "TO_DATE",
-          "TO_TIMESTAMP");
+          "TO_TIMESTAMP",
+          "DATE_ADD",
+          "DATEADD",
+          "DATE_SUB",
+          "DATEDIFF",
+          "DATE_DIFF",
+          "ADD_MONTHS",
+          "MONTHS_BETWEEN",
+          "NEXT_DAY",
+          "TRUNC",
+          "MAKE_TIMESTAMP",
+          "UNIX_TIMESTAMP",
+          "TO_UNIX_TIMESTAMP",
+          "FROM_UNIXTIME");
+
+  private static final Set<LogicalTypeId> WHOLE_NUMBERS =
+      EnumSet.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.SERIAL);
+
+  private static final Set<LogicalTypeId> NUMBERS =
+      EnumSet.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.DOUBLE,
+          LogicalTypeId.FLOAT,
+          LogicalTypeId.DECIMAL);
+
+  /** Spark's default pattern of {@code unix_timestamp} and {@code from_unixtime}. */
+  private static final String DEFAULT_PATTERN = "yyyy-MM-dd HH:mm:ss";
 
   private static final LogicalType INT32 = LogicalType.of(LogicalTypeId.INT32);
   private static final LogicalType INT64 = LogicalType.of(LogicalTypeId.INT64);
@@ -214,6 +258,28 @@ final class TemporalFunctionBinder {
       case "DATE_FORMAT" -> dateFormat(name, parsed, args);
       case "TO_DATE" -> toDate(name, parsed, args);
       case "TO_TIMESTAMP" -> toTimestamp(name, parsed, args);
+      case "DATE_ADD", "DATEADD" -> dayStep(name, "+", parsed, args);
+      case "DATE_SUB" -> dayStep(name, "-", parsed, args);
+      case "DATEDIFF", "DATE_DIFF" -> dateDiff(name, parsed, args);
+      case "ADD_MONTHS" -> addMonths(name, parsed, args);
+      case "MONTHS_BETWEEN" -> monthsBetween(name, parsed, args);
+      case "NEXT_DAY" -> {
+        require(name, parsed, args, 2);
+        yield call(
+            name,
+            "_NEXT_DAY",
+            List.of(
+                sparkDate(name, args.get(0), parsed),
+                binder.implicitCast(args.get(1), LogicalType.STRING)),
+            DATE,
+            parsed,
+            args);
+      }
+      case "TRUNC" -> truncDate(name, parsed, args);
+      case "MAKE_TIMESTAMP" -> makeTimestamp(name, parsed, args);
+      case "UNIX_TIMESTAMP" -> unixTimestamp(name, true, parsed, args);
+      case "TO_UNIX_TIMESTAMP" -> unixTimestamp(name, false, parsed, args);
+      case "FROM_UNIXTIME" -> fromUnixTime(name, parsed, args);
       default -> throw new IllegalStateException("no temporal binder for " + name);
     };
   }
@@ -305,13 +371,13 @@ final class TemporalFunctionBinder {
 
   /**
    * Spark's {@code from_utc_timestamp} and {@code to_utc_timestamp}: they shift the stored instant
-   * by the offset of a constant zone, independently of the session zone. A wall-clock argument
-   * first converts to an instant through the session zone.
+   * by the offset of a zone, constant or per row, independently of the session zone. A wall-clock
+   * argument first converts to an instant through the session zone.
    */
   private BoundExpression shiftUtc(
       String name, String kernel, ParsedFunctionExpression parsed, List<BoundExpression> args) {
     require(name, parsed, args, 2);
-    BoundExpression zone = zoneLiteral(name, args.get(1), parsed);
+    BoundExpression zone = zoneArgument(name, args.get(1), parsed);
     return call(
         name,
         kernel,
@@ -330,12 +396,12 @@ final class TemporalFunctionBinder {
     boolean hasSource = args.size() == 3;
     BoundExpression source =
         hasSource
-            ? zoneLiteral(name, args.get(0), parsed)
+            ? zoneArgument(name, args.get(0), parsed)
             : binder.literal(
                 new BoundValue.IntegerValue(LogicalTypeId.INT64, state.timeZone),
                 INT64,
                 parsed.span());
-    BoundExpression target = zoneLiteral(name, args.get(hasSource ? 1 : 0), parsed);
+    BoundExpression target = zoneArgument(name, args.get(hasSource ? 1 : 0), parsed);
     BoundExpression value = args.getLast();
     LogicalTypeId id = value.type().id();
     if (id != LogicalTypeId.ANY && id != LogicalTypeId.DATE && !TimestampText.isTimestamp(id)) {
@@ -348,6 +414,29 @@ final class TemporalFunctionBinder {
     BoundExpression instant =
         call(name, "_LOCAL_TO_INSTANT", List.of(source, wallClock), TIMESTAMP_TZ, parsed, args);
     return call(name, "_INSTANT_TO_LOCAL", List.of(target, instant), TIMESTAMP, parsed, args);
+  }
+
+  /**
+   * The handle of a zone argument: a constant name resolves here, a column's names per row through
+   * {@code _ZONE_HANDLE}, which fails on a name that is no zone.
+   */
+  private BoundExpression zoneArgument(
+      String name, BoundExpression zone, ParsedFunctionExpression parsed) {
+    if (zone instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.StringValue) {
+      return zoneLiteral(name, zone, parsed);
+    }
+    LogicalTypeId id = zone.type().id();
+    if (id != LogicalTypeId.STRING && id != LogicalTypeId.ANY) {
+      throw mismatch(name, List.of(zone), parsed);
+    }
+    return call(
+        name,
+        "_ZONE_HANDLE",
+        List.of(binder.implicitCast(zone, LogicalType.STRING)),
+        INT64,
+        parsed,
+        List.of(zone));
   }
 
   /** The handle of a constant zone name, as an {@code INT64} literal. */
@@ -401,9 +490,18 @@ final class TemporalFunctionBinder {
   private BoundExpression dateFormat(
       String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
     require(name, parsed, args, 2);
-    BoundExpression pattern = binder.implicitCast(args.get(1), LogicalType.STRING);
+    return formatted(
+        name, args.get(0), binder.implicitCast(args.get(1), LogicalType.STRING), parsed, args);
+  }
+
+  /** {@code value} formatted by {@code pattern}, named after the written arguments. */
+  private BoundExpression formatted(
+      String name,
+      BoundExpression value,
+      BoundExpression pattern,
+      ParsedFunctionExpression parsed,
+      List<BoundExpression> args) {
     DatetimePattern compiled = checkedPattern(pattern, parsed);
-    BoundExpression value = args.get(0);
     LogicalTypeId id = value.type().id();
     if (id != LogicalTypeId.ANY && id != LogicalTypeId.DATE && !TimestampText.isTimestamp(id)) {
       throw mismatch(name, List.of(value), parsed);
@@ -433,6 +531,229 @@ final class TemporalFunctionBinder {
         LogicalType.STRING,
         parsed,
         args);
+  }
+
+  /** Spark's {@code date_add} and {@code date_sub}: whole days, through {@code DATE ± INT64}. */
+  private BoundExpression dayStep(
+      String name, String operator, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    require(name, parsed, args, 2);
+    return call(
+        name,
+        operator,
+        List.of(sparkDate(name, args.get(0), parsed), wholeNumber(name, args.get(1), parsed)),
+        DATE,
+        parsed,
+        args);
+  }
+
+  /** Spark's {@code datediff(end, start)}: an {@code INT32} count of days, checked. */
+  private BoundExpression dateDiff(
+      String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    require(name, parsed, args, 2);
+    BoundExpression days =
+        call(
+            name,
+            "-",
+            List.of(sparkDate(name, args.get(0), parsed), sparkDate(name, args.get(1), parsed)),
+            INT64,
+            parsed,
+            args);
+    return binder.forceCast(days, INT32).withAlias(rendering(name, args));
+  }
+
+  /** Spark's {@code add_months}: {@code DATE + INTERVAL}, clamping to the month's last day. */
+  private BoundExpression addMonths(
+      String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    require(name, parsed, args, 2);
+    BoundExpression months =
+        call(
+            name,
+            "_INTERVAL_OF",
+            List.of(
+                unitLiteral(TemporalMath.MONTH, parsed), wholeNumber(name, args.get(1), parsed)),
+            LogicalType.of(LogicalTypeId.INTERVAL),
+            parsed,
+            args);
+    return call(
+        name, "+", List.of(sparkDate(name, args.get(0), parsed), months), DATE, parsed, args);
+  }
+
+  /** Spark's {@code months_between(t1, t2[, roundOff])} over wall-clock values. */
+  private BoundExpression monthsBetween(
+      String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    if (args.size() != 2 && args.size() != 3) {
+      throw mismatch(name, args, parsed);
+    }
+    BoundExpression roundOff =
+        args.size() == 3
+            ? binder.implicitCast(args.get(2), LogicalType.BOOL)
+            : binder.literal(new BoundValue.BooleanValue(true), LogicalType.BOOL, parsed.span());
+    return call(
+        name,
+        "_MONTHS_BETWEEN",
+        List.of(
+            wallClock(name, args.get(0), parsed), wallClock(name, args.get(1), parsed), roundOff),
+        LogicalType.of(LogicalTypeId.DOUBLE),
+        parsed,
+        args);
+  }
+
+  /** Spark's {@code trunc(date, unit)}: a {@code DATE} to its year, quarter, month or week. */
+  private BoundExpression truncDate(
+      String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    require(name, parsed, args, 2);
+    String text = constantUnit(name, args.get(1), parsed);
+    BoundExpression date = sparkDate(name, args.get(0), parsed);
+    int unit = TemporalMath.truncUnit(text);
+    boolean dateUnit =
+        unit == TemporalMath.YEAR
+            || unit == TemporalMath.QUARTER
+            || unit == TemporalMath.MONTH
+            || unit == TemporalMath.WEEK;
+    rejectUnit(dateUnit ? unit : TemporalMath.UNKNOWN_UNIT, text, date, parsed);
+    return call(
+        name, "_TEMPORAL_TRUNC", List.of(unitLiteral(unit, parsed), date), DATE, parsed, args);
+  }
+
+  /**
+   * Spark's {@code make_timestamp(year, month, day, hour, min, sec[, zone])}: an instant of the
+   * wall-clock fields in the zone, the session zone by default.
+   */
+  private BoundExpression makeTimestamp(
+      String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    if (args.size() != 6 && args.size() != 7) {
+      throw mismatch(name, args, parsed);
+    }
+    List<BoundExpression> children = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      children.add(wholeNumber(name, args.get(i), parsed));
+    }
+    BoundExpression seconds = args.get(5);
+    LogicalTypeId id = seconds.type().id();
+    if (id != LogicalTypeId.ANY && !NUMBERS.contains(id)) {
+      throw mismatch(name, List.of(seconds), parsed);
+    }
+    children.add(binder.forceCast(seconds, LogicalType.of(LogicalTypeId.DOUBLE)));
+    children.add(args.size() == 7 ? zoneArgument(name, args.get(6), parsed) : zone(parsed));
+    return call(name, "_MAKE_TIMESTAMP", children, TIMESTAMP_TZ, parsed, args);
+  }
+
+  /**
+   * Spark's {@code unix_timestamp([value[, pattern]])} and {@code to_unix_timestamp}: floored epoch
+   * seconds of an instant, of text parsed by the pattern, or, without arguments, of the query's
+   * current time. A wall-clock value is an instant in the session zone, as for {@code
+   * unix_seconds}.
+   */
+  private BoundExpression unixTimestamp(
+      String name,
+      boolean currentByDefault,
+      ParsedFunctionExpression parsed,
+      List<BoundExpression> args) {
+    if (args.isEmpty() && currentByDefault) {
+      return binder
+          .literal(
+              new BoundValue.IntegerValue(
+                  LogicalTypeId.INT64,
+                  Math.floorDiv(state.currentMicros(), TemporalMath.MICROS_PER_SECOND)),
+              INT64,
+              parsed.span())
+          .withAlias(name + "()");
+    }
+    if (args.isEmpty() || args.size() > 2) {
+      throw mismatch(name, args, parsed);
+    }
+    BoundExpression value = args.get(0);
+    BoundExpression instant;
+    if (value.type().id() == LogicalTypeId.STRING) {
+      BoundExpression pattern =
+          args.size() == 2
+              ? binder.implicitCast(args.get(1), LogicalType.STRING)
+              : stringLiteral(DEFAULT_PATTERN, parsed);
+      instant = toTimestamp(name, parsed, List.of(value, pattern));
+    } else {
+      instant = instant(name, value, parsed);
+    }
+    return call(
+        name,
+        "_TO_EPOCH",
+        List.of(unitLiteral(TemporalMath.EPOCH_SECONDS, parsed), instant),
+        INT64,
+        parsed,
+        args);
+  }
+
+  /** Spark's {@code from_unixtime(seconds[, pattern])}: epoch seconds as session-zone text. */
+  private BoundExpression fromUnixTime(
+      String name, ParsedFunctionExpression parsed, List<BoundExpression> args) {
+    if (args.size() != 1 && args.size() != 2) {
+      throw mismatch(name, args, parsed);
+    }
+    // Folded first, so a constant reaches the formatter as a literal.
+    BoundExpression instant =
+        binder.foldIfConstant(
+            call(
+                name,
+                "_FROM_EPOCH",
+                List.of(
+                    unitLiteral(TemporalMath.EPOCH_SECONDS, parsed),
+                    wholeNumber(name, args.get(0), parsed)),
+                TIMESTAMP_TZ,
+                parsed,
+                args));
+    BoundExpression pattern =
+        args.size() == 2
+            ? binder.implicitCast(args.get(1), LogicalType.STRING)
+            : stringLiteral(DEFAULT_PATTERN, parsed);
+    return formatted(name, instant, pattern, parsed, args);
+  }
+
+  private LiteralExpression stringLiteral(String text, ParsedFunctionExpression parsed) {
+    return binder.literal(
+        new BoundValue.StringValue(state.constants.encode(text)),
+        LogicalType.STRING,
+        parsed.span());
+  }
+
+  /** A whole number argument as {@code INT64}; Spark's day and month counts are integers. */
+  private BoundExpression wholeNumber(
+      String name, BoundExpression value, ParsedFunctionExpression parsed) {
+    LogicalTypeId id = value.type().id();
+    if (id != LogicalTypeId.ANY && !WHOLE_NUMBERS.contains(id)) {
+      throw mismatch(name, List.of(value), parsed);
+    }
+    return binder.implicitCast(value, INT64);
+  }
+
+  /** A Spark date argument: a {@code DATE}, a timestamp's date, or text cast to a date. */
+  private BoundExpression sparkDate(
+      String name, BoundExpression value, ParsedFunctionExpression parsed) {
+    LogicalTypeId id = value.type().id();
+    if (id == LogicalTypeId.DATE) {
+      return value;
+    }
+    if (TimestampText.isTimestamp(id)) {
+      return binder.forceCast(value, DATE);
+    }
+    if (id == LogicalTypeId.ANY) {
+      return binder.implicitCast(value, DATE);
+    }
+    if (id == LogicalTypeId.STRING) {
+      return binder.forceCast(value, DATE);
+    }
+    throw mismatch(name, List.of(value), parsed);
+  }
+
+  /** A wall-clock {@code TIMESTAMP}: an instant through the session zone, a date at midnight. */
+  private BoundExpression wallClock(
+      String name, BoundExpression value, ParsedFunctionExpression parsed) {
+    LogicalTypeId id = value.type().id();
+    if (id == LogicalTypeId.TIMESTAMP_TZ || id == LogicalTypeId.STRING) {
+      return binder.forceCast(value, TIMESTAMP);
+    }
+    if (id == LogicalTypeId.ANY || id == LogicalTypeId.DATE || TimestampText.isTimestamp(id)) {
+      return binder.implicitCast(value, TIMESTAMP);
+    }
+    throw mismatch(name, List.of(value), parsed);
   }
 
   /** Spark's {@code to_date}, by its cast grammar or a pattern. */

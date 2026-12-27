@@ -22,9 +22,11 @@ import java.util.List;
  * UNION} is its member's value; {@code NODE}, {@code REL} are Node and Relationship; a {@code
  * RECURSIVE_REL} holding its end nodes is a Path, and one holding only the inner nodes (a
  * variable-length relationship variable) is a List of Relationship, as Neo4j returns them. {@code
- * UINT64}, {@code INT128}, {@code UINT128} and {@code DECIMAL} have no Bolt Integer or Float that
- * holds every value and are rejected, as are a map with non-string keys, {@code ANY} and {@code
- * POINTER}.
+ * UINT64}, {@code INT128} and {@code UINT128} values are Integers, value by value: such a column,
+ * like native {@code sum} over integers, usually holds 64-bit values, and a value outside the
+ * signed 64-bit range fails the stream with {@code LBJ-bolt-column-type} naming its column and
+ * value. {@code DECIMAL} has no exact Bolt form and is rejected, as are a map with non-string keys,
+ * {@code ANY} and {@code POINTER}.
  *
  * <p>Legacy integer ids are {@code table << 48 | offset}; an offset at or above 2^48 or a table at
  * or above 2^15 fails the value.
@@ -118,6 +120,9 @@ final class BoltValues {
           UINT32,
           UINT16,
           UINT8,
+          UINT64,
+          INT128,
+          UINT128,
           DOUBLE,
           FLOAT,
           DATE,
@@ -133,7 +138,6 @@ final class BoltValues {
           UUID,
           INTERNAL_ID ->
           null;
-      case UINT64, INT128, UINT128 -> "has values outside a Bolt Integer";
       case DECIMAL -> "has no exact Bolt form";
       case ANY, POINTER -> "is not a result value";
       case LIST -> unsupported(((LogicalType.ListTypeInfo) type.extraTypeInfo()).child());
@@ -168,6 +172,9 @@ final class BoltValues {
           UINT32,
           UINT16,
           UINT8,
+          UINT64,
+          INT128,
+          UINT128,
           DOUBLE,
           FLOAT,
           DATE,
@@ -183,8 +190,7 @@ final class BoltValues {
           UUID,
           INTERNAL_ID ->
           Shape.leaf(type.id());
-      case UINT64, INT128, UINT128, DECIMAL, ANY, POINTER ->
-          throw new IllegalArgumentException("no Bolt form for " + type);
+      case DECIMAL, ANY, POINTER -> throw new IllegalArgumentException("no Bolt form for " + type);
       case LIST ->
           new Shape(
               type.id(),
@@ -325,6 +331,9 @@ final class BoltValues {
       case UINT32 -> out.integer(view.getInt(row) & 0xFFFF_FFFFL);
       case UINT16 -> out.integer(view.getShort(row) & 0xFFFF);
       case UINT8 -> out.integer(view.getByte(row) & 0xFF);
+      case UINT64 -> out.integer(wide(view.getLong(row), 0, false));
+      case INT128 -> out.integer(wide(view.int128Low(row), view.int128High(row), true));
+      case UINT128 -> out.integer(wide(view.int128Low(row), view.int128High(row), false));
       case DOUBLE -> out.floating(view.getDouble(row));
       case FLOAT -> out.floating(view.getFloat(row));
       case STRING, JSON -> out.utf8(view.data(), view.utf8Start(row), view.utf8End(row));
@@ -388,8 +397,7 @@ final class BoltValues {
       case NODE -> node(out, view, shape, row, scratch);
       case REL -> relationship(out, view, shape, row, scratch, true);
       case RECURSIVE_REL -> path(out, view, shape, row, scratch);
-      case UINT64, INT128, UINT128, DECIMAL, ANY, POINTER ->
-          throw new IllegalStateException("no Bolt form for " + shape.id);
+      case DECIMAL, ANY, POINTER -> throw new IllegalStateException("no Bolt form for " + shape.id);
     }
   }
 
@@ -504,6 +512,50 @@ final class BoltValues {
   }
 
   /** {@code table << 48 | offset}, the deprecated integer id drivers still read. */
+  /**
+   * The 64-bit value of a 128-bit word pair; an unsigned 64-bit value has a high word of 0.
+   *
+   * @throws WideIntegerException when the value is outside the signed 64-bit range
+   */
+  static long wide(long low, long high, boolean signed) {
+    boolean fits = signed ? high == low >> 63 : high == 0 && low >= 0;
+    if (!fits) {
+      throw new WideIntegerException(low, high, signed);
+    }
+    return low;
+  }
+
+  /** A 128-bit value outside a Bolt Integer; the writer names its column. */
+  static final class WideIntegerException extends RuntimeException {
+    private final long low;
+    private final long high;
+    private final boolean signed;
+
+    WideIntegerException(long low, long high, boolean signed) {
+      super(null, null, false, false);
+      this.low = low;
+      this.high = high;
+      this.signed = signed;
+    }
+
+    /** The value in decimal. */
+    String value() {
+      java.math.BigInteger value =
+          java.math.BigInteger.valueOf(high)
+              .shiftLeft(64)
+              .add(
+                  java.math.BigInteger.valueOf(low)
+                      .and(
+                          java.math.BigInteger.ONE
+                              .shiftLeft(64)
+                              .subtract(java.math.BigInteger.ONE)));
+      if (!signed && high < 0) {
+        value = value.add(java.math.BigInteger.ONE.shiftLeft(128));
+      }
+      return value.toString();
+    }
+  }
+
   static long legacyId(long table, long offset) {
     if (offset < 0 || offset >= 1L << 48 || table < 0 || table >= 1L << 15) {
       throw new UnsupportedFeatureException(

@@ -18,7 +18,6 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
-import io.github.semyonsinchenko.ladybug4j.function.aggregate.X87;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.file.Path;
@@ -286,7 +285,8 @@ class ExactAggregatesTest {
           case SUM -> PhysicalTypeId.INT128;
           case AVG -> PhysicalTypeId.DOUBLE;
           case MIN, MAX -> area.function.argument();
-          case PLUGIN -> throw new IllegalStateException("no plugin aggregate here");
+          case PLUGIN, COLLECT ->
+              throw new IllegalStateException("no " + area.function.kind() + " here");
         };
     ValueVector out =
         ValueVector.allocate(
@@ -294,7 +294,7 @@ class ExactAggregatesTest {
     vectors.add(out);
     out.setBaseAndCount(0, 1);
     VectorView view = out.openWriteView(0, 1);
-    area.function.write(area.entries, 0, view, 0, new X87());
+    area.function.write(area.entries, 0, view, 0);
     assertTrue(view.isValid(0), "a result over at least one value is valid");
     return view;
   }

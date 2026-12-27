@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -159,6 +160,9 @@ public final class ExpressionEvaluators {
       ExecutionParameters parameters,
       MemoryGovernor governor,
       MemoryScope scope) {
+    if (lambda.overload().scalarImplementation() == ScalarImplementation.LIST_REDUCE) {
+      return listReduce(lambda, inputChunks, variables, parameters, governor, scope);
+    }
     ListLambdaEvaluator.Parts parts = new ListLambdaEvaluator.Parts();
     parts.description = lambda;
     try {
@@ -176,6 +180,39 @@ public final class ExpressionEvaluators {
       }
       parts.body = build(body, bodyChunks, bodyVariables, parameters, governor, scope);
       return ListLambdaEvaluator.complete(parts, governor, scope);
+    } catch (RuntimeException | Error failure) {
+      parts.close();
+      throw failure;
+    }
+  }
+
+  /**
+   * {@code LIST_REDUCE}: as {@link #listLambda}, with the lambda's first variable bound to the
+   * accumulator vector and its second to the element vector.
+   */
+  private static ExpressionEvaluator listReduce(
+      ExpressionDescription.ListLambda lambda,
+      List<DataChunk> inputChunks,
+      Map<String, ValueVector> variables,
+      ExecutionParameters parameters,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    ListReduceEvaluator.Parts parts = new ListReduceEvaluator.Parts();
+    parts.description = lambda;
+    try {
+      parts.list = build(lambda.list(), inputChunks, variables, parameters, governor, scope);
+      Captures captures = new Captures(inputChunks, variables, lambda.variables());
+      ExpressionDescription body = captures.rewrite(lambda.body(), inputChunks.size());
+      ListReduceEvaluator.allocateDomain(parts, captures.types, governor, scope);
+      parts.captureSources = captures.sources.toArray(new ValueVector[0]);
+      parts.captureFlat = new boolean[parts.captureSources.length];
+      List<DataChunk> bodyChunks = new ArrayList<>(inputChunks);
+      bodyChunks.add(parts.domain);
+      Map<String, ValueVector> bodyVariables = new HashMap<>(variables);
+      bodyVariables.put(lambda.variables().get(0), parts.accumulator);
+      bodyVariables.put(lambda.variables().get(1), parts.element);
+      parts.body = build(body, bodyChunks, bodyVariables, parameters, governor, scope);
+      return ListReduceEvaluator.complete(parts, governor, scope);
     } catch (RuntimeException | Error failure) {
       parts.close();
       throw failure;

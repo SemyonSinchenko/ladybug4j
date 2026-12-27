@@ -25,10 +25,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The immutable built-in function registry: the benchmark subset of Ladybug {@code v0.22.1}
@@ -71,7 +73,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change382";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change369";
 
   /**
    * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
@@ -596,6 +598,27 @@ public final class FunctionRegistry {
         LogicalTypeId.STRING,
         ErrorBehavior.NEVER,
         ScalarImplementation.UUID_TO_TEXT);
+    List<List<LogicalTypeId>> integers = new ArrayList<>();
+    for (LogicalTypeId integer :
+        List.of(
+            LogicalTypeId.INT8,
+            LogicalTypeId.INT16,
+            LogicalTypeId.INT32,
+            LogicalTypeId.INT64,
+            LogicalTypeId.SERIAL,
+            LogicalTypeId.UINT8,
+            LogicalTypeId.UINT16,
+            LogicalTypeId.UINT32,
+            LogicalTypeId.UINT64)) {
+      integers.add(List.of(integer));
+    }
+    registerRegex(
+        descriptors,
+        "_INTEGER_TO_TEXT",
+        integers,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.INTEGER_TO_TEXT);
     registerTyped(
         descriptors,
         List.of("_TEXT_TO_JSON"),
@@ -777,6 +800,7 @@ public final class FunctionRegistry {
     sumOrAvg(descriptors, "AVG", ScalarImplementation.AVG);
     minOrMax(descriptors, "MIN", ScalarImplementation.MIN);
     minOrMax(descriptors, "MAX", ScalarImplementation.MAX);
+    collect(descriptors);
     listFunctions(descriptors);
     nestedFunctions(descriptors);
     pathFunctions(descriptors);
@@ -1355,6 +1379,42 @@ public final class FunctionRegistry {
             ScalarImplementation.FROM_EPOCH_SECONDS));
     temporalKernel(
         descriptors,
+        "_MONTHS_BETWEEN",
+        temporalOverload(
+            "_MONTHS_BETWEEN",
+            List.of(timestamp, timestamp, LogicalTypeId.BOOL),
+            LogicalTypeId.DOUBLE,
+            ErrorBehavior.NEVER,
+            ScalarImplementation.MONTHS_BETWEEN));
+    temporalKernel(
+        descriptors,
+        "_MAKE_TIMESTAMP",
+        temporalOverload(
+            "_MAKE_TIMESTAMP",
+            List.of(i64, i64, i64, i64, i64, LogicalTypeId.DOUBLE, i64),
+            tz,
+            ErrorBehavior.RUNTIME,
+            ScalarImplementation.MAKE_TIMESTAMP));
+    temporalKernel(
+        descriptors,
+        "_NEXT_DAY",
+        temporalOverload(
+            "_NEXT_DAY",
+            List.of(LogicalTypeId.DATE, LogicalTypeId.STRING),
+            LogicalTypeId.DATE,
+            ErrorBehavior.RUNTIME,
+            ScalarImplementation.NEXT_DAY));
+    temporalKernel(
+        descriptors,
+        "_ZONE_HANDLE",
+        temporalOverload(
+            "_ZONE_HANDLE",
+            List.of(LogicalTypeId.STRING),
+            i64,
+            ErrorBehavior.RUNTIME,
+            ScalarImplementation.ZONE_HANDLE));
+    temporalKernel(
+        descriptors,
         "_INSTANT_TO_LOCAL",
         temporalOverload(
             "_INSTANT_TO_LOCAL",
@@ -1568,6 +1628,12 @@ public final class FunctionRegistry {
         errors,
         implementation,
         VectorCapability.PRIMITIVE_LANES);
+  }
+
+  /** Registers a list function of one name and no alias. */
+  private static void registerList(
+      Map<String, FunctionDescriptor> descriptors, String name, FunctionOverload... overloads) {
+    register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, List.of(overloads)));
   }
 
   /** An unimplemented arithmetic overload returning its first parameter type. */
@@ -1794,6 +1860,78 @@ public final class FunctionRegistry {
             List.of(
                 listOverload(
                     "LIST_REVERSE", List.of(list), any, ScalarImplementation.LIST_REVERSE))));
+    // Native list functions over one list's own elements (src/function/list): result types and
+    // element-type rules come from the list function binder.
+    registerList(
+        descriptors,
+        "LIST_SORT",
+        listOverload("LIST_SORT", List.of(list), list, ScalarImplementation.LIST_SORT),
+        listOverload("LIST_SORT", List.of(list, string), list, ScalarImplementation.LIST_SORT),
+        listOverload(
+            "LIST_SORT", List.of(list, string, string), list, ScalarImplementation.LIST_SORT));
+    registerList(
+        descriptors,
+        "LIST_REVERSE_SORT",
+        listOverload(
+            "LIST_REVERSE_SORT", List.of(list), list, ScalarImplementation.LIST_REVERSE_SORT),
+        listOverload(
+            "LIST_REVERSE_SORT",
+            List.of(list, string),
+            list,
+            ScalarImplementation.LIST_REVERSE_SORT));
+    registerList(
+        descriptors,
+        "LIST_SUM",
+        listOverload("LIST_SUM", List.of(list), int64, ScalarImplementation.LIST_SUM));
+    registerList(
+        descriptors,
+        "LIST_PRODUCT",
+        listOverload("LIST_PRODUCT", List.of(list), int64, ScalarImplementation.LIST_PRODUCT));
+    registerList(
+        descriptors,
+        "LIST_MIN",
+        listOverload("LIST_MIN", List.of(list), any, ScalarImplementation.LIST_MIN));
+    registerList(
+        descriptors,
+        "LIST_MAX",
+        listOverload("LIST_MAX", List.of(list), any, ScalarImplementation.LIST_MAX));
+    registerList(
+        descriptors,
+        "LIST_DISTINCT",
+        listOverload("LIST_DISTINCT", List.of(list), list, ScalarImplementation.LIST_DISTINCT));
+    registerList(
+        descriptors,
+        "LIST_UNIQUE",
+        listOverload("LIST_UNIQUE", List.of(list), int64, ScalarImplementation.LIST_UNIQUE));
+    registerList(
+        descriptors,
+        "LIST_ANY_VALUE",
+        listOverload("LIST_ANY_VALUE", List.of(list), any, ScalarImplementation.LIST_ANY_VALUE));
+    registerList(
+        descriptors,
+        "LIST_TO_STRING",
+        listOverload(
+            "LIST_TO_STRING", List.of(string, list), string, ScalarImplementation.LIST_TO_STRING));
+    registerList(
+        descriptors,
+        "LIST_REDUCE",
+        listOverload("LIST_REDUCE", List.of(list, any), list, ScalarImplementation.LIST_REDUCE));
+    registerList(
+        descriptors,
+        "LIST_HAS_ALL",
+        listOverload(
+            "LIST_HAS_ALL",
+            List.of(list, list),
+            LogicalTypeId.BOOL,
+            ScalarImplementation.LIST_HAS_ALL));
+    registerList(
+        descriptors,
+        "LIST_HAS_ANY",
+        listOverload(
+            "LIST_HAS_ANY",
+            List.of(list, list),
+            LogicalTypeId.BOOL,
+            ScalarImplementation.LIST_HAS_ANY));
     List<FunctionOverload> range = new ArrayList<>();
     for (LogicalTypeId type : INTEGER) {
       ScalarImplementation implementation =
@@ -2040,6 +2178,15 @@ public final class FunctionRegistry {
    * LIST_CREATION} and {@code ARRAY_VALUE}, which keep null elements and never return null; the
    * extraction, slice, and range kernels can fail on a value.
    */
+  private static final Set<ScalarImplementation> FALLIBLE_LIST_FUNCTIONS =
+      EnumSet.of(
+          ScalarImplementation.LIST_EXTRACT,
+          ScalarImplementation.RANGE,
+          ScalarImplementation.LIST_TO_STRING,
+          ScalarImplementation.LIST_SUM,
+          ScalarImplementation.LIST_PRODUCT,
+          ScalarImplementation.LIST_REDUCE);
+
   private static FunctionOverload listOverload(
       String name,
       List<LogicalTypeId> parameters,
@@ -2050,11 +2197,14 @@ public final class FunctionRegistry {
                 || implementation == ScalarImplementation.ARRAY_VALUE
             ? NullRule.NEVER_NULL
             : NullRule.PROPAGATE;
-    ErrorBehavior errors =
-        implementation == ScalarImplementation.LIST_EXTRACT
-                || implementation == ScalarImplementation.RANGE
-            ? ErrorBehavior.RUNTIME
-            : ErrorBehavior.NEVER;
+    // Sort-order texts are checked per row, an integer sum or product overflows, a join can pass
+    // the string limit, and a reduce fails on an empty list.
+    boolean fallible =
+        FALLIBLE_LIST_FUNCTIONS.contains(implementation)
+            || ((implementation == ScalarImplementation.LIST_SORT
+                    || implementation == ScalarImplementation.LIST_REVERSE_SORT)
+                && parameters.size() > 1);
+    ErrorBehavior errors = fallible ? ErrorBehavior.RUNTIME : ErrorBehavior.NEVER;
     return scalar(
         name,
         parameters,
@@ -2439,6 +2589,75 @@ public final class FunctionRegistry {
       }
     }
     register(descriptors, new FunctionDescriptor(name, FunctionKind.AGGREGATE, overloads));
+  }
+
+  /**
+   * Native {@code CollectFunction}: one overload over any argument type returning {@code
+   * LIST(argument)}, distinct or not; the binder types the list from the argument. Implemented over
+   * the scalar types whose values the collect state stores (Booleans, integers, floating values,
+   * dates, timestamps, intervals, strings, blobs and UUIDs); graph, nested, decimal and JSON
+   * arguments stay unimplemented.
+   */
+  private static void collect(Map<String, FunctionDescriptor> descriptors) {
+    List<FunctionOverload> overloads = new ArrayList<>();
+    for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
+      for (boolean distinct : new boolean[] {true, false}) {
+        overloads.add(
+            aggregate(
+                "COLLECT",
+                List.of(type),
+                LogicalTypeId.LIST,
+                distinct,
+                collectsValues(type)
+                    ? ScalarImplementation.COLLECT
+                    : ScalarImplementation.UNIMPLEMENTED));
+      }
+    }
+    register(descriptors, new FunctionDescriptor("COLLECT", FunctionKind.AGGREGATE, overloads));
+  }
+
+  private static boolean collectsValues(LogicalTypeId type) {
+    return switch (type) {
+      case BOOL,
+          INT8,
+          INT16,
+          INT32,
+          INT64,
+          INT128,
+          UINT8,
+          UINT16,
+          UINT32,
+          UINT64,
+          UINT128,
+          SERIAL,
+          FLOAT,
+          DOUBLE,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          STRING,
+          BLOB,
+          UUID ->
+          true;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          DECIMAL,
+          INTERNAL_ID,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          JSON ->
+          false;
+    };
   }
 
   private static FunctionOverload aggregate(

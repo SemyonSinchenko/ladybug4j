@@ -1,0 +1,344 @@
+package io.github.semyonsinchenko.ladybug4j.function.aggregate;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+/**
+ * The {@code COLLECT} state of one aggregate entry: a singly linked list of element nodes in the
+ * entry's {@link ByteStore}, native's {@code CollectState} with store locations for pointers.
+ *
+ * <p>State columns: column 0 holds two {@code int64} words per entry, the location plus one of the
+ * first node ({@code head}) and of the last node ({@code tail}), 0 while the list is empty; column
+ * 1 holds the {@code int64} element count. A location is the store's {@code (buffer << 32) |
+ * offset}; a store's buffers never move, and a spilled store is restored with the same buffer
+ * indexes and offsets, so locations stay valid for the store's lifetime.
+ *
+ * <p>Node layout, little-endian and unaligned: the next node's location plus one (0 for the last
+ * node), then the element. A fixed-width element is its value's bytes in the argument's layout, a
+ * {@code BOOL} one byte 0 or 1 ({@link #elementWidth}); a {@code STRING} node holds the location of
+ * its bytes and their length ({@value #STRING_NODE} bytes in all), and the bytes are appended right
+ * after it. A node is reserved whole, so it never spans two buffers.
+ *
+ * <p>Elements keep arrival order: a value of multiplicity {@code m} is appended {@code m} times, a
+ * combine appends copies of the source list's elements after the target's, and nulls are skipped.
+ * Each entry point dispatches on the element form once and runs one loop. Stateless and
+ * thread-safe; every method works on the caller's entries.
+ */
+final class CollectLists {
+
+  /** The bytes of a {@code STRING} node: next, bytes location, length. */
+  static final int STRING_NODE = 20;
+
+  private CollectLists() {}
+
+  /**
+   * The stored width of one element of {@code type}: 1, 2, 4, 8 or 16 bytes, a {@code BOOL} as one
+   * byte, or 0 for a {@code STRING}, stored out of its node.
+   */
+  static int elementWidth(KeyType type) {
+    return switch (type) {
+      case BOOL, INT8, UINT8 -> 1;
+      case INT16, UINT16 -> Short.BYTES;
+      case INT32, UINT32, FLOAT -> Integer.BYTES;
+      case INT64, UINT64, DOUBLE -> Long.BYTES;
+      case INT128, UINT128, INTERVAL -> 16;
+      case STRING -> 0;
+      case INTERNAL_ID -> throw new IllegalArgumentException("COLLECT over INTERNAL_ID");
+    };
+  }
+
+  /**
+   * Appends argument row {@code positions[i]} of {@code argument} to entry {@code i}, {@code
+   * multiplicity} times, for every {@code i < count} whose row is valid.
+   */
+  static void appendEach(
+      AggregateEntries entries,
+      int count,
+      VectorView argument,
+      int[] positions,
+      long multiplicity,
+      KeyType type,
+      int width,
+      int head,
+      int size) {
+    if (type == KeyType.STRING) {
+      MemorySegment data = argument.data();
+      MemorySegment offsets = argument.offsets();
+      long base = argument.base();
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (argument.isValid(position)) {
+          long row = base + position;
+          long start = offsets.get(NativeLayouts.LE_INT, row << 2) & 0xFFFFFFFFL;
+          long end = offsets.get(NativeLayouts.LE_INT, (row + 1) << 2) & 0xFFFFFFFFL;
+          for (long m = 0; m < multiplicity; m++) {
+            appendString(entries, i, data, start, (int) (end - start), head, size);
+          }
+        }
+      }
+    } else if (type == KeyType.BOOL) {
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (argument.isValid(position)) {
+          long value = argument.getBoolean(position) ? 1 : 0;
+          for (long m = 0; m < multiplicity; m++) {
+            appendFixed(entries, i, value, 0, 1, head, size);
+          }
+        }
+      }
+    } else {
+      MemorySegment data = argument.data();
+      long base = argument.base();
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (argument.isValid(position)) {
+          long at = (base + position) * width;
+          for (long m = 0; m < multiplicity; m++) {
+            appendBytes(entries, i, data, at, width, head, size);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Appends the valid rows {@code positions[0..count)} of {@code argument} to entry {@code index},
+   * each {@code multiplicity} times.
+   */
+  static void appendAll(
+      AggregateEntries entries,
+      int index,
+      VectorView argument,
+      int[] positions,
+      int count,
+      long multiplicity,
+      KeyType type,
+      int width,
+      int head,
+      int size) {
+    if (type == KeyType.STRING) {
+      MemorySegment data = argument.data();
+      MemorySegment offsets = argument.offsets();
+      long base = argument.base();
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (argument.isValid(position)) {
+          long row = base + position;
+          long start = offsets.get(NativeLayouts.LE_INT, row << 2) & 0xFFFFFFFFL;
+          long end = offsets.get(NativeLayouts.LE_INT, (row + 1) << 2) & 0xFFFFFFFFL;
+          for (long m = 0; m < multiplicity; m++) {
+            appendString(entries, index, data, start, (int) (end - start), head, size);
+          }
+        }
+      }
+    } else if (type == KeyType.BOOL) {
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (argument.isValid(position)) {
+          long value = argument.getBoolean(position) ? 1 : 0;
+          for (long m = 0; m < multiplicity; m++) {
+            appendFixed(entries, index, value, 0, 1, head, size);
+          }
+        }
+      }
+    } else {
+      MemorySegment data = argument.data();
+      long base = argument.base();
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (argument.isValid(position)) {
+          long at = (base + position) * width;
+          for (long m = 0; m < multiplicity; m++) {
+            appendBytes(entries, index, data, at, width, head, size);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Appends one fixed-width element of {@code width} bytes, {@code low} holding a value of up to 8
+   * bytes in its low bits and {@code high} the upper word of a 16-byte value.
+   */
+  static void appendFixed(
+      AggregateEntries entries, int index, long low, long high, int width, int head, int size) {
+    ByteStore store = entries.store(index);
+    long location = store.allocate(Long.BYTES + width);
+    MemorySegment buffer = store.buffer((int) (location >>> 32));
+    long node = location & 0xFFFFFFFFL;
+    buffer.set(NativeLayouts.LE_LONG, node, 0L);
+    long at = node + Long.BYTES;
+    switch (width) {
+      case 1 -> buffer.set(ValueLayout.JAVA_BYTE, at, (byte) low);
+      case Short.BYTES -> buffer.set(NativeLayouts.LE_SHORT, at, (short) low);
+      case Integer.BYTES -> buffer.set(NativeLayouts.LE_INT, at, (int) low);
+      case Long.BYTES -> buffer.set(NativeLayouts.LE_LONG, at, low);
+      default -> {
+        buffer.set(NativeLayouts.LE_LONG, at, low);
+        buffer.set(NativeLayouts.LE_LONG, at + 8, high);
+      }
+    }
+    link(entries, index, location, head, size);
+  }
+
+  /**
+   * Appends one fixed-width element whose {@code width} bytes start at {@code at} of {@code data}.
+   */
+  private static void appendBytes(
+      AggregateEntries entries,
+      int index,
+      MemorySegment data,
+      long at,
+      int width,
+      int head,
+      int size) {
+    ByteStore store = entries.store(index);
+    long location = store.allocate(Long.BYTES + width);
+    MemorySegment buffer = store.buffer((int) (location >>> 32));
+    long node = location & 0xFFFFFFFFL;
+    buffer.set(NativeLayouts.LE_LONG, node, 0L);
+    MemorySegment.copy(data, at, buffer, node + Long.BYTES, width);
+    link(entries, index, location, head, size);
+  }
+
+  /**
+   * Appends one {@code STRING} element of {@code length} bytes of {@code data} at {@code start}.
+   */
+  static void appendString(
+      AggregateEntries entries,
+      int index,
+      MemorySegment data,
+      long start,
+      int length,
+      int head,
+      int size) {
+    ByteStore store = entries.store(index);
+    long location = store.allocate(STRING_NODE);
+    long bytes = length == 0 ? 0 : store.append(data, start, length);
+    MemorySegment buffer = store.buffer((int) (location >>> 32));
+    long node = location & 0xFFFFFFFFL;
+    buffer.set(NativeLayouts.LE_LONG, node, 0L);
+    buffer.set(NativeLayouts.LE_LONG, node + 8, bytes);
+    buffer.set(NativeLayouts.LE_INT, node + 16, length);
+    link(entries, index, location, head, size);
+  }
+
+  /** Links the node at {@code location} after the entry's tail and counts it. */
+  private static void link(AggregateEntries entries, int index, long location, int head, int size) {
+    MemorySegment region = entries.region(index);
+    long words = entries.column(index, head) + (entries.rows[index] << 4);
+    long tail = region.get(NativeLayouts.LE_LONG, words + 8);
+    if (tail == 0) {
+      region.set(NativeLayouts.LE_LONG, words, location + 1);
+    } else {
+      long previous = tail - 1;
+      entries
+          .store(index)
+          .buffer((int) (previous >>> 32))
+          .set(NativeLayouts.LE_LONG, previous & 0xFFFFFFFFL, location + 1);
+    }
+    region.set(NativeLayouts.LE_LONG, words + 8, location + 1);
+    long countAt = entries.column(index, size) + (entries.rows[index] << 3);
+    region.set(NativeLayouts.LE_LONG, countAt, region.get(NativeLayouts.LE_LONG, countAt) + 1);
+  }
+
+  /** The location plus one of entry {@code index}'s first node, or 0 for an empty list. */
+  private static long first(AggregateEntries entries, int index, int head, int size) {
+    MemorySegment region = entries.region(index);
+    long count =
+        region.get(NativeLayouts.LE_LONG, entries.column(index, size) + (entries.rows[index] << 3));
+    if (count == 0) {
+      return 0;
+    }
+    return region.get(
+        NativeLayouts.LE_LONG, entries.column(index, head) + (entries.rows[index] << 4));
+  }
+
+  /** Appends a copy of every element of {@code source}'s entry {@code from} to entry {@code to}. */
+  static void combine(
+      AggregateEntries target,
+      int to,
+      AggregateEntries source,
+      int from,
+      int width,
+      int head,
+      int size) {
+    ByteStore store = source.store(from);
+    long next = first(source, from, head, size);
+    if (width == 0) {
+      while (next != 0) {
+        long location = next - 1;
+        MemorySegment buffer = store.buffer((int) (location >>> 32));
+        long node = location & 0xFFFFFFFFL;
+        long bytes = buffer.get(NativeLayouts.LE_LONG, node + 8);
+        int length = buffer.get(NativeLayouts.LE_INT, node + 16);
+        appendString(
+            target,
+            to,
+            store.buffer((int) (bytes >>> 32)),
+            bytes & 0xFFFFFFFFL,
+            length,
+            head,
+            size);
+        next = buffer.get(NativeLayouts.LE_LONG, node);
+      }
+      return;
+    }
+    while (next != 0) {
+      long location = next - 1;
+      MemorySegment buffer = store.buffer((int) (location >>> 32));
+      long node = location & 0xFFFFFFFFL;
+      appendBytes(target, to, buffer, node + Long.BYTES, width, head, size);
+      next = buffer.get(NativeLayouts.LE_LONG, node);
+    }
+  }
+
+  /**
+   * Writes entry {@code index}'s list, in arrival order, as the valid list at {@code row} of the
+   * writer's bound vector.
+   */
+  static void write(
+      AggregateEntries entries,
+      int index,
+      ListWriter writer,
+      int row,
+      KeyType type,
+      int head,
+      int size) {
+    writer.begin(row);
+    ByteStore store = entries.store(index);
+    long next = first(entries, index, head, size);
+    if (type == KeyType.STRING) {
+      while (next != 0) {
+        long location = next - 1;
+        MemorySegment buffer = store.buffer((int) (location >>> 32));
+        long node = location & 0xFFFFFFFFL;
+        long bytes = buffer.get(NativeLayouts.LE_LONG, node + 8);
+        int length = buffer.get(NativeLayouts.LE_INT, node + 16);
+        writer.appendText(store.buffer((int) (bytes >>> 32)), bytes & 0xFFFFFFFFL, length);
+        next = buffer.get(NativeLayouts.LE_LONG, node);
+      }
+    } else if (type == KeyType.BOOL) {
+      while (next != 0) {
+        long location = next - 1;
+        MemorySegment buffer = store.buffer((int) (location >>> 32));
+        long node = location & 0xFFFFFFFFL;
+        writer.appendBoolean(buffer.get(ValueLayout.JAVA_BYTE, node + Long.BYTES) != 0);
+        next = buffer.get(NativeLayouts.LE_LONG, node);
+      }
+    } else {
+      while (next != 0) {
+        long location = next - 1;
+        MemorySegment buffer = store.buffer((int) (location >>> 32));
+        long node = location & 0xFFFFFFFFL;
+        writer.appendFixed(buffer, node + Long.BYTES);
+        next = buffer.get(NativeLayouts.LE_LONG, node);
+      }
+    }
+    writer.end(row);
+  }
+}

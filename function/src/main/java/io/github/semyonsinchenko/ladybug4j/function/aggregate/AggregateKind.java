@@ -14,6 +14,7 @@ public enum AggregateKind {
   AVG,
   MIN,
   MAX,
+  COLLECT,
   PLUGIN;
 
   /**
@@ -28,6 +29,7 @@ public enum AggregateKind {
       case AVG -> AVG;
       case MIN -> MIN;
       case MAX -> MAX;
+      case COLLECT -> COLLECT;
       case PLUGIN -> {
         if (!(overload.implementation() instanceof AggregateDefinition)) {
           throw new IllegalArgumentException("not an implemented aggregate: " + overload);
@@ -105,6 +107,10 @@ public enum AggregateKind {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -171,6 +177,7 @@ public enum AggregateKind {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -198,6 +205,19 @@ public enum AggregateKind {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,
@@ -226,10 +246,13 @@ public enum AggregateKind {
     };
   }
 
-  /** Whether a result is null when the aggregate saw no non-null argument. */
+  /**
+   * Whether a result is null when the aggregate saw no non-null argument; {@code COLLECT} then
+   * returns an empty list.
+   */
   public boolean nullable() {
     return switch (this) {
-      case COUNT_STAR, COUNT -> false;
+      case COUNT_STAR, COUNT, COLLECT -> false;
       case SUM, AVG, MIN, MAX, PLUGIN -> true;
     };
   }

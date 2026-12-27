@@ -143,14 +143,33 @@ class AggregateDefinitionsTest {
   }
 
   @Test
-  void floatingStepIsOneIeeeAdd() {
+  void compensatedStepKeepsWhatAPlainSumLoses() {
+    double sum = 0;
+    double compensation = 0;
+    for (double term : new double[] {1e16, 1, -1e16, 1}) {
+      double next = AggregateDefinitions.compensatedSum(sum, compensation, term);
+      compensation = AggregateDefinitions.compensatedCompensation(sum, compensation, term);
+      sum = next;
+    }
+    assertEquals(2.0, AggregateDefinitions.compensatedValue(sum, compensation));
     assertEquals(
         Double.doubleToRawLongBits(0.1 + 0.2),
-        Double.doubleToRawLongBits(AggregateDefinitions.sumDouble(0.1, 0.2)));
+        Double.doubleToRawLongBits(AggregateDefinitions.compensatedSum(0.1, 0, 0.2)));
+  }
+
+  @Test
+  void compensationStopsAtAnInfiniteOrNaNSum() {
+    double huge = Double.MAX_VALUE;
+    double sum = AggregateDefinitions.compensatedSum(huge, 0, huge);
+    double compensation = AggregateDefinitions.compensatedCompensation(huge, 0, huge);
     assertEquals(
-        Double.doubleToRawLongBits(-0.0),
-        Double.doubleToRawLongBits(AggregateDefinitions.sumDouble(-0.0, -0.0)));
-    assertTrue(Double.isNaN(AggregateDefinitions.sumDouble(Double.NaN, 1)));
+        Double.POSITIVE_INFINITY, AggregateDefinitions.compensatedValue(sum, compensation));
+    assertEquals(0.0, compensation);
+    assertTrue(
+        Double.isNaN(
+            AggregateDefinitions.compensatedValue(
+                AggregateDefinitions.compensatedSum(Double.NaN, 0, 1),
+                AggregateDefinitions.compensatedCompensation(Double.NaN, 0, 1))));
   }
 
   /** Spec scenario "Step bodies are extracted". */
@@ -174,7 +193,9 @@ class AggregateDefinitionsTest {
             "sumUInt128Low",
             "sumUInt128High",
             "sumUInt128Overflows",
-            "sumDouble")) {
+            "compensatedSum",
+            "compensatedCompensation",
+            "compensatedValue")) {
       assertNotNull(KernelBodies.body("AggregateDefinitions", method), method);
     }
   }
@@ -227,7 +248,8 @@ class AggregateDefinitionsTest {
             "sumUnsignedOverflows",
             "sumInt128Overflows",
             "sumUInt128Overflows",
-            "sumDouble")) {
+            "compensatedSum",
+            "compensatedCompensation")) {
       assertTrue(called.contains(step), step + " is not called");
     }
   }

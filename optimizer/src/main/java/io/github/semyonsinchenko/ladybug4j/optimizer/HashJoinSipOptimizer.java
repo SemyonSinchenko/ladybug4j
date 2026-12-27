@@ -1,11 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanBuilder;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
@@ -519,19 +519,15 @@ final class HashJoinSipOptimizer implements OptimizerRule {
     if (extends_.isEmpty()) {
       return null;
     }
-    TreeSet<Long> first = new TreeSet<>();
-    for (PropertyInfo info :
-        (input ? extends_.getFirst().boundNode() : extends_.getFirst().nbrNode())
-            .internalId()
-            .infos()) {
-      first.add(info.tableId());
-    }
+    TreeSet<Long> first =
+        new TreeSet<>(
+            PlanBuilder.tableIds(
+                (input ? extends_.getFirst().boundNode() : extends_.getFirst().nbrNode())
+                    .entries()));
     for (RecursiveExtend extend : extends_) {
-      TreeSet<Long> tables = new TreeSet<>();
-      for (PropertyInfo info :
-          (input ? extend.boundNode() : extend.nbrNode()).internalId().infos()) {
-        tables.add(info.tableId());
-      }
+      TreeSet<Long> tables =
+          new TreeSet<>(
+              PlanBuilder.tableIds((input ? extend.boundNode() : extend.nbrNode()).entries()));
       if (!tables.equals(first)) {
         return null;
       }
@@ -630,12 +626,13 @@ final class HashJoinSipOptimizer implements OptimizerRule {
     return List.copyOf(first);
   }
 
+  /**
+   * The tables of the extension's neighbour node, from its entries as the plan validator and the
+   * physical mapper read them: an unlabeled node's internal ID lists every node table while an
+   * extension narrows its entries to the relationship's endpoints.
+   */
   private static TreeSet<Long> neighbourTables(Extend extend) {
-    TreeSet<Long> tables = new TreeSet<>();
-    for (PropertyInfo info : extend.nbrNode().internalId().infos()) {
-      tables.add(info.tableId());
-    }
-    return tables;
+    return new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
   }
 
   /**

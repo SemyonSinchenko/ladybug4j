@@ -44,6 +44,11 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | `WITH p RETURN length(p)` fails at execution ("Cannot evaluate ... PROPERTY") | to report | Works |
 | Shared-expression alias mutation for `id(a) AS x` | quirk, not reported | Not reproduced |
 | `+(STRING, STRING)` runs `CONCAT`'s null-skipping kernel: `NULL + 'b'` is `'b'` (openCypher and native's own list `+` give null) | to report | Null when an operand is null (change 384) |
+| `list_sum`/`list_product` wrap on integer overflow: `list_sum([9223372036854775807, 1])` is negative | to report | Overflow error of the scalar operator (change 372) |
+| `list_any_value` of an empty or all-null list returns an uninitialized value (0 for `INT64`) | to report | Null (change 372) |
+| `list_sort`/`list_reverse_sort` over nested elements (`list_sort([[2,1],[1]])`) fail an `UNREACHABLE_CODE` assertion | to report | Nested order (change 372) |
+| `list_reduce` accepts a lambda of one or three parameters and a body of another type than the element, returning undefined values | to report | Binder error (change 372) |
+| `list_unique(NULL)` and `list_position` over an untyped `NULL` argument crash the process | to report | Null (change 372) |
 
 ## Performance and robustness (no divergence needed)
 

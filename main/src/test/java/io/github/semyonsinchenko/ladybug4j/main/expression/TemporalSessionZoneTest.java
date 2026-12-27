@@ -124,4 +124,24 @@ class TemporalSessionZoneTest {
       }
     }
   }
+
+  @Test
+  void sparkEpochFunctionsFollowTheSessionZone() {
+    try (Database database =
+            Database.open(NativeFixtures.benchmarkDatabase(), DatabaseOptions.defaults());
+        Connection c = database.connect()) {
+      c.setTimeZone("America/New_York");
+      // Wall-clock values are read in the session zone, like unix_seconds.
+      assertEquals("1460088000", one(c, "unix_timestamp('2016-04-08', 'yyyy-MM-dd')"));
+      assertEquals("18000", one(c, "unix_timestamp(timestamp('1970-01-01 00:00:00'))"));
+      assertEquals("1969-12-31 19:00:00", one(c, "from_unixtime(0)"));
+      assertEquals(
+          "1419766245887000", one(c, "unix_micros(make_timestamp(2014, 12, 28, 6, 30, 45.887))"));
+      // Spark's datediff is an INT.
+      try (QueryResults.Rows rows =
+          QueryResults.materialize(c.query("RETURN datediff('2024-03-01', '2024-02-01')"))) {
+        assertEquals(LogicalTypeId.INT32, rows.columnType(0));
+      }
+    }
+  }
 }

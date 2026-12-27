@@ -1567,14 +1567,17 @@ public final class PhysicalMapper {
       }
       tables.add(new ScanNodeTable.TableScan(table, columns, tablePredicates, absentLayouts));
     }
+    ScanNodeTable.KeyWindows keyWindows = keyWindows(scan);
     int id = nextId();
     List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(scan, List.of());
     ScanNodeTable sampled =
-        new ScanNodeTable(id, scan.node().variableName(), tables, chunk, candidates, false);
+        new ScanNodeTable(
+            id, scan.node().variableName(), tables, chunk, candidates, false, keyWindows);
     ScanNodeTable physical =
         register(
             sampled.mayOwnPredicates()
-                ? new ScanNodeTable(id, scan.node().variableName(), tables, chunk, candidates, true)
+                ? new ScanNodeTable(
+                    id, scan.node().variableName(), tables, chunk, candidates, true, keyWindows)
                 : sampled);
     if (physical.ownsPredicates()) {
       for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
@@ -1583,6 +1586,24 @@ public final class PhysicalMapper {
     }
     mappedTargets.put(scan, physical);
     return physical;
+  }
+
+  /**
+   * The primary-key windows the optimizer chose for a scan of several tables, with each table's
+   * index confirmed to offer the planned mode; null when none were chosen.
+   */
+  private ScanNodeTable.KeyWindows keyWindows(LogicalOperator.ScanNodeTable scan) {
+    for (PhysicalAlternative alternative : scan.alternatives()) {
+      if (alternative instanceof PhysicalAlternative.PrimaryKeyWindows windows) {
+        PrimaryKeyScan lookup = new PrimaryKeyScan(windows.key(), windows.value(), windows.mode());
+        for (long tableId : scan.tableIds()) {
+          requirePlannedAccessMode(tableId, lookup);
+        }
+        return new ScanNodeTable.KeyWindows(
+            ExpressionMapper.map(windows.value(), name -> Optional.empty()), windows.mode().name());
+      }
+    }
+    return null;
   }
 
   private PhysicalOperator primaryKeyScan(

@@ -122,7 +122,7 @@ public final class HashAggregate implements PhysicalOperator {
     boolean strings = false;
     for (AggregateSpec aggregate : aggregates) {
       bytes += aggregate.function().stateBytes();
-      strings |= stringState(aggregate);
+      strings |= stringState(aggregate) || aggregate.kind() == AggregateKind.COLLECT;
     }
     this.stateBytes = bytes;
     this.stringState = strings;

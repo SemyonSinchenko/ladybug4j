@@ -9,9 +9,12 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The native bind functions of the list and array functions at {@code v0.22.1} ({@code
@@ -32,6 +35,37 @@ final class ListFunctionBinder {
   /** The complete parameter types, one per argument, and the result type of one call. */
   record Binding(List<LogicalType> parameters, LogicalType result) {}
 
+  /** The element types {@code LIST_SUM} and {@code LIST_PRODUCT} sum here. */
+  private static final Set<LogicalTypeId> SUMMED =
+      EnumSet.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.FLOAT,
+          LogicalTypeId.DOUBLE);
+
+  /** The numeric element types native also sums, unsupported here. */
+  private static final Set<LogicalTypeId> WIDE_NUMERIC =
+      EnumSet.of(LogicalTypeId.INT128, LogicalTypeId.UINT128, LogicalTypeId.DECIMAL);
+
+  /** The nested element types native's {@code LIST_MIN} and {@code LIST_MAX} reject. */
+  private static final Set<LogicalTypeId> NESTED =
+      EnumSet.of(
+          LogicalTypeId.LIST,
+          LogicalTypeId.ARRAY,
+          LogicalTypeId.STRUCT,
+          LogicalTypeId.MAP,
+          LogicalTypeId.UNION,
+          LogicalTypeId.NODE,
+          LogicalTypeId.REL,
+          LogicalTypeId.RECURSIVE_REL);
+
   private ListFunctionBinder() {}
 
   /**
@@ -44,8 +78,24 @@ final class ListFunctionBinder {
     return switch (implementation) {
       case LIST_CREATION -> listCreation(children);
       case ARRAY_VALUE -> arrayValue(children);
-      case LIST_SIZE, LIST_POSITION, LIST_REVERSE ->
-          simple(children, resultOf(implementation, children));
+      case LIST_SIZE, LIST_REVERSE -> simple(children, resultOf(implementation, children));
+      case LIST_POSITION -> position(children);
+      case LIST_SORT, LIST_REVERSE_SORT -> sort(overload.name(), children, span);
+      case LIST_DISTINCT -> {
+        LogicalType list = keyedList(overload.name(), children.get(0));
+        yield new Binding(List.of(list), list);
+      }
+      case LIST_UNIQUE ->
+          new Binding(List.of(keyedList(overload.name(), children.get(0))), LogicalType.INT64);
+      case LIST_ANY_VALUE -> {
+        LogicalType list = typedList(children.get(0), LogicalType.INT64);
+        yield new Binding(List.of(list), CastRules.elementType(list));
+      }
+      case LIST_HAS_ALL, LIST_HAS_ANY -> has(overload.name(), children, span);
+      case LIST_MIN, LIST_MAX -> extreme(overload.name(), children, span);
+      case LIST_SUM, LIST_PRODUCT -> arithmetic(overload.name(), children, span);
+      case LIST_TO_STRING -> toText(children);
+      case LIST_REDUCE -> reduce(children, span);
       case LIST_EXTRACT ->
           new Binding(
               List.of(children.get(0).type(), LogicalType.INT64),
@@ -139,6 +189,10 @@ final class ListFunctionBinder {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -205,6 +259,7 @@ final class ListFunctionBinder {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -226,6 +281,7 @@ final class ListFunctionBinder {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           STRUCT_PACK,
           STRUCT_EXTRACT,
           MAP_CREATION,
@@ -476,6 +532,177 @@ final class ListFunctionBinder {
       UnsupportedTypes.reject(name + " over a predicate of type " + lambda.type());
     }
     return new Binding(List.of(children.get(0).type(), lambda.type()), LogicalType.BOOL);
+  }
+
+  /**
+   * {@code LIST_POSITION}: the arguments' own types, except that an untyped {@code NULL} takes the
+   * other argument's type, so the call is null. Native reaches an internal assertion for an untyped
+   * element and an untyped-vector runtime error for an untyped list.
+   */
+  private static Binding position(List<BoundExpression> children) {
+    LogicalType list = children.get(0).type();
+    LogicalType element = children.get(1).type();
+    if (list.id() == LogicalTypeId.ANY) {
+      list = LogicalType.list(element.id() == LogicalTypeId.ANY ? LogicalType.INT64 : element);
+    }
+    if (element.id() == LogicalTypeId.ANY) {
+      element = CastRules.elementType(list);
+    }
+    return new Binding(List.of(list, element), LogicalType.INT64);
+  }
+
+  /** The list argument's type, or {@code LIST(fallback)} for an untyped {@code NULL}. */
+  private static LogicalType typedList(BoundExpression list, LogicalType fallback) {
+    LogicalType type = list.type();
+    return type.id() == LogicalTypeId.ANY ? LogicalType.list(fallback) : type;
+  }
+
+  /**
+   * The type of a list whose elements a function hashes and compares for equality: every element
+   * type with a native key, so not graph values; an untyped {@code NULL} is {@code LIST(INT64)}.
+   */
+  private static LogicalType keyedList(String name, BoundExpression list) {
+    LogicalType type = typedList(list, LogicalType.INT64);
+    if (KeyShape.ofOrNull(type) == null) {
+      UnsupportedTypes.reject(name + " over elements without a native key: " + type);
+    }
+    return type;
+  }
+
+  /**
+   * Native {@code ListSortBindFunc}: the list keeps its type and the order texts are {@code
+   * STRING}; an untyped {@code NULL} list fails as native's. Every element type with a native order
+   * sorts, nested ones included (native reaches an internal assertion for those).
+   */
+  private static Binding sort(String name, List<BoundExpression> children, SourceSpan span) {
+    BoundExpression list = children.get(0);
+    if (list.type().id() == LogicalTypeId.ANY) {
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + "Cannot resolve recursive data type for expression "
+              + list.render(),
+          span);
+    }
+    KeyShape shape = KeyShape.ofOrNull(list.type());
+    if (shape == null || !shape.orderable()) {
+      UnsupportedTypes.reject(name + " over elements without a native order: " + list.type());
+    }
+    List<LogicalType> parameters = new ArrayList<>();
+    parameters.add(list.type());
+    for (int i = 1; i < children.size(); i++) {
+      parameters.add(LogicalType.STRING);
+    }
+    return new Binding(parameters, list.type());
+  }
+
+  /**
+   * Native {@code LIST_HAS_ALL} and {@code LIST_HAS_ANY} {@code bindFunc}: an untyped {@code NULL}
+   * is {@code LIST(INT64)}, and the two list types must be equal.
+   */
+  private static Binding has(String name, List<BoundExpression> children, SourceSpan span) {
+    LogicalType left = typedList(children.get(0), LogicalType.INT64);
+    LogicalType right = typedList(children.get(1), LogicalType.INT64);
+    if (!left.equals(right)) {
+      throw new BinderException(
+          incompatible(name, children.get(0).type(), children.get(1).type()), span);
+    }
+    keyedList(name, children.get(0));
+    return new Binding(List.of(left, right), LogicalType.BOOL);
+  }
+
+  /**
+   * Native {@code bindFuncListMinMax}: an untyped {@code NULL} is {@code LIST(INT64)}; the element
+   * must be a comparable leaf, so a nested element fails with native's message.
+   */
+  private static Binding extreme(String name, List<BoundExpression> children, SourceSpan span) {
+    LogicalType list = typedList(children.get(0), LogicalType.INT64);
+    LogicalType element = CastRules.elementType(list);
+    if (element.id() == LogicalTypeId.ANY || NESTED.contains(element.id())) {
+      throw new BinderException(unsupportedInner(name, element), span);
+    }
+    KeyShape shape = KeyShape.ofOrNull(list);
+    if (shape == null || !shape.orderable()) {
+      UnsupportedTypes.reject(name + " over elements without a native order: " + list);
+    }
+    return new Binding(List.of(list), element);
+  }
+
+  /**
+   * Native {@code bindFuncListAggr}: the element must be numeric and is the result type; an untyped
+   * {@code NULL} is {@code LIST(INT64)}. The 128-bit and decimal elements native also sums are
+   * unsupported.
+   */
+  private static Binding arithmetic(String name, List<BoundExpression> children, SourceSpan span) {
+    LogicalType list = typedList(children.get(0), LogicalType.INT64);
+    LogicalType element = CastRules.elementType(list);
+    if (WIDE_NUMERIC.contains(element.id())) {
+      UnsupportedTypes.reject(name + " over " + element + " elements");
+    }
+    if (!SUMMED.contains(element.id())) {
+      throw new BinderException(unsupportedInner(name, element), span);
+    }
+    return new Binding(List.of(list), element);
+  }
+
+  /** Native's {@code Unsupported inner data type} binder message. */
+  private static String unsupportedInner(String name, LogicalType element) {
+    return ExpressionBinder.BINDER
+        + "Unsupported inner data type for "
+        + name
+        + ": "
+        + element.id();
+  }
+
+  /**
+   * Native {@code list_to_string_function.cpp bindFunc}: a {@code STRING} separator and the list's
+   * own type. Elements of another type than {@code STRING} need native's cast of each element to
+   * text, which is unsupported; an untyped {@code NULL} list is {@code LIST(STRING)}.
+   */
+  private static Binding toText(List<BoundExpression> children) {
+    LogicalType list = typedList(children.get(1), LogicalType.STRING);
+    if (CastRules.elementType(list).id() != LogicalTypeId.STRING) {
+      UnsupportedCasts.reject("cast of the " + list + " elements of LIST_TO_STRING to STRING");
+    }
+    return new Binding(List.of(LogicalType.STRING, list), LogicalType.STRING);
+  }
+
+  /**
+   * Native {@code list_reduce.cpp bindFunc}: the second argument is a lambda and the result is the
+   * element type. The lambda must take two parameters, the accumulator and the next element, and
+   * its body must have the element type; native accepts other arities and body types and returns
+   * values that do not follow from the lambda.
+   */
+  private static Binding reduce(List<BoundExpression> children, SourceSpan span) {
+    BoundExpression argument = children.get(1);
+    if (!(argument instanceof LambdaExpression lambda)) {
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + "The second argument of LIST_REDUCE should be a lambda expression but got "
+              + argument.expressionType()
+              + ".",
+          span);
+    }
+    LogicalType list = children.get(0).type();
+    LogicalType element = CastRules.elementType(list);
+    if (lambda.variables().size() != 2) {
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + "LIST_REDUCE requires a lambda expression with two parameters, got "
+              + lambda.variables().size()
+              + ".",
+          span);
+    }
+    if (!lambda.type().equals(element)) {
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + "LIST_REDUCE requires the result type of lambda expression be "
+              + element
+              + ", got "
+              + lambda.type()
+              + ".",
+          span);
+    }
+    return new Binding(List.of(list, lambda.type()), element);
   }
 
   /** Native {@code ExceptionMessage::listFunctionIncompatibleChildrenType}. */

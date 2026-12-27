@@ -85,16 +85,25 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
    * of evaluable children.
    */
   public boolean evaluable(BoundExpression expression) {
+    return evaluable(expression, List.of());
+  }
+
+  /**
+   * {@code lambdaVariables} are the unique names bound by the enclosing list lambdas. Any other
+   * variable is evaluable only in scope: an UNWIND or WITH alias that a later operator produces is
+   * not evaluable below it.
+   */
+  private boolean evaluable(BoundExpression expression, List<String> lambdaVariables) {
     if (expression instanceof BoundExpression.LiteralExpression || inScope(expression)) {
       return true;
     }
-    // A lambda variable is bound by its enclosing list lambda, and a function without arguments,
-    // such as the empty list constructor, reads nothing.
-    if (expression instanceof BoundExpression.VariableExpression
-        || expression instanceof BoundExpression.ScalarFunctionExpression) {
-      if (expression.children().isEmpty()) {
-        return true;
-      }
+    if (expression instanceof BoundExpression.VariableExpression variable) {
+      return lambdaVariables.contains(variable.uniqueName());
+    }
+    // A function without arguments, such as the empty list constructor, reads nothing.
+    if (expression instanceof BoundExpression.ScalarFunctionExpression
+        && expression.children().isEmpty()) {
+      return true;
     }
     // A node or relationship value is assembled from its fields: the internal ID
     // and every property, and for a relationship the stored endpoints' internal IDs.
@@ -109,11 +118,19 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
           && groupPos(rel.dstNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID)
               >= 0;
     }
+    if (expression instanceof BoundExpression.LambdaExpression lambda
+        && !lambda.variables().isEmpty()) {
+      List<String> inner = new ArrayList<>(lambdaVariables);
+      for (BoundExpression.VariableExpression variable : lambda.variables()) {
+        inner.add(variable.uniqueName());
+      }
+      lambdaVariables = inner;
+    }
     if (expression.children().isEmpty()) {
       return false;
     }
     for (BoundExpression child : expression.children()) {
-      if (!evaluable(child)) {
+      if (!evaluable(child, lambdaVariables)) {
         return false;
       }
     }

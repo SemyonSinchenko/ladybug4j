@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.types.internal;
 
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.Locale;
 
 /**
@@ -630,5 +632,75 @@ public final class TemporalMath {
 
   private static int yearOfEra(int dayOfEra) {
     return (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
+  }
+
+  /**
+   * The wall-clock microseconds of valid fields, or {@code Long.MIN_VALUE}: seconds round to
+   * microseconds first, and 60 of them (Spark's leap-second spelling) are the next minute.
+   */
+  public static long makeLocal(
+      long year, long month, long day, long hour, long minute, double seconds) {
+    long micros = Math.round(seconds * MICROS_PER_SECOND);
+    boolean valid =
+        isValidCivil(year, month, day)
+            && hour >= 0
+            && hour <= 23
+            && minute >= 0
+            && minute <= 59
+            && seconds >= 0
+            && micros <= 60 * MICROS_PER_SECOND;
+    long days = valid ? daysFromCivil(year, (int) month, (int) day) : 0;
+    // The last day whose microseconds plus one day and a minute stay within INT64.
+    valid = valid && days < Long.MAX_VALUE / MICROS_PER_DAY - 1;
+    return valid
+        ? days * MICROS_PER_DAY
+            + hour * 3_600L * MICROS_PER_SECOND
+            + minute * 60L * MICROS_PER_SECOND
+            + micros
+        : Long.MIN_VALUE;
+  }
+
+  /**
+   * Spark's {@code months_between} over wall-clock microseconds: whole months when both days of
+   * month agree or both are their month's last, otherwise the month difference plus the second
+   * difference over a 31-day month, rounded to 8 digits when {@code roundOff}.
+   */
+  public static double monthsBetween(long first, long second, boolean roundOff) {
+    int firstDays = (int) Math.floorDiv(first, MICROS_PER_DAY);
+    int secondDays = (int) Math.floorDiv(second, MICROS_PER_DAY);
+    int firstDay = dayOfMonth(firstDays);
+    int secondDay = dayOfMonth(secondDays);
+    double months =
+        (year(firstDays) * 12L + month(firstDays)) - (year(secondDays) * 12L + month(secondDays));
+    boolean whole =
+        firstDay == secondDay
+            || (firstDays == lastDayOfMonth(firstDays) && secondDays == lastDayOfMonth(secondDays));
+    long seconds =
+        (firstDay - secondDay) * 86_400L
+            + Math.floorMod(first, MICROS_PER_DAY) / MICROS_PER_SECOND
+            - Math.floorMod(second, MICROS_PER_DAY) / MICROS_PER_SECOND;
+    double fraction = months + seconds / (31 * 86_400d);
+    double rounded = roundOff ? Math.round(fraction * 1e8) / 1e8 : fraction;
+    return whole ? months : rounded;
+  }
+
+  private static final String[] WEEKDAYS = {
+    "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"
+  };
+
+  /** The ISO weekday (Monday 1) of a name's first 2 or 3 letters or its full name, or -1. */
+  public static int weekdayOf(MemorySegment name, long start, int length) {
+    int found = -1;
+    for (int weekday = 0; weekday < WEEKDAYS.length && found < 0; weekday++) {
+      String full = WEEKDAYS[weekday];
+      boolean matches = length == 2 || length == 3 || length == full.length();
+      for (int i = 0; i < length && matches; i++) {
+        int letter = name.get(ValueLayout.JAVA_BYTE, start + i);
+        int upper = letter >= 'a' && letter <= 'z' ? letter - ('a' - 'A') : letter;
+        matches = upper == full.charAt(i);
+      }
+      found = matches ? weekday + 1 : -1;
+    }
+    return found;
   }
 }

@@ -108,7 +108,7 @@ public final class FunctionContracts {
               + " and pattern text; without the optional regex module every regex call fails while"
               + " binding");
 
-  /** Native text forms of BLOB and UUID. */
+  /** Native text forms of BLOB, UUID and the 8- to 64-bit integers. */
   public static final SupportEntry BLOB_UUID_TEXT =
       implemented(
           "function",
@@ -116,7 +116,8 @@ public final class FunctionContracts {
           "LBJ-function-blob-uuid-text",
           Set.of(),
           "v0.22.1 Blob::toString and fromString with native's conversion messages, and"
-              + " UUID::toString and fromString over the stored INT128 with its top bit flipped");
+              + " UUID::toString and fromString over the stored INT128 with its top bit flipped;"
+              + " CastToString of the 8- to 64-bit integers (IntegerText), signed and unsigned");
 
   /** Native utf8proc 2.4.0 case and grapheme tables. */
   public static final SupportEntry UTF8PROC_TABLES =
@@ -261,8 +262,12 @@ public final class FunctionContracts {
               + " LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
               + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK,"
               + " LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over every"
-              + " integer width, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None"
-              + " and Single with native overload order (string overloads, and RANGE over other"
+              + " integer width, LIST_TRANSFORM, LIST_FILTER, LIST_REDUCE, LIST_SORT,"
+              + " LIST_REVERSE_SORT, LIST_DISTINCT, LIST_UNIQUE, LIST_ANY_VALUE, LIST_HAS_ALL,"
+              + " LIST_HAS_ANY, LIST_MIN, LIST_MAX, LIST_SUM and LIST_PRODUCT over integer and"
+              + " floating elements (overflow fails), LIST_TO_STRING over STRING elements, and the"
+              + " quantifiers ALL, ANY, None and Single with native overload order (string"
+              + " overloads, and RANGE over other"
               + " integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL,"
               + " IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES"
               + " unimplemented); three-valued AND, OR and NOT, IS_NULL, IS_NOT_NULL, CONTAINS,"
@@ -655,17 +660,17 @@ public final class FunctionContracts {
           "AggregateFunction",
           "LBJ-function-aggregate-function",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths and INT128, SUM over"
-              + " the unsigned widths and UINT128 as a checked UINT128 sum, AVG over every integer"
+          "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths and INT128, SUM over the"
+              + " unsigned widths and UINT128 as a checked UINT128 sum, AVG over every integer"
               + " width, INT128 and UINT128 (unsigned ones in an unsigned 128-bit sum), SUM and AVG"
-              + " over FLOAT and DOUBLE as native's double sum added once per unit of"
-              + " multiplicity, COUNT over DECIMAL beyond native, and MIN and MAX over BOOL, every"
-              + " integer width, INT128, UINT128, FLOAT, DOUBLE, and STRING as Arrow-layout"
-              + " state columns (int64 counts,"
-              + " int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and"
-              + " combine kernels dispatched once per call, nulls skipped, multiplicity weighed for"
-              + " COUNT, SUM, and AVG, checked 128-bit sums with native overflow text,"
-              + " unsigned-byte string order, and AVG finalized through the x87 emulation");
+              + " over FLOAT and DOUBLE as a Neumaier-compensated double sum with each value times"
+              + " its multiplicity added as one term, COUNT over DECIMAL beyond native, and MIN and"
+              + " MAX over BOOL, every integer width, INT128, UINT128, FLOAT, DOUBLE, and STRING as"
+              + " Arrow-layout state columns (int64 counts, int128 sums, validity bitmaps, Utf8View"
+              + " string views); per-entry, all-rows, and combine kernels dispatched once per call,"
+              + " nulls skipped, multiplicity weighed for COUNT, SUM, and AVG, checked 128-bit sums"
+              + " with native overflow text, unsigned-byte string order, and integer AVG as the"
+              + " exact quotient rounded once");
 
   /** Where each entry's aggregate state lives for one batch. */
   public static final SupportEntry AGGREGATE_ENTRIES =
@@ -687,16 +692,15 @@ public final class FunctionContracts {
           "append-only Utf8View data buffers addressed by buffer index and offset, with replaced"
               + " bytes counted as garbage");
 
-  /** Native AVG finalization arithmetic. */
-  public static final SupportEntry X87 =
+  /** Integer AVG finalization arithmetic. */
+  public static final SupportEntry EXACT_AVERAGE =
       implemented(
           "function",
-          "X87",
-          "LBJ-function-x87",
-          Set.of(StateOwnership.WORKER_LOCAL),
-          "x87 80-bit long double load, multiply, add, and divide rounded to 64 bits"
-              + " nearest-even, native CastInt128ToFloating, and the final rounding to double, on"
-              + " primitives");
+          "ExactAverage",
+          "LBJ-function-exact-average",
+          Set.of(),
+          "a 128-bit sum over an int64 count rounded once to double, nearest-even, on primitives;"
+              + " native's x87 long double path can differ in the last bit");
 
   /** An aggregate result outside its range. */
   public static final SupportEntry AGGREGATE_OVERFLOW_EXCEPTION =
@@ -788,7 +792,7 @@ public final class FunctionContracts {
         AGGREGATE_FUNCTION,
         AGGREGATE_ENTRIES,
         BYTE_STORE,
-        X87,
+        EXACT_AVERAGE,
         AGGREGATE_OVERFLOW_EXCEPTION,
         TABLE_FUNCTIONS,
         UNSUPPORTED_BUILTIN,

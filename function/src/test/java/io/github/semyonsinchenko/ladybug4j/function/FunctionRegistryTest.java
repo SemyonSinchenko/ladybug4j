@@ -83,6 +83,7 @@ class FunctionRegistryTest {
             "CBRT",
             "CEIL",
             "CEILING",
+            "COLLECT",
             "CONCAT",
             "CONCAT_WS",
             "CONTAINS",
@@ -116,21 +117,34 @@ class FunctionRegistryTest {
             "LESS_THAN",
             "LESS_THAN_EQUALS",
             "LEVENSHTEIN",
+            "LIST_ANY_VALUE",
             "LIST_APPEND",
             "LIST_CAT",
             "LIST_CONCAT",
             "LIST_CONTAINS",
             "LIST_CREATION",
+            "LIST_DISTINCT",
             "LIST_ELEMENT",
             "LIST_EXTRACT",
             "LIST_FILTER",
             "LIST_HAS",
+            "LIST_HAS_ALL",
+            "LIST_HAS_ANY",
             "LIST_INDEXOF",
+            "LIST_MAX",
+            "LIST_MIN",
             "LIST_POSITION",
             "LIST_PREPEND",
+            "LIST_PRODUCT",
+            "LIST_REDUCE",
             "LIST_REVERSE",
+            "LIST_REVERSE_SORT",
             "LIST_SLICE",
+            "LIST_SORT",
+            "LIST_SUM",
+            "LIST_TO_STRING",
             "LIST_TRANSFORM",
+            "LIST_UNIQUE",
             "LN",
             "LOG",
             "LOG10",
@@ -226,7 +240,8 @@ class FunctionRegistryTest {
     assertEquals(Optional.empty(), registry.nativeEntryKind("_TEMPORAL_PART"));
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
     assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
-    assertEquals(Optional.empty(), registry.lookup("COLLECT"));
+    assertEquals(registry.lookup("collect"), registry.lookup("COLLECT"));
+    assertTrue(registry.lookup("COLLECT").isPresent());
     assertEquals(FunctionRegistry.VERSION, registry.version());
   }
 
@@ -252,8 +267,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change382",
-            "154182c7dc8df7101527d7ce613cc7833b52c6abb34e9b22248c204136080d6a"),
+            "ladybug4j-functions-v0.22.1-change369",
+            "fd82379dff66cd80cdd34a79c6549e9db9c85badb52489c35dc5b99e6d40d229"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

@@ -599,11 +599,12 @@ public final class PlanBuilder {
   // Annotations.
 
   /**
-   * Design D7: single-table primary-key equalities with a non-null literal or a query parameter.
+   * Design D7: primary-key equalities with a non-null literal or a query parameter; over several
+   * tables the property must be the primary key of each.
    */
   private List<PhysicalAlternative> primaryKeyCandidates(NodeExpression node) {
     List<PhysicalAlternative> result = new ArrayList<>();
-    if (node.entries().size() != 1) {
+    if (node.entries().isEmpty()) {
       return result;
     }
     for (BoundExpression conjunct : conjuncts) {
@@ -629,12 +630,23 @@ public final class PlanBuilder {
       NodeExpression node, BoundExpression key, BoundExpression value) {
     if (key instanceof PropertyExpression property
         && property.variableUniqueName().equals(node.uniqueName())
-        && !property.infos().isEmpty()
-        && property.infos().getFirst().primaryKey()
+        && primaryKeyOfEveryTable(property, node)
         && PhysicalAlternative.isLookupKey(value)) {
       return new PrimaryKeyLookupCandidate(property, value);
     }
     return null;
+  }
+
+  private static boolean primaryKeyOfEveryTable(PropertyExpression property, NodeExpression node) {
+    if (property.infos().size() != node.entries().size()) {
+      return false;
+    }
+    for (var info : property.infos()) {
+      if (!info.exists() || !info.primaryKey()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   public static List<Long> tableIds(List<CatalogEntry> entries) {

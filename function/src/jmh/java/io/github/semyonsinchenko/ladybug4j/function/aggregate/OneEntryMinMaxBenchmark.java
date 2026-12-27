@@ -112,6 +112,12 @@ public class OneEntryMinMaxBenchmark {
         }
 
         @Override
+        public long allocate(int length) {
+
+          throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void addGarbage(long bytes) {}
       };
 }

@@ -1987,9 +1987,8 @@
     },
     {
       "id": "string-function-implicit-cast",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN lower(p.ID)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5665,9 +5664,8 @@
     },
     {
       "id": "unsupported-cast-contains-int64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.ID CONTAINS \"1\" RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5807,9 +5805,8 @@
     },
     {
       "id": "unsupported-builtin-collect",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN COLLECT(p.ID)",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7136,17 +7133,70 @@
       }
     },
     {
-      "id": "list-reduce-unsupported",
-      "intent": "unsupported",
-      "query": "MATCH (p:Person) RETURN list_reduce([p.ID], (x, y) -> x)",
-      "feature": "LBJ-function-unsupported-builtin",
+      "id": "list-sort",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_sort([p.ID, 1]), list_sort([p.firstName], 'DESC'), list_sort([p.ID], 'ASC', 'NULLS LAST'), list_reverse_sort([p.ID]), list_reverse_sort([p.ID], 'NULLS FIRST')",
       "oracle": {
         "outcome": "bound",
         "phase": null,
         "message": null,
         "columns": [
           {
-            "name": "LIST_REDUCE(LIST_CREATION(p.ID),(x, y) -> x)",
+            "name": "LIST_SORT(LIST_CREATION(p.ID,1))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SORT(LIST_CREATION(p.firstName),DESC)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SORT(LIST_CREATION(p.ID),ASC,NULLS LAST)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_REVERSE_SORT(LIST_CREATION(p.ID))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_REVERSE_SORT(LIST_CREATION(p.ID),NULLS FIRST)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-sort-nested",
+      "intent": "beyond-native",
+      "query": "MATCH (p:Person) RETURN list_sort([[p.ID]])",
+      "nativeFailure": "assertion",
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "prepare",
+        "message": "Assertion failed in file \"/__w/ladybug/ladybug/src/function/list/list_sort_function.cpp\" on line 56: UNREACHABLE_CODE",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-distinct-unique-any",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_distinct([p.ID, p.ID]), list_unique([p.firstName]), list_any_value([p.ID, NULL])",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_DISTINCT(LIST_CREATION(p.ID,p.ID))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_UNIQUE(LIST_CREATION(p.firstName))",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_ANY_VALUE(LIST_CREATION(p.ID,))",
             "typeId": 23
           }
         ],
@@ -7154,18 +7204,189 @@
       }
     },
     {
-      "id": "list-sort-unsupported",
-      "intent": "unsupported",
-      "query": "MATCH (p:Person) RETURN list_sort([p.ID])",
-      "feature": "LBJ-function-unsupported-builtin",
+      "id": "list-has-all-any",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_has_all([p.ID], [1]), list_has_any([p.firstName], ['a'])",
       "oracle": {
         "outcome": "bound",
         "phase": null,
         "message": null,
         "columns": [
           {
-            "name": "LIST_SORT(LIST_CREATION(p.ID))",
-            "typeId": 52
+            "name": "LIST_HAS_ALL(LIST_CREATION(p.ID),LIST_CREATION(1))",
+            "typeId": 22
+          },
+          {
+            "name": "LIST_HAS_ANY(LIST_CREATION(p.firstName),LIST_CREATION(a))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-has-any-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_has_any([p.ID], [1.5])",
+      "span": {
+        "text": "list_has_any([p.ID], [1.5])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind LIST_HAS_ANY with parameter type INT64[] and DOUBLE[].",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-min-max",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_min([p.ID]), list_max([p.firstName, 'a'])",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_MIN(LIST_CREATION(p.ID))",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_MAX(LIST_CREATION(p.firstName,a))",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-max-nested",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_max([[p.ID]])",
+      "span": {
+        "text": "list_max([[p.ID]])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Unsupported inner data type for LIST_MAX: LIST",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-sum-product",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_sum([p.ID]), list_product([p.ID, 2]), list_sum([1.5, 2.5])",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_SUM(LIST_CREATION(p.ID))",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_PRODUCT(LIST_CREATION(p.ID,2))",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_SUM(LIST_CREATION(1.500000,2.500000))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-sum-string",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_sum([p.firstName])",
+      "span": {
+        "text": "list_sum([p.firstName])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Unsupported inner data type for LIST_SUM: STRING",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-sum-int128-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN list_sum([CAST(p.ID AS INT128)])",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_SUM(LIST_CREATION(CAST(p.ID, INT128)))",
+            "typeId": 31
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-to-string",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_to_string(',', [p.firstName, 'a'])",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_TO_STRING(,,LIST_CREATION(p.firstName,a))",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-to-string-needs-cast",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN list_to_string(',', [p.ID])",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_TO_STRING(,,LIST_CREATION(p.ID))",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-reduce",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_reduce([p.ID, 1], (x, y) -> x + y), list_reduce([p.firstName], (x, y) -> x + y)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_REDUCE(LIST_CREATION(p.ID,1),(x, y) -> x + y)",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_REDUCE(LIST_CREATION(p.firstName),(x, y) -> x + y)",
+            "typeId": 50
           }
         ],
         "rows": []
@@ -10918,9 +11139,8 @@
     },
     {
       "id": "case-asymmetric-string-then",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13089,14 +13309,13 @@
     },
     {
       "id": "param-runtime-cast-contains",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN $i CONTAINS 'a'",
       "parameters": {
         "i": {
           "INT64": 1
         }
       },
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -14472,9 +14691,8 @@
     },
     {
       "id": "int-width-cast-int64-to-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(1 AS STRING)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,

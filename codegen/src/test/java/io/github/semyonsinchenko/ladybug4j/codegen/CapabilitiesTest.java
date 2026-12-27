@@ -220,7 +220,7 @@ class CapabilitiesTest {
     // exact types; the six capped decimal products; the 19 fusable interval comparisons and
     // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH; the 57 numeric
     // function kernels (PI() has no operand and is folded).
-    assertEquals(631, checked);
+    assertEquals(635, checked);
   }
 
   @Test

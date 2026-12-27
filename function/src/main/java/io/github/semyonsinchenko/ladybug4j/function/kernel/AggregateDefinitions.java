@@ -11,9 +11,9 @@ import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
  * the unsigned ones; a step is split into its low and high word, as the 128-bit arithmetic
  * definitions are. An integer argument is passed widened to 64 bits by the caller (a signed value
  * sign-extended, an unsigned one zero-extended), because the physical type decides. The
- * multiplicity is never negative. A floating sum adds the value once per call; the caller calls it
- * once per unit of multiplicity, as native's {@code SumFunction} adds it, since one multiply would
- * round differently.
+ * multiplicity is never negative. A floating sum is a Neumaier-compensated {@code double} pair
+ * (sum, compensation) whose value is {@code sum + compensation}; a value of multiplicity {@code m}
+ * is one term {@code value * m}, rounded once, where native adds it {@code m} times in row order.
  *
  * <p>Each step has an overflow test, a definition of its own, which the caller evaluates before the
  * step and which raises on its failure path only: a sum with native's {@code Int128_t::Add} or
@@ -136,8 +136,27 @@ public final class AggregateDefinitions {
             Int128Math.multiplyHigh(low, high, multiplicity, 0L));
   }
 
-  /** A {@code double} sum plus one floating value; a {@code FLOAT} is widened by the caller. */
-  public static double sumDouble(double sum, double value) {
-    return sum + value;
+  /**
+   * The sum word of a compensated {@code double} sum plus {@code term}; {@link
+   * #compensatedCompensation} gives the compensation word of the same step, computed from the words
+   * before it.
+   */
+  public static double compensatedSum(double sum, double compensation, double term) {
+    return sum + term;
+  }
+
+  /**
+   * The compensation word of a compensated {@code double} sum plus {@code term} (Neumaier). Once
+   * the sum is infinite or NaN the compensation stops changing, so the value stays the plain sum's.
+   */
+  public static double compensatedCompensation(double sum, double compensation, double term) {
+    double next = sum + term;
+    double lost = Math.abs(sum) >= Math.abs(term) ? (sum - next) + term : (term - next) + sum;
+    return Double.isFinite(next) ? compensation + lost : compensation;
+  }
+
+  /** The value of a compensated {@code double} sum. */
+  public static double compensatedValue(double sum, double compensation) {
+    return Double.isFinite(sum) ? sum + compensation : sum;
   }
 }

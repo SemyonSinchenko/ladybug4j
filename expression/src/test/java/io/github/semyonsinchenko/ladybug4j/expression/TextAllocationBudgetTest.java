@@ -19,9 +19,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Warmed {@code CONCAT}, {@code CONCAT_WS}, {@code STRING_SPLIT} and {@code LEVENSHTEIN} kernels
- * and {@code LOWER}'s word-wise ASCII path allocate no object per value: a batch of 2048 rows
- * allocates no more than a batch of 64 rows, both within the batch's shell allowance.
+ * Warmed {@code CONCAT}, {@code CONCAT_WS}, {@code STRING_SPLIT} and {@code LEVENSHTEIN} kernels,
+ * {@code LOWER}'s word-wise ASCII path and the integer-to-{@code STRING} cast allocate no object
+ * per value: a batch of 2048 rows allocates no more than a batch of 64 rows, both within the
+ * batch's shell allowance.
  */
 @Timeout(600)
 class TextAllocationBudgetTest {
@@ -56,7 +57,12 @@ class TextAllocationBudgetTest {
     ExpressionDescription b =
         new ExpressionDescription.Reference(
             LogicalType.STRING, new DataPos(0, 1), Descriptions.source("b"));
+    ExpressionDescription n =
+        new ExpressionDescription.Reference(
+            LogicalType.INT64, new DataPos(0, 2), Descriptions.source("n"));
     return List.of(
+        new Case(
+            "CAST(INT64 AS STRING)", Descriptions.call("_INTEGER_TO_TEXT", LogicalType.STRING, n)),
         new Case("CONCAT", variadic("CONCAT", a, Descriptions.string("-"), b)),
         new Case("CONCAT_WS", variadic("CONCAT_WS", Descriptions.string(","), a, b)),
         new Case(
@@ -74,7 +80,9 @@ class TextAllocationBudgetTest {
     int chunk = batch.addChunk(rows);
     List<Object> as = new ArrayList<>(rows);
     List<Object> bs = new ArrayList<>(rows);
+    List<Object> ns = new ArrayList<>(rows);
     for (int r = 0; r < rows; r++) {
+      ns.add(r % 17 == 0 ? null : (r % 2 == 0 ? -1L : 1L) * r * 1_000_003L);
       as.add(r % 11 == 0 ? null : "ab c" + "d".repeat(r % 4) + " é" + (char) ('a' + r % 5));
       bs.add(r % 13 == 0 ? null : "abd" + (char) ('a' + r % 7));
     }
@@ -86,6 +94,10 @@ class TextAllocationBudgetTest {
         chunk,
         NestedTestValues.vector(
             LogicalType.STRING, bs, batch.chunk(chunk).state(), batch.governor, batch.scope));
+    batch.add(
+        chunk,
+        NestedTestValues.vector(
+            LogicalType.INT64, ns, batch.chunk(chunk).state(), batch.governor, batch.scope));
     batch.select(chunk, SelectionForm.ALL, null, rows);
     return batch;
   }

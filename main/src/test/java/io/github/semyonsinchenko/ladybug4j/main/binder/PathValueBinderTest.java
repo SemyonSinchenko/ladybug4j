@@ -305,7 +305,7 @@ class PathValueBinderTest {
   void graphValuesOutsideTheTrancheKeepTheirDiagnostics() {
     unsupported("MATCH (n:P) RETURN [n]", "LBJ-binder-unsupported-types");
     unsupported("MATCH (n:P) RETURN {a: n}", "LBJ-binder-unsupported-types");
-    unsupported("MATCH (n:P) RETURN collect(n)", "LBJ-function-unsupported-builtin");
+    unsupported("MATCH (n:P) RETURN collect(n)", "LBJ-binder-unsupported-types");
   }
 
   @Test

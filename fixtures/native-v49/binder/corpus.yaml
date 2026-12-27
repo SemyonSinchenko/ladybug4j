@@ -333,9 +333,8 @@
   intent: bound
   query: "RETURN lower(\"ABC\") AS l, substr(\"hello\", 2, 3), lpad(\"x\", 3, \"-\")"
 - id: string-function-implicit-cast
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN lower(p.ID)"
-  feature: LBJ-binder-unsupported-casts
 
 # DATE / TO_DATE literal conversion: valid, invalid, and edge strings.
 - id: date-valid-00
@@ -1067,9 +1066,8 @@
   intent: bound
   query: "MATCH (p:Person) WHERE p.birthday = p.firstName RETURN p.ID"
 - id: unsupported-cast-contains-int64
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.ID CONTAINS \"1\" RETURN p.ID"
-  feature: LBJ-binder-unsupported-casts
 - id: unsupported-cast-inline-map
   intent: unsupported
   query: "MATCH (p:Person {ID: \"1\"}) RETURN p.firstName"
@@ -1098,9 +1096,9 @@
   query: "MATCH (p:Person) RETURN lower(p.firstName)"
   note: "bound since change 156; the id keeps its pre-156 name"
 - id: unsupported-builtin-collect
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN COLLECT(p.ID)"
-  feature: LBJ-function-unsupported-builtin
+  note: "bound since change 369; the id keeps its pre-369 name"
 - id: label-node-return
   intent: bound
   query: "MATCH (p:Person) RETURN label(p)"
@@ -1322,14 +1320,52 @@
   intent: binder-error
   query: "MATCH (p:Person) RETURN list_transform(p.ID, x -> x)"
   span: "list_transform(p.ID, x -> x)"
-- id: list-reduce-unsupported
+- id: list-sort
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_sort([p.ID, 1]), list_sort([p.firstName], 'DESC'), list_sort([p.ID], 'ASC', 'NULLS LAST'), list_reverse_sort([p.ID]), list_reverse_sort([p.ID], 'NULLS FIRST')"
+- id: list-sort-nested
+  intent: beyond-native
+  native-failure: assertion
+  query: "MATCH (p:Person) RETURN list_sort([[p.ID]])"
+  note: "native's list_sort reaches UNREACHABLE_CODE for a nested element type; Ladybug4j sorts with the nested order (change 372)"
+- id: list-distinct-unique-any
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_distinct([p.ID, p.ID]), list_unique([p.firstName]), list_any_value([p.ID, NULL])"
+- id: list-has-all-any
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_has_all([p.ID], [1]), list_has_any([p.firstName], ['a'])"
+- id: list-has-any-mismatch
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_has_any([p.ID], [1.5])"
+  span: "list_has_any([p.ID], [1.5])"
+- id: list-min-max
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_min([p.ID]), list_max([p.firstName, 'a'])"
+- id: list-max-nested
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_max([[p.ID]])"
+  span: "list_max([[p.ID]])"
+- id: list-sum-product
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_sum([p.ID]), list_product([p.ID, 2]), list_sum([1.5, 2.5])"
+- id: list-sum-string
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_sum([p.firstName])"
+  span: "list_sum([p.firstName])"
+- id: list-sum-int128-unsupported
   intent: unsupported
-  query: "MATCH (p:Person) RETURN list_reduce([p.ID], (x, y) -> x)"
-  feature: LBJ-function-unsupported-builtin
-- id: list-sort-unsupported
+  query: "MATCH (p:Person) RETURN list_sum([CAST(p.ID AS INT128)])"
+  feature: LBJ-binder-unsupported-types
+- id: list-to-string
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_to_string(',', [p.firstName, 'a'])"
+- id: list-to-string-needs-cast
   intent: unsupported
-  query: "MATCH (p:Person) RETURN list_sort([p.ID])"
-  feature: LBJ-function-unsupported-builtin
+  query: "MATCH (p:Person) RETURN list_to_string(',', [p.ID])"
+  feature: LBJ-binder-unsupported-casts
+- id: list-reduce
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_reduce([p.ID, 1], (x, y) -> x + y), list_reduce([p.firstName], (x, y) -> x + y)"
 - id: list-array-argument-needs-cast
   intent: unsupported
   query: "MATCH (p:Person) RETURN array_contains(array_value(p.ID, 1), 1)"
@@ -2047,9 +2083,8 @@
   intent: bound
   query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 END"
 - id: case-asymmetric-string-then
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END"
-  feature: LBJ-binder-unsupported-casts
 - id: case-asymmetric-int-then
   intent: binder-error
   query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE 'a' END"
@@ -2375,8 +2410,7 @@
   query: "MATCH (a:Person) WHERE a.ID = $s RETURN a.ID"
   parameters: {"s": {"STRING": "1"}}
 - id: param-runtime-cast-contains
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN $i CONTAINS 'a'"
   parameters: {"i": {"INT64": 1}}
 - id: param-missing
@@ -2613,8 +2647,7 @@
   feature: LBJ-binder-unsupported-casts
   query: "RETURN CAST('1' AS INT8)"
 - id: int-width-cast-int64-to-string
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST(1 AS STRING)"
 - id: int-width-cast-int64-to-double
   intent: bound

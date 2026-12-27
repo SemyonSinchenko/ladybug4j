@@ -387,7 +387,43 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   /** {@code BITSHIFT_RIGHT} and {@code >>}: arithmetic, distance modulo 64. */
   BITSHIFT_RIGHT(258),
   /** Three-valued exclusive disjunction: null for a null operand. */
-  XOR(259);
+  XOR(259),
+
+  // List functions over the elements of one list: ordering, deduplication and reductions.
+  /** {@code LIST_SORT}: the elements in ascending or descending order, nulls first or last. */
+  LIST_SORT(260),
+  /** {@code LIST_REVERSE_SORT}: the elements in descending order, nulls first or last. */
+  LIST_REVERSE_SORT(261),
+  /** {@code LIST_DISTINCT}: the first occurrence of each distinct non-null element. */
+  LIST_DISTINCT(262),
+  /** {@code LIST_UNIQUE}: the number of distinct non-null elements. */
+  LIST_UNIQUE(263),
+  /** {@code LIST_ANY_VALUE}: the first non-null element. */
+  LIST_ANY_VALUE(264),
+  /** {@code LIST_HAS_ALL}: whether every non-null element of the second list is in the first. */
+  LIST_HAS_ALL(265),
+  /** {@code LIST_HAS_ANY}: whether a non-null element of the second list is in the first. */
+  LIST_HAS_ANY(266),
+  /** {@code LIST_MIN}: the least non-null element. */
+  LIST_MIN(267),
+  /** {@code LIST_MAX}: the greatest non-null element. */
+  LIST_MAX(268),
+  /** {@code LIST_SUM}: the checked sum of the non-null elements, zero for none. */
+  LIST_SUM(269),
+  /** {@code LIST_PRODUCT}: the checked product of the non-null elements, one for none. */
+  LIST_PRODUCT(270),
+  /** {@code LIST_TO_STRING}: the non-null elements joined by a separator. */
+  LIST_TO_STRING(271),
+  /** {@code LIST_REDUCE}: the lambda folded over the elements from the first. */
+  LIST_REDUCE(272),
+  /** The {@code INT64} handle of a zone named by a {@code STRING} value; fails on no zone. */
+  ZONE_HANDLE(273),
+  MONTHS_BETWEEN(274),
+  NEXT_DAY(275),
+  MAKE_TIMESTAMP(276),
+  /** {@code CAST(<integer> AS STRING)} over the 8- to 64-bit integer types: the decimal digits. */
+  INTEGER_TO_TEXT(277),
+  COLLECT(278);
 
   /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
   private static final ScalarImplementation[] COMPARISONS = {
@@ -412,7 +448,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   /** Whether this is an aggregate's implementation, accumulated by the aggregate operators. */
   public boolean isAggregate() {
     return switch (this) {
-      case COUNT, SUM, AVG, MIN, MAX -> true;
+      case COUNT, SUM, AVG, MIN, MAX, COLLECT -> true;
       case UNIMPLEMENTED,
           PLUGIN,
           EQUALS,
@@ -485,6 +521,10 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -551,6 +591,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -578,6 +619,19 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,
@@ -620,6 +674,19 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,
@@ -700,6 +767,10 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -766,6 +837,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -787,6 +859,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           STRUCT_PACK,
           STRUCT_EXTRACT,
           MAP_CREATION,
@@ -901,6 +974,10 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -967,6 +1044,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -988,6 +1066,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           LIST_CREATION,
           ARRAY_VALUE,
           LIST_SIZE,
@@ -999,6 +1078,19 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_ANY_VALUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,
@@ -1051,6 +1143,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == BLOB_TO_TEXT
         || this == TEXT_TO_BLOB
         || this == UUID_TO_TEXT
+        || this == INTEGER_TO_TEXT
         || this == COPY_TEXT
         || this == DECODE
         || this == REGEXP_REPLACE
@@ -1175,9 +1268,17 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == CAST_TO_TIMESTAMP_TZ;
   }
 
+  /**
+   * Whether the kernel is chosen by the call's result type besides its operands' physical types:
+   * the list sums and products, whose one {@code LIST} operand does not tell the element type.
+   */
+  public boolean choosesKernelByResult() {
+    return this == LIST_SUM || this == LIST_PRODUCT;
+  }
+
   /** Whether the function's second argument is a lambda, as native {@code isListLambda}. */
   public boolean isListLambda() {
-    return this == LIST_TRANSFORM || this == LIST_FILTER || isQuantifier();
+    return this == LIST_TRANSFORM || this == LIST_FILTER || this == LIST_REDUCE || isQuantifier();
   }
 
   /**

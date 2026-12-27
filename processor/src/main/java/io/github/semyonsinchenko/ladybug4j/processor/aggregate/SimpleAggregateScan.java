@@ -7,7 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
-import io.github.semyonsinchenko.ladybug4j.function.aggregate.X87;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
+import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
@@ -93,9 +94,21 @@ public final class SimpleAggregateScan implements PhysicalOperator {
     ValueVector[] vectors = VectorLayouts.install(chunk, layouts, worker);
     AggregateSpec[] aggregates = child.aggregates();
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
-    X87 x87 = new X87();
+    ListWriter[] listWriters =
+        HashAggregateScan.listWriters(aggregates, vectors, aggregateSlots, worker);
     return new StreamingState(id, worker) {
       private boolean emitted;
+
+      @Override
+      public void close() {
+        RuntimeException failure = null;
+        for (ListWriter writer : listWriters) {
+          failure = Cleanup.close(writer, failure);
+        }
+        if (failure != null) {
+          throw failure;
+        }
+      }
 
       @Override
       public boolean next() {
@@ -110,11 +123,19 @@ public final class SimpleAggregateScan implements PhysicalOperator {
         for (int a = 0; a < aggregates.length; a++) {
           ValueVector vector = vectors[aggregateSlots[a]];
           AggregateFunction function = aggregates[a].function();
+          if (listWriters[a] != null) {
+            listWriters[a].bind(vector);
+            function.writeList(result, 0, listWriters[a], 0);
+            listWriters[a].finish();
+            profile.add(
+                QueryProfile.Metric.BYTES_COPIED, operatorId, listWriters[a].takeCopiedBytes());
+            continue;
+          }
           if (HashAggregate.stringState(aggregates[a])) {
             writeString(function, result, vector);
             continue;
           }
-          function.write(result, 0, vector.openWriteView(0, 1), 0, x87);
+          function.write(result, 0, vector.openWriteView(0, 1), 0);
         }
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
         profile.add(QueryProfile.Metric.AGGREGATE_GROUPS, operatorId, 1);

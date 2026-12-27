@@ -90,4 +90,9 @@ MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID
 ```cypher
 MATCH (p:Person) RETURN collect(p.firstName)
 ```
+<!-- expect: bound COLLECT(p.firstName):STRING[] -->
+
+```cypher
+MATCH (p:Person) RETURN properties(p)
+```
 <!-- expect: unsupported LBJ-function-unsupported-builtin -->

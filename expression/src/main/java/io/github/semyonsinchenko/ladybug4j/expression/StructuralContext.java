@@ -144,6 +144,7 @@ final class StructuralContext implements AutoCloseable {
         case LIST, FIXED_LIST ->
             lists =
                 implementation == ScalarImplementation.LIST_EXTRACT
+                        || copiesElement(implementation)
                         || implementation == ScalarImplementation.STRUCT_EXTRACT
                         || implementation == ScalarImplementation.UNION_EXTRACT
                         || implementation == ScalarImplementation.PATH_NODES
@@ -260,6 +261,8 @@ final class StructuralContext implements AutoCloseable {
   private static boolean writesValue(ScalarImplementation implementation) {
     return implementation == ScalarImplementation.LABEL
         || implementation == ScalarImplementation.LIST_EXTRACT
+        || copiesElement(implementation)
+        || implementation == ScalarImplementation.LIST_TO_STRING
         || implementation == ScalarImplementation.STRUCT_EXTRACT
         || implementation == ScalarImplementation.UNION_EXTRACT
         || implementation == ScalarImplementation.UNION_TAG
@@ -271,6 +274,13 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.FORMAT_LOCAL
         || implementation == ScalarImplementation.FORMAT_INSTANT
         || implementation.computesText();
+  }
+
+  /** Whether the kernel copies one element of its list operand, of any layout, to its result. */
+  private static boolean copiesElement(ScalarImplementation implementation) {
+    return implementation == ScalarImplementation.LIST_ANY_VALUE
+        || implementation == ScalarImplementation.LIST_MIN
+        || implementation == ScalarImplementation.LIST_MAX;
   }
 
   /** Whether the kernel keeps a compiled datetime pattern or text scratch per evaluator. */
@@ -321,6 +331,15 @@ final class StructuralContext implements AutoCloseable {
         LogicalType key = childTypes.get(1);
         yield isNested(key) ? key : null;
       }
+      case LIST_SORT,
+          LIST_REVERSE_SORT,
+          LIST_DISTINCT,
+          LIST_UNIQUE,
+          LIST_HAS_ALL,
+          LIST_HAS_ANY,
+          LIST_MIN,
+          LIST_MAX ->
+          childTypes.get(0);
       case UNIMPLEMENTED,
           PLUGIN,
           LABEL,
@@ -389,6 +408,10 @@ final class StructuralContext implements AutoCloseable {
           TEMPORAL_TRUNC,
           LAST_DAY,
           MAKE_DATE,
+          ZONE_HANDLE,
+          MONTHS_BETWEEN,
+          NEXT_DAY,
+          MAKE_TIMESTAMP,
           FROM_EPOCH,
           TO_EPOCH,
           UNIX_DATE,
@@ -455,6 +478,7 @@ final class StructuralContext implements AutoCloseable {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
+          INTEGER_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -476,6 +500,7 @@ final class StructuralContext implements AutoCloseable {
           AVG,
           MIN,
           MAX,
+          COLLECT,
           LIST_CREATION,
           ARRAY_VALUE,
           LIST_SIZE,
@@ -485,6 +510,11 @@ final class StructuralContext implements AutoCloseable {
           LIST_APPEND,
           LIST_PREPEND,
           LIST_REVERSE,
+          LIST_ANY_VALUE,
+          LIST_SUM,
+          LIST_PRODUCT,
+          LIST_TO_STRING,
+          LIST_REDUCE,
           RANGE,
           LIST_TRANSFORM,
           LIST_FILTER,

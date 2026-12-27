@@ -43,6 +43,13 @@ A level SHALL be a sparse entry list while at most the sparse threshold (default
 - **WHEN** runs whose levels never exceed the threshold execute on node tables of 1 000 and 1 000 000 nodes with the same reachable subgraph
 - **THEN** the bitmap words read or written per run, reported by a test counter, are zero on both tables, and the two tables report identical levels
 
+### Requirement: Run setup proportional to the walk
+A run's per-node stamps, visited epochs and parent epochs SHALL be zeroed one page of 512 offsets at a time, on the first touch of a node in that page, so that runs that never expand bottom-up zero, and fault in, only the pages of the nodes they reach; a run that may expand bottom-up SHALL zero every page first, since it reads every node. Multiplicities, states and parent heads are written before they are read and are never zeroed. A recursive extend whose bound table has a semi mask SHALL enumerate its sources by jumping from one masked offset to the next, not by testing every offset of the table.
+
+#### Scenario: One source over a large table
+- **WHEN** sparse runs reaching nodes 0, 1 and 2 execute three times on node tables of 1,000 and 1,000,000 nodes
+- **THEN** each runtime has zeroed exactly one page, reported by a test counter, and the two tables report identical levels
+
 ### Requirement: Morsel dispatch and deterministic results
 A dense level SHALL be expanded in morsels of aligned node-offset ranges of one node table, every active entry by exactly one morsel; current default morsel size `max(512, maxOffset / max(128, workers²))`, rounded up to a multiple of 64. The entries, multiplicities, and states of every level SHALL depend only on the graph, sources, and settings, never on workers, morsel assignment, or timing; state combination SHALL be order-independent.
 

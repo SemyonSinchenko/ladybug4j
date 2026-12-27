@@ -186,7 +186,8 @@ public final class CommonContracts {
           Set.of(),
           "allocation-free proleptic Gregorian calendar steps: Spark 4.0.1 date parts and"
               + " truncation units, plus decade, century and millennium, epoch conversions,"
-              + " interval construction, epoch-anchored buckets, and instant steps in a zone");
+              + " interval construction, epoch-anchored buckets, instant steps in a zone, Spark's"
+              + " months between, weekday names, and timestamps built from fields");
 
   /** Session time zones as handles. */
   public static final SupportEntry TIME_ZONES =
@@ -197,7 +198,8 @@ public final class CommonContracts {
           Set.of(),
           "UTC offsets of a region or fixed zone without allocation per value, exact for every"
               + " instant through a 400-year cycle of the zone's recurring rules; a value in a"
-              + " daylight-saving gap or overlap takes the offset before the transition");
+              + " daylight-saving gap or overlap takes the offset before the transition; zone"
+              + " names read from row values are looked up without allocation");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =

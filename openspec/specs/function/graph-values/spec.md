@@ -186,7 +186,7 @@ Over a graph list, `size`, extraction `l[i]` (yielding a NODE or REL value), sli
 - **THEN** the first column is LIST(INT64), each value that element's `w` field or null, and the second is INTERNAL_ID
 
 ### Requirement: Graph value uses outside query support
-These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph value with a property outside graph value admission, typed `ANY`, or needing a per-table cast; a graph value nested in another value (`[n]`, `{a: n}`, a non-graph-list argument); other list functions over graph lists; comparison, DISTINCT, keys, `MIN`/`MAX`, `COUNT` over a path, graph list or non-pattern graph value. `COLLECT` SHALL fail with `LBJ-function-unsupported-builtin`.
+These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph value with a property outside graph value admission, typed `ANY`, or needing a per-table cast; a graph value nested in another value (`[n]`, `{a: n}`, a non-graph-list argument); other list functions over graph lists; comparison, DISTINCT, keys, `MIN`/`MAX`, `COUNT` over a path, graph list or non-pattern graph value, and `COLLECT` over a graph value.
 
 #### Scenario: Unreadable property
 - **WHEN** `MATCH (p:Person) RETURN p` and `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` are prepared over an in-memory schema whose `Person` has a `token POINTER` property
@@ -198,7 +198,7 @@ These SHALL fail before planning with `LBJ-binder-unsupported-types`: a graph va
 
 #### Scenario: Nested graph values
 - **WHEN** `MATCH (n:P) RETURN [n]`, `MATCH (n:P) RETURN {a: n}` and `MATCH (n:P) RETURN collect(n)` are prepared
-- **THEN** the first two fail with `LBJ-binder-unsupported-types` and the third with `LBJ-function-unsupported-builtin`, each before planning
+- **THEN** each fails with `LBJ-binder-unsupported-types` before planning
 
 #### Scenario: Unsupported graph list operation
 - **WHEN** `list_contains(nodes(p), a)` or `list_concat(rels(p), rels(p))` is prepared

@@ -166,8 +166,9 @@ public final class ExpressionContracts {
               + " child batches of selected parents' elements in native order, with per-element"
               + " captured parent values, nested lambdas, cancellation between child batches, and"
               + " the first body error by parent row; a quantifier counts valid true predicates"
-              + " per parent; LIST_REDUCE is not provided, and a quantifier predicate that does not"
-              + " use its variable is rejected while binding");
+              + " per parent; LIST_REDUCE (ListReduceEvaluator) folds bounded chunks of parents"
+              + " one element position at a time and fails on an empty list; a quantifier"
+              + " predicate that does not use its variable is rejected while binding");
 
   private ExpressionContracts() {}
 

@@ -26,7 +26,7 @@ The registry SHALL implement, with native overload order, arity, child-type reso
 
 #### Scenario: Implemented families
 - **WHEN** the implemented list families are enumerated
-- **THEN** they are LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE, LIST_TRANSFORM and LIST_FILTER, with only native overloads over admitted types
+- **THEN** they are LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE, LIST_TRANSFORM, LIST_FILTER, LIST_REDUCE, LIST_SORT, LIST_REVERSE_SORT, LIST_DISTINCT, LIST_UNIQUE, LIST_ANY_VALUE, LIST_HAS_ALL, LIST_HAS_ANY, LIST_MIN, LIST_MAX, LIST_SUM, LIST_PRODUCT and LIST_TO_STRING, with only native overloads over admitted types
 
 #### Scenario: Range overloads
 - **WHEN** RANGE is called with two or three `INT64` arguments, and with arguments of another integer type such as `RANGE(CAST(1 AS UINT8), CAST(5 AS UINT8))`
@@ -41,8 +41,55 @@ The registry SHALL implement, with native overload order, arity, child-type reso
 - **THEN** each result type is `INT64[]`, the same calls in a query fail with the unsupported-cast diagnostic of the `ARRAY` operand, and the last fails with a binder error naming `LIST_PREPEND`, `INT64[]` and `STRING`
 
 #### Scenario: Unsupported list functions
-- **WHEN** LIST_REDUCE, LIST_SORT, COLLECT or an array numerical function is requested
+- **WHEN** an array numerical function is requested
 - **THEN** it fails through its stable unsupported category
+
+#### Scenario: COLLECT result type
+- **WHEN** `collect(p.firstName)` and `collect(DISTINCT p.ID)` are bound, and `collect(n)` over a node
+- **THEN** the first two bind as `STRING[]` and `INT64[]` and are never null, and the third fails with `LBJ-binder-unsupported-types`
+
+#### Scenario: Position of an untyped null
+- **WHEN** `list_position([1,2], NULL)` and `list_position(NULL, 1)` are evaluated
+- **THEN** the untyped null takes the other argument's type and both values are null
+
+### Requirement: List element functions
+The functions over one list's own elements SHALL follow native `v0.22.1` (`src/function/list`), except where native has a defect, over every admitted element type including nested ones, and through one element-level comparison and hash shared with nested comparison and keys:
+- LIST_SORT orders ascending and LIST_REVERSE_SORT descending, both with nulls first, unless a sort-order text (`ASC`, `DESC`) or a null-order text (`NULLS FIRST`, `NULLS LAST`), matched ignoring ASCII case, says otherwise; any other text SHALL fail at run time with `Invalid sortOrder` or `Invalid nullOrder`. Equal elements keep their order. Nested elements sort with the nested order (native fails an assertion).
+- LIST_DISTINCT keeps the first occurrence of each non-null element under nested equality and drops nulls; LIST_UNIQUE counts those elements as `INT64`.
+- LIST_HAS_ALL and LIST_HAS_ANY test the non-null elements of the second list against the first; both lists SHALL have equal element types, otherwise binding fails with `Cannot bind <NAME> with parameter type <T1> and <T2>.`.
+- LIST_MIN and LIST_MAX return the extreme non-null element, the first of equal ones, or null for a list without one; a nested element type SHALL fail binding with `Unsupported inner data type for <NAME>: <TYPE>`.
+- LIST_ANY_VALUE returns the first non-null element, or null when there is none (native returns an uninitialized value).
+- LIST_SUM and LIST_PRODUCT return the element type over the integer and floating types, skipping nulls, 0 and 1 for a list without a non-null element; an integer overflow SHALL fail with the scalar operator's overflow error (native wraps). `BOOL`, `STRING` and other non-numeric elements SHALL fail binding with the unsupported-inner-type error; `INT128`, `UINT128` and `DECIMAL` elements stay unsupported through the wide-numeric unsupported category.
+- LIST_TO_STRING joins the non-null `STRING` elements with the separator; any other element type, and a non-`STRING` separator, keep the unsupported-cast diagnostic until text casts exist.
+- A null list argument makes every result null.
+
+#### Scenario: Sort orders
+- **WHEN** `list_sort([3,NULL,1])`, `list_sort([3,NULL,1], 'DESC')`, `list_reverse_sort([3,NULL,1], 'NULLS LAST')`, `list_sort([3,NULL,1], 'asc', 'nulls last')`, `list_sort([[2,1],[1,NULL],NULL,[1]])` and `list_sort([3,1], 'X')` are evaluated
+- **THEN** they are `[NULL,1,3]`, `[NULL,3,1]`, `[3,1,NULL]`, `[1,3,NULL]`, `[NULL,[1],[1,NULL],[2,1]]` and a run-time error `Invalid sortOrder`
+
+#### Scenario: Distinct and unique
+- **WHEN** `list_distinct([1,1,NULL,2])`, `list_unique([1,1,NULL,2])`, `list_distinct([NULL,NULL])` and `list_distinct([[1],[1],[2]])` are evaluated
+- **THEN** they are `[1,2]`, `2`, `[]` and `[[1],[2]]`
+
+#### Scenario: Membership of a second list
+- **WHEN** `list_has_all([1,2,NULL],[NULL])`, `list_has_any([1,NULL],[NULL])`, `list_has_all([1,2],[1,4])` and `list_has_any([1,2],[2.0])` are evaluated
+- **THEN** they are true, false, false and the binder error `Cannot bind LIST_HAS_ANY with parameter type INT64[] and DOUBLE[].`
+
+#### Scenario: Extremes and any value
+- **WHEN** `list_min(['b',NULL,'a'])`, `list_min([])`, `list_any_value([NULL,3,4])`, `list_any_value([NULL,NULL])` and `list_max([[1,2],[1,3]])` are evaluated
+- **THEN** they are `'a'`, null, 3, null and the binder error `Unsupported inner data type for LIST_MAX: LIST`
+
+#### Scenario: Sums and products
+- **WHEN** `list_sum([NULL,1])`, `list_product([])`, `list_sum([1.5,2.5])`, `list_sum([9223372036854775807,1])` and `list_sum(['a'])` are evaluated
+- **THEN** they are 1, 1, `4.0` as `DOUBLE`, the overflow error `Value 9223372036854775807 + 1 is not within INT64 range.` and the binder error `Unsupported inner data type for LIST_SUM: STRING`
+
+#### Scenario: Joining strings
+- **WHEN** `list_to_string(',', ['a',NULL,'b'])` and `list_to_string(',', [1,2])` are evaluated
+- **THEN** the first is `'a,b'` and the second fails with the unsupported-cast diagnostic
+
+#### Scenario: Rows of very different lengths
+- **WHEN** the element functions run over a list column whose rows hold thousands of elements, a few, none and null, in every execution tier with one and four workers
+- **THEN** every tier returns the values of the interpreted single-worker run, and warmed batches allocate only their shells
 
 ### Requirement: List value semantics
 Constructors SHALL preserve null elements. Extraction SHALL be 1-based, negative indices counting from the end, failing for zero or out-of-range indices with a runtime error naming the index. Slices SHALL use inclusive normalized endpoints. `IN` SHALL use LIST_CONTAINS semantics, where unmatched null elements do not turn false into null. `RANGE` with step 0 SHALL fail with a runtime error naming the step. `INTERVAL` elements compare under expression/scalar-engine "Interval equality and order".
@@ -68,7 +115,7 @@ Constructors SHALL preserve null elements. Extraction SHALL be 1-based, negative
 - **THEN** they are true, true and 1
 
 ### Requirement: Lexical list lambda binding
-LIST_TRANSFORM and LIST_FILTER SHALL bind lambda parameters to the input child type in a temporary lexical scope with arity checks; captured outer expressions and query parameters SHALL stay in the parent domain. LIST_FILTER SHALL require a BOOL body; LIST_TRANSFORM SHALL return LIST of the body's admitted type. A parameter name already in scope SHALL fail with a binder error naming it. Scope SHALL restore after success or failure.
+LIST_TRANSFORM and LIST_FILTER SHALL bind lambda parameters to the input child type in a temporary lexical scope with arity checks; captured outer expressions and query parameters SHALL stay in the parent domain. LIST_FILTER SHALL require a BOOL body; LIST_TRANSFORM SHALL return LIST of the body's admitted type. LIST_REDUCE SHALL bind its first parameter to the accumulator and its second to the element, both of the child type, and SHALL fail binding with `LIST_REDUCE requires a lambda expression with two parameters, got <N>.` for another arity and with `LIST_REDUCE requires the result type of lambda expression be <CHILD>, got <TYPE>.` for a body of another type (native accepts both and returns undefined values). A parameter name already in scope SHALL fail with a binder error naming it. Scope SHALL restore after success or failure.
 
 #### Scenario: Captured outer value
 - **WHEN** `MATCH (n:T) RETURN list_filter(n.values, x -> x > n.threshold)` is bound with INT64 list and threshold properties
@@ -91,7 +138,11 @@ LIST_TRANSFORM and LIST_FILTER SHALL bind lambda parameters to the input child t
 - **THEN** each parameter binds as a query parameter, not a lambda variable, the filter uses the supplied value, and the quantifier returns `true`
 
 ### Requirement: List lambda child domains
-LIST_TRANSFORM, LIST_FILTER and the quantifiers SHALL traverse selected parents and their elements in order using bounded child batches, including lists larger than one batch. Parent captures SHALL broadcast from their owning row. Transform SHALL preserve child order and result nulls; filter SHALL keep only valid true predicate results. Null parents SHALL remain null and empty parents empty; input parent selections stay unchanged.
+LIST_TRANSFORM, LIST_FILTER and the quantifiers SHALL traverse selected parents and their elements in order using bounded child batches, including lists larger than one batch. Parent captures SHALL broadcast from their owning row. Transform SHALL preserve child order and result nulls; filter SHALL keep only valid true predicate results. Null parents SHALL remain null and empty parents empty; input parent selections stay unchanged. LIST_REDUCE SHALL fold each selected parent's elements left to right, starting from the first element, stepping all parents of a bounded chunk one element position at a time; a parent with one element returns it without evaluating the body, and an empty parent SHALL fail with the run-time error `Cannot execute list_reduce on an empty list.` in parent order with the body's own errors.
+
+#### Scenario: Reduce over rows
+- **WHEN** `list_reduce([1,2,3], (x,y) -> x*10+y)`, `list_reduce(['a','b','c'], (x,y) -> x+y)`, `list_reduce([1,NULL,3], (x,y) -> x+y)`, `list_reduce([[1],[2]], (x,y) -> list_concat(x,y))`, `list_reduce([], (x,y) -> x+y)` and, over a table, `list_reduce(list_distinct(n.v), (a,b) -> a+b+n.t)` with rows of thousands of elements and of one are evaluated
+- **THEN** they are 123, `'abc'`, null, `[1,2]`, the empty-list run-time error, and each row's fold with its own captured `n.t`
 
 #### Scenario: Filter null predicate
 - **WHEN** LIST_FILTER([1,NULL,3], x -> x > 1) executes

@@ -207,6 +207,36 @@ final class TemporalText {
     throw new IllegalStateException("the interval text parsed on its failure path");
   }
 
+  /** The error of {@code make_timestamp}: an invalid date, an invalid time, or a range error. */
+  public static FunctionValueException makeTimestampFailure(
+      long year, long month, long day, long hour, long minute, double seconds, long zone) {
+    if (!TemporalMath.isValidCivil(year, month, day)) {
+      return FunctionValueException.conversion(
+          "Date out of range: " + year + "-" + month + "-" + day + ".");
+    }
+    long local = TemporalMath.makeLocal(year, month, day, hour, minute, seconds);
+    if (local == Long.MIN_VALUE) {
+      return FunctionValueException.conversion(
+          "Time out of range: " + hour + ":" + minute + ":" + seconds + ".");
+    }
+    return FunctionValueException.overflow(
+        "Value " + local + " is not within TIMESTAMP_TZ range in the given time zone.");
+  }
+
+  /** The error of {@code next_day}: a name that is no weekday, or a date past the range. */
+  public static FunctionValueException nextDayFailure(
+      int days, MemorySegment name, long start, int length) {
+    return TemporalMath.weekdayOf(name, start, length) < 0
+        ? FunctionValueException.runtime(
+            "Illegal input for day of week: " + text(name, start, length) + ".")
+        : FunctionValueException.overflow("Value " + days + " is not within DATE range.");
+  }
+
+  /** The error of a zone value that names no zone. */
+  public static FunctionValueException zoneFailure(MemorySegment name, long start, int length) {
+    return FunctionValueException.runtime("Invalid time zone: " + text(name, start, length) + ".");
+  }
+
   private static String text(MemorySegment data, long start, int length) {
     byte[] bytes = new byte[length];
     MemorySegment.copy(data, ValueLayout.JAVA_BYTE, start, bytes, 0, length);

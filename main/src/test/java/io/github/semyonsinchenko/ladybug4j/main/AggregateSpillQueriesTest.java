@@ -46,6 +46,12 @@ class AggregateSpillQueriesTest {
   private static final long MIB = 1L << 20;
   private static final long LIMIT = 24 * MIB;
 
+  /**
+   * A collect state stores every element, so its merged partitions and result lists need more room
+   * than the scalar states; still small enough that the query spills.
+   */
+  private static final long COLLECT_LIMIT = 40 * MIB;
+
   private static final InMemoryStorage STORAGE = storage();
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
 
@@ -176,6 +182,28 @@ class AggregateSpillQueriesTest {
             mode(CodegenOptions.Mode.INTERPRETED),
             LIMIT);
     assertTrue(profile.total(QueryProfile.Metric.SPILL_MERGE_PASSES) > 1, "merged in passes");
+  }
+
+  @Test
+  void collectedListsSpillAndMatch() {
+    // Element order is arrival order, which spilling changes, so the lists are compared sorted.
+    String query =
+        "MATCH (a:P) RETURN a.grp, list_sort(collect(a.name)), list_sort(collect(a.id)),"
+            + " size(collect(DISTINCT a.id % 3))";
+    for (int threads : new int[] {1, 3}) {
+      assertSameRowsSpilling(
+          query,
+          ExecutionOptions.withThreads(threads),
+          mode(CodegenOptions.Mode.INTERPRETED),
+          COLLECT_LIMIT);
+    }
+    QueryProfile profile =
+        assertSameRowsSpilling(
+            "MATCH (a:P) RETURN a.grp % 40000 AS g, list_sort(collect(a.name))",
+            ExecutionOptions.withThreads(2).withHashPartitionBits(0),
+            mode(CodegenOptions.Mode.INTERPRETED),
+            LIMIT);
+    assertTrue(profile.total(QueryProfile.Metric.SPILLED_RUNS) > 0, "spilled");
   }
 
   @Test

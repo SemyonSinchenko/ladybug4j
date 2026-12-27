@@ -112,7 +112,7 @@ The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and
 - **THEN** the filter is removed and results are unchanged
 
 ### Requirement: Filter pushdown
-The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers.
+The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers. At a `REGULAR` cross product, each remaining conjunct that equates a property evaluable only on the probe side with a property evaluable on the build side, both of one key type among the booleans, integers (including `SERIAL`, `INT128` and `UINT128`), dates, timestamps, `STRING`, `BLOB` and `UUID`, SHALL become a value condition, in plan order, of an `INNER` hash join that replaces the cross product; the other remaining conjuncts are re-applied above it. Floating, `DECIMAL`, `INTERVAL`, nested and graph keys, and keys that are not properties, stay filters above the cross product.
 
 #### Scenario: Filter reaches its scan
 - **WHEN** a plan applies a filter on `pl.name` above an extension
@@ -129,6 +129,10 @@ The optimizer SHALL push each filter down through filters, cross products and ex
 #### Scenario: Optional cross product is a barrier
 - **WHEN** a plan with a filter on the build side's variable directly above an `OPTIONAL_` cross product is optimized
 - **THEN** the filter stays above the cross product, which keeps its `OPTIONAL_` type and is not replaced by a hash join, while a `REGULAR` cross product keeps its push-down and replacement
+
+#### Scenario: Property equality between disconnected patterns
+- **WHEN** `MATCH (a:P), (b:Q) WHERE a.x = b.x RETURN a.id, b.id` runs over INT64 and STRING keys with nulls on both sides, in either operand order, with another conjunct over both sides, in every execution tier with one and four workers
+- **THEN** the plan has an `INNER` hash join on `(a.x, b.x)` and no cross product, null keys match nothing, the other conjunct is a filter above the join, the rows equal those of the cross product with the filter, and a `DOUBLE` equality stays a filter above the cross product
 
 ### Requirement: Filters stay above a WITH projection
 By default filter pushdown MUST NOT move a filter from above a projection to below it. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
@@ -244,7 +248,7 @@ For each hash join not marked `PROHIBIT` whose probe child is not an accumulate,
 - **THEN** no accumulate is added, the trace names the reason, and results equal the reference
 
 ### Requirement: Semi-mask targets
-Targets SHALL be, in the owning join's opposite subtree: recursive extends whose bound node is the key node (`RECURSIVE_EXTEND_INPUT_NODE`), else whose neighbour is (`RECURSIVE_EXTEND_OUTPUT_NODE`); then plain key-node scans and extensions to it, never primary-key scans. For probe-to-build SIP, extensions below the minimum extend output (default 10,000) are dropped and untargeted. Intersections get probe-to-build node-scan masks, or build-to-probe probe-side masks when `PROHIBIT_PROBE_TO_BUILD`.
+Targets SHALL be, in the owning join's opposite subtree: recursive extends whose bound node is the key node (`RECURSIVE_EXTEND_INPUT_NODE`), else whose neighbour is (`RECURSIVE_EXTEND_OUTPUT_NODE`); then plain key-node scans and extensions to it, never primary-key scans. A masker's tables SHALL be its targets' tables as the plan validator reads them: a scan's tables, an extension's or recursive extend's node entries (not every table an unlabeled node's internal ID lists). For probe-to-build SIP, extensions below the minimum extend output (default 10,000) are dropped and untargeted. Intersections get probe-to-build node-scan masks, or build-to-probe probe-side masks when `PROHIBIT_PROBE_TO_BUILD`.
 
 #### Scenario: Index scan is not a target
 - **WHEN** the only scan of the key node in the opposite subtree is a primary-key scan
@@ -257,6 +261,10 @@ Targets SHALL be, in the owning join's opposite subtree: recursive extends whose
 #### Scenario: Recursive input and output nodes are masked
 - **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) WHERE a.ID = 1 RETURN b.ID` is optimized with fixture statistics, and a recursive extend's neighbour is the key of a join whose other side filters it
 - **THEN** the first build side has a masker keyed on `a._ID` with target `RECURSIVE_EXTEND_INPUT_NODE` and the extend runs one source, and the second masker has target `RECURSIVE_EXTEND_OUTPUT_NODE`
+
+#### Scenario: Unlabeled neighbour of an extension
+- **WHEN** `MATCH (p:Person {id: 5}) WITH p MATCH (p)-[:KNOWS]-(f)-[:IS_LOCATED_IN]->(c) RETURN count(*)`, and the same with `KNOWS*1..2`, run over a catalog with several node tables
+- **THEN** a semi masker keyed on `f._ID` covers only `Person`, the extension's neighbour table, and the counts equal the hand-checked ones
 
 #### Scenario: Intersection build-to-probe masks
 - **WHEN** a cyclic query's chosen plan has an intersection marked `PROHIBIT_PROBE_TO_BUILD`, one of whose probe-side scans another masker already targets

@@ -133,6 +133,21 @@ public final class NodeScanMorsels implements OperatorSharedState {
     return morsels;
   }
 
+  /**
+   * The first {@code count} explicit morsels {@code [starts[i], ends[i])} of tables {@code
+   * tableIndexes[i]}, unsplit, with the bindings attached.
+   */
+  static NodeScanMorsels ranges(
+      int[] tableIndexes, long[] starts, long[] ends, int count, MaskBindings masks) {
+    NodeScanMorsels morsels =
+        new NodeScanMorsels(
+            java.util.Arrays.copyOf(tableIndexes, count),
+            java.util.Arrays.copyOf(starts, count),
+            java.util.Arrays.copyOf(ends, count));
+    morsels.masks = masks;
+    return morsels;
+  }
+
   /** Whether {@code mask} is enabled and marks fewer than {@code fewMaskedOffsets} offsets. */
   static boolean fewMasked(SemiMask mask, long fewMaskedOffsets) {
     return mask != null && mask.isEnabled() && mask.getNumMaskedNodes() < fewMaskedOffsets;

@@ -140,6 +140,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:write"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/CollectLists.java:elementWidth"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/VectorHashFunctions.java:hash"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/VectorKeyEquality.java:equalsAt"

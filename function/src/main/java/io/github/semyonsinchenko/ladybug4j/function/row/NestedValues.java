@@ -104,6 +104,7 @@ public final class NestedValues implements AutoCloseable {
   private final ValueVector[] targets;
   private final int[] targetRows;
   private VectorLayout acceptedLayout;
+  private VectorLayout acceptedElementLayout;
   private final MemoryGovernor governor;
   // Heap scratch bytes grown beyond the initial schema-sized arrays, accounted under the governor.
   private long accountedBytes;
@@ -1032,6 +1033,108 @@ public final class NestedValues implements AutoCloseable {
       }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Elements of a list shape.
+
+  /**
+   * The native hashes of the element rows {@code rows[0..count)} of {@code elements}, a view of
+   * this {@code LIST} shape's element, into {@code out[0..count)}: the element subtree's hash pass,
+   * started at the element node.
+   *
+   * @throws IllegalStateException if these operations were built without a key shape or over
+   *     another form than a list
+   */
+  public void hashElements(VectorView elements, int[] rows, int count, long[] out) {
+    requireShape();
+    int child = listElementNode();
+    requireElementLayout(child, elements);
+    System.arraycopy(rows, 0, ensure(left, child, count), 0, count);
+    leftViews[child] = elements;
+    counts[child] = count;
+    expandFrom(child);
+    for (int node = nodes - 1; node >= child; node--) {
+      hashNode(node);
+    }
+    System.arraycopy(hashes[child], 0, out, 0, count);
+    Arrays.fill(leftViews, null);
+  }
+
+  /**
+   * Native equality of element row {@code leftRow} of {@code leftElements} and element row {@code
+   * rightRow} of {@code rightElements}, both views of this {@code LIST} shape's element; see {@link
+   * #equal} for the rules.
+   */
+  public boolean equalElementsAt(
+      VectorView leftElements, int leftRow, VectorView rightElements, int rightRow) {
+    requireShape();
+    return elementPair(leftElements, leftRow, rightElements, rightRow, false) == 0;
+  }
+
+  /**
+   * Native lexicographic comparison of two element rows of views of this {@code LIST} shape's
+   * element; negative, zero, or positive. A null element orders after every value.
+   *
+   * @throws IllegalStateException if the element has a leaf without native ordered comparison
+   */
+  public int compareElementsAt(
+      VectorView leftElements, int leftRow, VectorView rightElements, int rightRow) {
+    requireOrderable();
+    return elementPair(leftElements, leftRow, rightElements, rightRow, true);
+  }
+
+  /** The pair passes of {@link #pairsExpanded}, started at the element node of a list shape. */
+  private int elementPair(
+      VectorView leftElements,
+      int leftRow,
+      VectorView rightElements,
+      int rightRow,
+      boolean compare) {
+    int child = listElementNode();
+    requireElementLayout(child, leftElements);
+    requireElementLayout(child, rightElements);
+    ensure(left, child, 1)[0] = leftRow;
+    ensure(right, child, 1)[0] = rightRow;
+    leftViews[child] = leftElements;
+    rightViews[child] = rightElements;
+    counts[child] = 1;
+    for (int node = child + 1; node < nodes; node++) {
+      counts[node] = 0;
+    }
+    for (int node = child; node < nodes; node++) {
+      expandPairs(node, compare);
+    }
+    for (int node = nodes - 1; node >= child; node--) {
+      foldPairs(node, compare);
+    }
+    Arrays.fill(leftViews, null);
+    Arrays.fill(rightViews, null);
+    return states[child][0];
+  }
+
+  /** The element node of this {@code LIST} layout, whose subtree is every later node. */
+  private int listElementNode() {
+    if (forms[0] != VectorLayout.Form.LIST) {
+      throw new IllegalStateException("element operations over " + layout);
+    }
+    return childNodes[0][0];
+  }
+
+  /**
+   * Checks that {@code elements} has the element node's layout; a structurally equal layout seen
+   * once is accepted by identity afterwards, as {@link #hasLayout} does for the root.
+   */
+  private void requireElementLayout(int child, VectorView elements) {
+    VectorLayout other = elements.layout();
+    if (other == layouts[child] || other == acceptedElementLayout) {
+      return;
+    }
+    if (!layouts[child].equals(other)) {
+      throw new IllegalArgumentException(
+          "elements of " + other + " do not have the element shape of " + layout);
+    }
+    acceptedElementLayout = other;
   }
 
   // ---------------------------------------------------------------------------------------------

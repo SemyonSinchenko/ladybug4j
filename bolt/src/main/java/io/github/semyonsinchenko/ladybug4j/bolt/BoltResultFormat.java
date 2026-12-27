@@ -1,7 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.bolt;
 
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultContext;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultUnit;
@@ -85,7 +87,17 @@ public final class BoltResultFormat implements ResultFormat {
         out.structHeader(1, RECORD);
         out.listHeader(shapes.length);
         for (int c = 0; c < shapes.length; c++) {
-          BoltValues.encode(out, columns[c], shapes[c], positions[groupOf[c]][r], scratch);
+          try {
+            BoltValues.encode(out, columns[c], shapes[c], positions[groupOf[c]][r], scratch);
+          } catch (BoltValues.WideIntegerException wide) {
+            throw new UnsupportedFeatureException(
+                MainContracts.BOLT_COLUMN_TYPE,
+                "column '"
+                    + context.columnNames().get(c)
+                    + "' holds "
+                    + wide.value()
+                    + ", which is outside a Bolt Integer");
+          }
         }
         frame(start);
         ends[rows++] = out.length();

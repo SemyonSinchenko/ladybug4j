@@ -2,12 +2,14 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.string.BlobUuidText;
+import io.github.semyonsinchenko.ladybug4j.function.string.IntegerText;
 import java.lang.foreign.MemorySegment;
 
 /**
  * The per-value definitions of the casts between {@code STRING} and {@code BLOB}, {@code UUID} and
- * {@code JSON}, and native's {@code OCTET_LENGTH}, {@code ENCODE} and {@code DECODE}. A {@code
- * UUID} operand is its stored {@code INT128} as low and high words.
+ * {@code JSON}, the casts of the 8- to 64-bit integers to {@code STRING}, and native's {@code
+ * OCTET_LENGTH}, {@code ENCODE} and {@code DECODE}. A {@code UUID} operand is its stored {@code
+ * INT128} as low and high words; an unsigned integer is held in the same-width primitive.
  */
 public final class BlobUuidDefinitions {
 
@@ -35,6 +37,38 @@ public final class BlobUuidDefinitions {
 
   public static boolean uuidToText(long low, long high, ValueWriter out, int position) {
     return BlobUuidText.uuidToText(low, high, out, position);
+  }
+
+  public static boolean int8ToText(byte value, ValueWriter out, int position) {
+    return IntegerText.signed(value, out, position);
+  }
+
+  public static boolean int16ToText(short value, ValueWriter out, int position) {
+    return IntegerText.signed(value, out, position);
+  }
+
+  public static boolean int32ToText(int value, ValueWriter out, int position) {
+    return IntegerText.signed(value, out, position);
+  }
+
+  public static boolean int64ToText(long value, ValueWriter out, int position) {
+    return IntegerText.signed(value, out, position);
+  }
+
+  public static boolean uint8ToText(byte value, ValueWriter out, int position) {
+    return IntegerText.signed(value & 0xFF, out, position);
+  }
+
+  public static boolean uint16ToText(short value, ValueWriter out, int position) {
+    return IntegerText.signed(value & 0xFFFF, out, position);
+  }
+
+  public static boolean uint32ToText(int value, ValueWriter out, int position) {
+    return IntegerText.signed(value & 0xFFFFFFFFL, out, position);
+  }
+
+  public static boolean uint64ToText(long value, ValueWriter out, int position) {
+    return IntegerText.unsigned(value, out, position);
   }
 
   public static long textToUuidLow(MemorySegment data, long offset, int length) {

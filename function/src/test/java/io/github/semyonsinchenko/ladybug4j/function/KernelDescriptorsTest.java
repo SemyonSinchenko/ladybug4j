@@ -53,7 +53,16 @@ class KernelDescriptorsTest {
           assertFalse(list.isEmpty(), "no descriptor for " + overload);
           for (KernelDescriptor descriptor : list) {
             assertEquals(overload.nullRule(), descriptor.nullRule(), overload.toString());
-            assertEquals(overload.errorBehavior(), descriptor.errorBehavior(), overload.toString());
+            if (overload.scalarImplementation().choosesKernelByResult()) {
+              // One overload covers every element type; it fails when any of its kernels can.
+              assertTrue(
+                  descriptor.errorBehavior() == ErrorBehavior.NEVER
+                      || descriptor.errorBehavior() == overload.errorBehavior(),
+                  overload.toString());
+            } else {
+              assertEquals(
+                  overload.errorBehavior(), descriptor.errorBehavior(), overload.toString());
+            }
             assertEquals(overload.vectorCapability(), descriptor.capability(), overload.toString());
             assertFalse(descriptor.unfusableReason().isEmpty(), descriptor.toString());
           }
@@ -465,6 +474,10 @@ class KernelDescriptorsTest {
         INSTANT_TRUNC[INT32, INT64, INT64] -> v1 truncateInstant
         IS_NOT_FINITE[DOUBLE] -> v1 isNotFinite
         FROM_EPOCH_SECONDS[DOUBLE] -> v1 fromEpochSeconds
+        MONTHS_BETWEEN[INT64, INT64, BOOL] -> v1 monthsBetween
+        MAKE_TIMESTAMP[INT64, INT64, INT64, INT64, INT64, DOUBLE, INT64] -> v1 makeTimestamp
+        NEXT_DAY[INT32, STRING] -> v1 nextDay
+        ZONE_HANDLE[STRING] -> v1 zoneHandle
         INSTANT_TO_LOCAL[INT64, INT64] -> v1 instantToLocal
         LOCAL_TO_INSTANT[INT64, INT64] -> v1 localToInstant
         INSTANT_ADD_INTERVAL[INT64, INT64, INTERVAL] -> v1 instantAddInterval
@@ -591,6 +604,25 @@ class KernelDescriptorsTest {
       expected.append("RANGE[" + type + ", " + type + ", " + type + "] -> v1\n");
     }
     expected
+        .append("LIST_SORT[LIST] -> v1\n")
+        .append("LIST_SORT[LIST, STRING] -> v1\n")
+        .append("LIST_SORT[LIST, STRING, STRING] -> v1\n")
+        .append("LIST_REVERSE_SORT[LIST] -> v1\n")
+        .append("LIST_REVERSE_SORT[LIST, STRING] -> v1\n")
+        .append("LIST_DISTINCT[LIST] -> v1\n")
+        .append("LIST_UNIQUE[LIST] -> v1\n")
+        .append("LIST_ANY_VALUE[LIST] -> v1\n")
+        .append("LIST_HAS_ALL[LIST, LIST] -> v1\n")
+        .append("LIST_HAS_ANY[LIST, LIST] -> v1\n")
+        .append("LIST_MIN[LIST] -> v1\n")
+        .append("LIST_MAX[LIST] -> v1\n")
+        .append("LIST_TO_STRING[STRING, LIST] -> v1\n");
+    // One sum and one product per element type, all over a LIST operand.
+    for (int type = 0; type < 10; type++) {
+      expected.append("LIST_SUM[LIST] -> v1\n").append("LIST_PRODUCT[LIST] -> v1\n");
+    }
+    expected
+        .append("LIST_REDUCE[LIST, ANY] -> v1\n")
         .append("LIST_TRANSFORM[LIST, ANY] -> v1\n")
         .append("LIST_FILTER[LIST, ANY] -> v1\n")
         .append("QUANTIFIER_ALL[LIST, ANY] -> v1\n")
@@ -831,6 +863,25 @@ class KernelDescriptorsTest {
         expected.append(aggregate).append("[" + type + "] -> v1\n");
       }
     }
+    for (String type :
+        List.of(
+            "BOOL",
+            "INT8",
+            "INT16",
+            "INT32",
+            "INT64",
+            "INT128",
+            "UINT8",
+            "UINT16",
+            "UINT32",
+            "UINT64",
+            "UINT128",
+            "FLOAT",
+            "DOUBLE",
+            "INTERVAL",
+            "STRING")) {
+      expected.append("COLLECT[" + type + "] -> v1\n");
+    }
     for (String type : List.of("UINT64", "UINT32", "UINT16", "UINT8")) {
       expected.append("SUM[" + type + "] -> v1\n");
     }
@@ -927,7 +978,16 @@ class KernelDescriptorsTest {
         .append("TEXT_TO_UUID[STRING] -> v1\n")
         .append("COPY_TEXT[STRING] -> v1\n")
         .append("OCTET_LENGTH[STRING] -> v1\n")
-        .append("DECODE[STRING] -> v1\n");
+        .append("DECODE[STRING] -> v1\n")
+        .append("INTEGER_TO_TEXT[INT8] -> v1\n")
+        .append("INTEGER_TO_TEXT[INT16] -> v1\n")
+        .append("INTEGER_TO_TEXT[INT32] -> v1\n")
+        .append("INTEGER_TO_TEXT[INT64] -> v1\n")
+        .append("INTEGER_TO_TEXT[UINT8] -> v1\n")
+        .append("INTEGER_TO_TEXT[UINT16] -> v1\n")
+        .append("INTEGER_TO_TEXT[UINT32] -> v1\n")
+        .append("INTEGER_TO_TEXT[UINT64] -> v1\n");
+
     // The regex functions, after every earlier descriptor.
     expected
         .append("REGEXP_FULL_MATCH[STRING, STRING] -> v1\n")
@@ -943,7 +1003,7 @@ class KernelDescriptorsTest {
         .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v1\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=61973a8f8e40a466b92119aa8c3a79b9aebe6c041038bbeb316a5e5c4161a23f\n");
+    expected.append("bodies=581bc3b44287ace58b423fda735c903e4b1cd127d47ec1339770ac3a3dd8715d\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

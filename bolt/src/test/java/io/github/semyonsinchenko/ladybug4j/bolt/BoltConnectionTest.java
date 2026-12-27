@@ -239,7 +239,7 @@ class BoltConnectionTest {
             .send(0x0F)
             .run("RETURN 1 / 0 AS x, $missing AS y", Map.of("missing", Map.of("a", 1L)))
             .send(0x0F)
-            .run("RETURN CAST(1 AS UINT64) AS u")
+            .run("RETURN CAST(1.5 AS DECIMAL(4, 1)) AS d")
             .send(0x0F)
             .run("RETURN 2 AS two")
             .pull(-1)
@@ -257,6 +257,30 @@ class BoltConnectionTest {
         "Neo.ClientError.Statement.UnsupportedOperationError",
         responses.get(10).metadata().get("code"));
     assertEquals(List.of(2L), responses.get(13).values());
+  }
+
+  @Test
+  void wideIntegersAreBoltIntegersWhileTheyFit() throws Exception {
+    List<Response> responses =
+        new Script(V5_RANGE)
+            .hello()
+            .logon()
+            .run(
+                "UNWIND [1, 2, 3] AS x RETURN sum(x) AS s, CAST(7 AS UINT64) AS u,"
+                    + " CAST(-5 AS INT128) AS i, CAST(9 AS UINT128) AS w")
+            .pull(-1)
+            .run("RETURN CAST(9223372036854775807 AS INT128) + 1 AS big")
+            .pull(-1)
+            .serve();
+    assertTags(responses, SUCCESS, SUCCESS, SUCCESS, RECORD, SUCCESS, SUCCESS, FAILURE);
+    assertEquals(List.of(6L, 7L, -5L, 9L), responses.get(4).values());
+    assertEquals(
+        "Neo.ClientError.Statement.UnsupportedOperationError",
+        responses.get(7).metadata().get("code"));
+    assertTrue(
+        String.valueOf(responses.get(7).metadata().get("message"))
+            .contains("column 'big' holds 9223372036854775808"),
+        String.valueOf(responses.get(7).metadata()));
   }
 
   @Test
