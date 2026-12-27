@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+
 /**
  * A literal the grammar accepts but the native transformer cannot convert, reported as native
  * {@code common::ConversionException} renders it.

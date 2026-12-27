@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableConsumer;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableRun;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.PassFilter;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;

@@ -19,9 +19,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryKind;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import java.util.List;
 import java.util.Map;
 

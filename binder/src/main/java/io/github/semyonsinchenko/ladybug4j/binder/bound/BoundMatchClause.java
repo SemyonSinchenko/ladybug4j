@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder.bound;
 
-import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;

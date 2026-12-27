@@ -2,12 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.processor.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;

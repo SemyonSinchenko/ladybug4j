@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+
 /**
  * Native {@code parser::Statement}: the root of one parsed statement.
  *

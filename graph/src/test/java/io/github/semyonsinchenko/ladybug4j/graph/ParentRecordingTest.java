@@ -14,7 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

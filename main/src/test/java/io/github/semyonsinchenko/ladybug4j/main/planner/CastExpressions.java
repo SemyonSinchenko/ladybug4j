@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import java.util.List;
 
 /**

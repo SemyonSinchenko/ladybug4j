@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;

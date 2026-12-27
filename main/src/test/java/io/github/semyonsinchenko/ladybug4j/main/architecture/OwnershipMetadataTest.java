@@ -21,6 +21,7 @@ class OwnershipMetadataTest {
       Map.ofEntries(
           owns("LBJ-binder-binding-dependencies", IMMUTABLE_PLAN),
           owns("LBJ-binder-bound-expression", IMMUTABLE_PLAN),
+          owns("LBJ-binder-unbound-lambda-body", IMMUTABLE_PLAN),
           owns("LBJ-binder-bound-match-clause", IMMUTABLE_PLAN),
           owns("LBJ-binder-bound-unwind-clause", IMMUTABLE_PLAN),
           owns("LBJ-binder-bound-call-clause", IMMUTABLE_PLAN),
@@ -203,6 +204,10 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-provider", IMMUTABLE_PLAN),
           owns("LBJ-storage-handle", EXECUTION_GLOBAL),
           owns("LBJ-storage-context", EXECUTION_GLOBAL),
+          owns("LBJ-storage-provider-memory", WORKER_LOCAL),
+          owns("LBJ-storage-node-offset-mask", EXECUTION_GLOBAL),
+          owns("LBJ-storage-index-probe-context", WORKER_LOCAL),
+          owns("LBJ-storage-temporal-window", WORKER_LOCAL),
           owns("LBJ-storage-byte-source-provider", IMMUTABLE_PLAN),
           owns("LBJ-storage-byte-source", DURABLE, EXECUTION_GLOBAL),
           owns("LBJ-storage-source-version", IMMUTABLE_PLAN),

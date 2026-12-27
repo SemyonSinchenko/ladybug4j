@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 

@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 
 /**
  * Native's name of a decimal type, read back from the precision bound {@code 10^p} and the scale

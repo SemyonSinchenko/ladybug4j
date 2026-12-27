@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogDdl;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogTransactions;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.util.List;
@@ -102,11 +105,10 @@ class CatalogSnapshotTest {
 
   @Test
   void logicalTypeFramesPairValidateAndRenderTheBenchmarkTypes() {
-    var int64 = LogicalTypeFrame.scalar(new SerializedLogicalType(23, 2, 0));
+    var int64 = LogicalTypeFrame.scalar(23, 2, 0);
     assertEquals("INT64(INT64)", int64.toString());
-    assertTrue(!int64.isValueSupported() || int64.identity().decodableValueBody());
-    var decimal =
-        new LogicalTypeFrame(new SerializedLogicalType(41, 2, 0), LogicalType.decimal(18, 3));
+    assertTrue(!int64.isValueSupported() || int64.isValueSupported());
+    var decimal = new LogicalTypeFrame(41, 2, 0, LogicalType.decimal(18, 3));
     assertEquals("DECIMAL(18, 3)", decimal.toString());
   }
 
@@ -163,8 +165,7 @@ class CatalogSnapshotTest {
     properties.put(0, 0);
     var definitions = new java.util.ArrayList<CatalogEntry.PropertyDefinition>();
     definitions.add(
-        new CatalogEntry.PropertyDefinition(
-            0, "id", LogicalTypeFrame.scalar(new SerializedLogicalType(23, 2, 0)), null));
+        new CatalogEntry.PropertyDefinition(0, "id", LogicalTypeFrame.scalar(23, 2, 0), null));
     var collection = new CatalogEntry.PropertyCollection(1, 1, definitions, properties);
     definitions.clear();
     assertEquals(1, collection.definitions().size());

@@ -17,7 +17,7 @@ public enum PathSemantic {
 
   /** The semantic native derives from a recursive relationship kind. */
   public static PathSemantic of(
-      io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType type) {
+      io.github.semyonsinchenko.ladybug4j.parser.model.QueryRelType type) {
     return switch (type) {
       case VARIABLE_LENGTH_WALK -> WALK;
       case VARIABLE_LENGTH_TRAIL -> TRAIL;

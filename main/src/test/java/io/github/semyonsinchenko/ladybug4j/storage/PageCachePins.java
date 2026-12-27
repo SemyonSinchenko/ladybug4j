@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+
 /** Test access to raw page-cache pins from {@code main} tests, which sit in another package. */
 public final class PageCachePins {
 

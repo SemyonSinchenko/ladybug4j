@@ -17,7 +17,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Projecti
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PlanEstimates;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

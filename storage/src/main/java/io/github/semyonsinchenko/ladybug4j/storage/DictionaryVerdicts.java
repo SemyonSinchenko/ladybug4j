@@ -2,8 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
-import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
 import java.lang.foreign.MemorySegment;
 
 /**

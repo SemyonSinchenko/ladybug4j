@@ -4,13 +4,13 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryKind;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -421,10 +421,9 @@ public final class TestCatalog {
 
   private static LogicalTypeFrame frame(LogicalType type) {
     return new LogicalTypeFrame(
-        new SerializedLogicalType(
-            type.id().nativeCode(),
-            type.physicalType().nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL),
+        type.id().nativeCode(),
+        type.physicalType().nativeCode(),
+        SerializedLogicalType.CATEGORY_INTERNAL,
         type);
   }
 

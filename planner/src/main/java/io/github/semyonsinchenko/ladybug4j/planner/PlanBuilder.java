@@ -29,7 +29,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.Inte
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PackedExtendCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyLookupCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.SemiMaskCandidate;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;

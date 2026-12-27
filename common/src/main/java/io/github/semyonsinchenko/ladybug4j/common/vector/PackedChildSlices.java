@@ -7,7 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 

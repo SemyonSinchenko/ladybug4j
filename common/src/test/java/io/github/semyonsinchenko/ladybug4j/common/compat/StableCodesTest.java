@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.common.compat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.internal.StableCodes;
 import org.junit.jupiter.api.Test;
 
 class StableCodesTest {

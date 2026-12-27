@@ -600,7 +600,8 @@ class NestedValuesTest {
   /** The execution layout of a complete logical type. */
   private static final class NestedVectorsHelper {
     static io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout layout(LogicalType type) {
-      return io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors.layoutOf(type);
+      return io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors.layoutOf(
+          type);
     }
   }
 }

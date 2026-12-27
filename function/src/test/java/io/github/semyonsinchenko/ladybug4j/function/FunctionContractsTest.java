@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
+import io.github.semyonsinchenko.ladybug4j.common.compat.internal.StableCodes;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionKind;
 import org.junit.jupiter.api.Test;

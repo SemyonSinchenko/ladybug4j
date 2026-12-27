@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.io.IOException;
 import java.io.UncheckedIOException;

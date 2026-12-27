@@ -19,8 +19,9 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexMetrics;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.List;
@@ -154,7 +155,7 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
     private final ExpressionEvaluator keyEvaluator;
     private ValueVector ids;
     private int keyPosition;
-    private IndexReadContext readContext;
+    private IndexProbeContext readContext;
     private NodeTableScan rows;
 
     LocalState(WorkerContext worker) {
@@ -176,12 +177,12 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
                   Map.of(),
                   null,
                   null,
-                  worker.governor(),
-                  worker.scope());
+                  new GovernedMemory(worker.governor(), worker.scope()));
           layouts = rows.vectorLayouts();
         }
         ids = VectorLayouts.install(chunk, layouts, worker)[0];
-        readContext = table.newIndexReadContext(worker.governor());
+        readContext =
+            table.newIndexReadContext(new GovernedMemory(worker.governor(), worker.scope()));
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;

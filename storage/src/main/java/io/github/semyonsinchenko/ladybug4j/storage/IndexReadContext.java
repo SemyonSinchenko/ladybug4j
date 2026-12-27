@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 
 /**
  * Worker-local scratch and accounting for index reads. A lookup or range scan borrows this
@@ -22,7 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
  * and is idempotent. A denied growth fails the read with {@link
  * io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException}.
  */
-public final class IndexReadContext implements AutoCloseable {
+public final class IndexReadContext implements IndexProbeContext, AutoCloseable {
 
   private static final int INITIAL_KEY_BYTES = 64;
   private static final int INITIAL_OFFSETS = 64;
@@ -267,5 +269,18 @@ public final class IndexReadContext implements AutoCloseable {
     governor.releaseAllocation(oldBytes);
     reservedBytes += newBytes - oldBytes;
     return (int) length;
+  }
+
+  /**
+   * The engine index probe context behind {@code value}, or {@code null} for {@code null}.
+   *
+   * @throws IllegalArgumentException for an implementation this engine did not build
+   */
+  public static IndexReadContext of(IndexProbeContext value) {
+    if (value == null || value instanceof IndexReadContext) {
+      return (IndexReadContext) value;
+    }
+    throw new IllegalArgumentException(
+        "index probe context not built by this engine: " + value.getClass().getName());
   }
 }

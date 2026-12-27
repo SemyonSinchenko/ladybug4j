@@ -1,11 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.common.types;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -299,26 +297,6 @@ public final class LogicalType {
       return PhysicalTypeId.INT64;
     }
     return PhysicalTypeId.INT128;
-  }
-
-  /**
-   * Maps one serialized identity of a type without extra information. Unknown codes are malformed
-   * input; decimal, nested, and user-defined identities, and physical codes that disagree with the
-   * logical code, are well-formed types this mapping cannot represent without their extra bytes.
-   */
-  public static LogicalType fromSerialized(SerializedLogicalType serialized) {
-    LogicalTypeId id = LogicalTypeUtils.logicalByCode(serialized.logicalCode());
-    if (serialized.categoryCode() != SerializedLogicalType.CATEGORY_INTERNAL) {
-      throw new UnsupportedFormatException("user-defined type " + serialized + " has no mapping");
-    }
-    if (id == LogicalTypeId.DECIMAL || LogicalTypeUtils.isNested(id)) {
-      throw new UnsupportedFormatException(id + " needs extra type information");
-    }
-    if (id.physicalType().nativeCode() != serialized.physicalCode()) {
-      throw new FormatException(
-          "physical type code " + serialized.physicalCode() + " does not match " + id);
-    }
-    return of(id);
   }
 
   @Override

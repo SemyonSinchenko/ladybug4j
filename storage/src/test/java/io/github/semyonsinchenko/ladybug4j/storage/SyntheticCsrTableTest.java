@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -200,15 +201,7 @@ class SyntheticCsrTableTest {
           1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       assertThrows(
           UnsupportedFeatureException.class,
-          () ->
-              table.scan(
-                  TestReads.snapshot(table),
-                  RelDirection.BWD,
-                  List.of(0, 1),
-                  null,
-                  null,
-                  null,
-                  null));
+          () -> table.scan(TestReads.snapshot(table), RelDirection.BWD, List.of(0, 1), null, null));
     }
     try (SyntheticCsrTable.Built built =
         SyntheticCsrTable.relationship("bwd_only", 12, 2, 2)
@@ -220,15 +213,7 @@ class SyntheticCsrTableTest {
           1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 1));
       assertThrows(
           UnsupportedFeatureException.class,
-          () ->
-              table.scan(
-                  TestReads.snapshot(table),
-                  RelDirection.FWD,
-                  List.of(0, 1),
-                  null,
-                  null,
-                  null,
-                  null));
+          () -> table.scan(TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), null, null));
     }
   }
 

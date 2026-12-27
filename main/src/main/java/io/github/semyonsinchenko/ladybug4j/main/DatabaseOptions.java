@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;

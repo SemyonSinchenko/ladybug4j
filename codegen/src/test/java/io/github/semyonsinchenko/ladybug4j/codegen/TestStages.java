@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;

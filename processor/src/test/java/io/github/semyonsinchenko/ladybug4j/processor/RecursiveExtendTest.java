@@ -29,7 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.processor.recursive.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.ArrayList;
 import java.util.Arrays;

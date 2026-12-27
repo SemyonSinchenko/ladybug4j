@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeUuid;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 
 /**
  * The page-zero database header of a {@code v0.22.1} storage-version-49 file, mirroring native

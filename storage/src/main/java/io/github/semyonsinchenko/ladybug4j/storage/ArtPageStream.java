@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
 
 /**
  * Bounded random-access stream over the exact {@code treeSize} bytes of one ART tree. The tree

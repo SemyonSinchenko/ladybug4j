@@ -2,7 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

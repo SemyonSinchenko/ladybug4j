@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import org.junit.jupiter.api.Test;
 

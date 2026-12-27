@@ -4,6 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexCon
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexDefinitionType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageEntry;
 import java.util.List;
 
 /**

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;

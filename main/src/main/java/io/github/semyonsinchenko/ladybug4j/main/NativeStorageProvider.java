@@ -6,8 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.storage.spi.StorageProvider;
 
 /**
  * The built-in storage provider: native Ladybug v49 database files, read-only. It takes its
- * settings (exclusive reads, the statistics the configured rules read) from the engine's own
- * context, and the defaults of {@link DatabaseOptions#defaults()} from any other.
+ * settings (exclusive reads, the statistics the configured rules read) and its page cache budget
+ * from the engine's own context, and refuses any other context with {@link
+ * IllegalArgumentException} before it reads a file.
  */
 public final class NativeStorageProvider implements StorageProvider {
 
@@ -26,10 +27,11 @@ public final class NativeStorageProvider implements StorageProvider {
 
   @Override
   public StorageHandle open(String location, StorageContext context) {
-    NativeStorage.NativeSettings settings =
-        context instanceof EngineStorageContext engine
-            ? engine.nativeSettings()
-            : NativeStorage.NativeSettings.of(DatabaseOptions.defaults());
-    return NativeStorage.open(location, context, settings);
+    // The native provider is built in and reads the engine's page cache budget directly.
+    if (!(context instanceof EngineStorageContext engine)) {
+      throw new IllegalArgumentException(
+          "the native storage provider needs the engine's storage context");
+    }
+    return NativeStorage.open(location, engine, engine.nativeSettings());
   }
 }

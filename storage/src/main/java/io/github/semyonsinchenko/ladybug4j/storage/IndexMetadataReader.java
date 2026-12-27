@@ -9,6 +9,12 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexCon
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexDefinitionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeTableStorage;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageEntry;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -171,8 +177,7 @@ public final class IndexMetadataReader {
         String keyTypeName = "COMPOSITE";
         if (singleKey) {
           LogicalTypeFrame columnType = columns.byColumnId().get(declaration.columnIds().get(0));
-          keyTypeName =
-              columnType == null ? keyType.displayName() : columnType.identity().logicalName();
+          keyTypeName = columnType == null ? keyType.displayName() : columnType.logicalName();
         }
         String type = declaration.indexType();
         IndexType nativeType = IndexCodes.indexType(type);

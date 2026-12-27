@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DatetimePattern;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import java.lang.foreign.MemorySegment;

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.catalog;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

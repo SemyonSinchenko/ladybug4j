@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;

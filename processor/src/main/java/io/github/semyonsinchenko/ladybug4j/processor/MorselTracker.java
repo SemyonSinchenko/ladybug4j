@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.util.List;
 
 /**

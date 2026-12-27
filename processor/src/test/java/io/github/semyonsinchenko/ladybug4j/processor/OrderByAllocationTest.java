@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;

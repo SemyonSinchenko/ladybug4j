@@ -79,9 +79,9 @@ class TemporalTypesCatalogFixtureTest {
           continue;
         }
         assertEquals(id, type.type().id(), definition.name());
-        assertEquals(id.name(), type.identity().logicalName(), definition.name());
+        assertEquals(id.name(), type.logicalName(), definition.name());
         assertEquals(PhysicalTypeId.INT64.nativeCode(), type.physicalCode(), definition.name());
-        assertEquals("INT64", type.identity().physicalName(), definition.name());
+        assertEquals("INT64", type.physicalName(), definition.name());
         assertEquals(SerializedLogicalType.CATEGORY_INTERNAL, type.categoryCode());
         assertEquals(TypeSupport.QUERY, type.type().id().support(), definition.name());
       }

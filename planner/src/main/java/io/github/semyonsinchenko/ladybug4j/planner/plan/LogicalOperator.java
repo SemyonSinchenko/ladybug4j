@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.planner.OperatorSchemas;
 import io.github.semyonsinchenko.ladybug4j.planner.PathTracking;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanBuilder;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

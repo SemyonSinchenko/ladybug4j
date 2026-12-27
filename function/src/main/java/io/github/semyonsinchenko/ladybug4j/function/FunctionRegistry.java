@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.function.model.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionDescriptor;

@@ -13,8 +13,14 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.TemporalWindow;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -39,10 +45,9 @@ public final class RelTable implements RelTableSource {
   /** The synthesized execution type of the implicit neighbor-ID column. */
   private static final LogicalTypeFrame INTERNAL_ID_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.INTERNAL_ID.nativeCode(),
-              PhysicalTypeId.INTERNAL_ID.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.INTERNAL_ID.nativeCode(),
+          PhysicalTypeId.INTERNAL_ID.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** Support entry for the relationship table contract. */
   public static final SupportEntry SUPPORT =
@@ -348,7 +353,6 @@ public final class RelTable implements RelTableSource {
    * governor/scope own the scan state's page-access frames and the packed descriptor's off-heap
    * buffers.
    */
-  @Override
   public RelTableScanState scan(
       ReadSnapshot snapshot,
       RelDirection direction,
@@ -363,10 +367,9 @@ public final class RelTable implements RelTableSource {
   /**
    * {@link #scan(ReadSnapshot, RelDirection, List, SemiMask, ScanRowFilter, MemoryGovernor,
    * MemoryScope)} narrowed by {@code window} while it has a temporal adjacency attached ({@link
-   * RelTableSource#scan(ReadSnapshot, RelDirection, List, SemiMask, ScanRowFilter,
-   * TemporalAdjacencyWindow, MemoryGovernor, MemoryScope)}).
+   * RelTableSource#scan(ReadSnapshot, RelDirection, List, NodeOffsetMask, ScanRowFilter,
+   * TemporalWindow, ProviderMemory)}).
    */
-  @Override
   public RelTableScanState scan(
       ReadSnapshot snapshot,
       RelDirection direction,
@@ -639,7 +642,6 @@ public final class RelTable implements RelTableSource {
     PageFileSnapshot.of(snapshot, cache.file(), tableName);
   }
 
-  @Override
   public long storedListRows(
       ReadSnapshot snapshot,
       MemoryGovernor governor,
@@ -674,7 +676,6 @@ public final class RelTable implements RelTableSource {
     }
   }
 
-  @Override
   public long[] longLists(
       ReadSnapshot snapshot,
       MemoryGovernor governor,
@@ -734,5 +735,67 @@ public final class RelTable implements RelTableSource {
 
   static String unsigned(long value) {
     return CatalogEntryId.ofUnsigned(value).toUnsignedString();
+  }
+
+  // The storage SPI: the engine lends its own memory, masks and windows, unwrapped once per call.
+
+  @Override
+  public RelTableScanState scan(
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      List<Integer> columnIds,
+      NodeOffsetMask mask,
+      ScanRowFilter rowFilter,
+      TemporalWindow window,
+      ProviderMemory memory) {
+    GovernedMemory governed = GovernedMemory.of(memory);
+    return scan(
+        snapshot,
+        direction,
+        columnIds,
+        SemiMask.of(mask),
+        rowFilter,
+        TemporalAdjacencyWindow.of(window),
+        governed.governor(),
+        governed.scope());
+  }
+
+  @Override
+  public long storedListRows(
+      ReadSnapshot snapshot,
+      ProviderMemory memory,
+      RelDirection direction,
+      long start,
+      long endExclusive) {
+    return storedListRows(
+        snapshot, GovernedMemory.of(memory).governor(), direction, start, endExclusive);
+  }
+
+  @Override
+  public long[] longLists(
+      ReadSnapshot snapshot,
+      ProviderMemory memory,
+      RelDirection direction,
+      long start,
+      long endExclusive,
+      long minLength) {
+    return longLists(
+        snapshot, GovernedMemory.of(memory).governor(), direction, start, endExclusive, minLength);
+  }
+
+  @Override
+  public long degree(
+      ReadSnapshot snapshot, ProviderMemory memory, RelDirection direction, long nodeOffset) {
+    return degree(snapshot, GovernedMemory.of(memory).governor(), direction, nodeOffset);
+  }
+
+  @Override
+  public long count(
+      ReadSnapshot snapshot,
+      ProviderMemory memory,
+      RelDirection direction,
+      long start,
+      long endExclusive) {
+    return count(snapshot, GovernedMemory.of(memory).governor(), direction, start, endExclusive);
   }
 }

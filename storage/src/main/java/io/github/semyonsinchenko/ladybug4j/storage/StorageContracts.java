@@ -128,8 +128,49 @@ public final class StorageContracts {
           "StorageContext",
           "LBJ-storage-context",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "what the engine lends a provider: the memory manager, DERIVED governors the database"
-              + " closes after the handle, and the database's memory scope");
+          "what the engine lends a provider: byte sources by location, and provider memory"
+              + " drawn from DERIVED governors the database closes after the handle, in the"
+              + " database's memory scope");
+
+  /** ProviderMemory. */
+  public static final SupportEntry PROVIDER_MEMORY =
+      implemented(
+          "storage",
+          "ProviderMemory",
+          "LBJ-storage-provider-memory",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "memory the engine lends a storage provider for one scan, helper, probe context or"
+              + " derived holder: zeroed owners under the engine's governor and scope");
+
+  /** NodeOffsetMask. */
+  public static final SupportEntry NODE_OFFSET_MASK =
+      implemented(
+          "storage",
+          "NodeOffsetMask",
+          "LBJ-storage-node-offset-mask",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "the read side of a semi mask a scan receives: enabled, masked offsets, next and count"
+              + " of masked offsets in a range");
+
+  /** IndexProbeContext. */
+  public static final SupportEntry INDEX_PROBE_CONTEXT =
+      implemented(
+          "storage",
+          "IndexProbeContext",
+          "LBJ-storage-index-probe-context",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "a source's worker-local index read context as the engine sees it: truncation,"
+              + " counters, reserved bytes, window end and idempotent close");
+
+  /** TemporalWindow. */
+  public static final SupportEntry TEMPORAL_WINDOW =
+      implemented(
+          "storage",
+          "TemporalWindow",
+          "LBJ-storage-temporal-window",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "the read side of a temporal adjacency window an extend scan receives: its bounds and"
+              + " whether an adjacency is attached; a provider may ignore it");
 
   /**
    * Checkpoint detection: the open-time fingerprint of the main file, validated at snapshot
@@ -951,6 +992,10 @@ public final class StorageContracts {
         LOCAL_FILES,
         STORAGE_HANDLE,
         STORAGE_CONTEXT,
+        PROVIDER_MEMORY,
+        NODE_OFFSET_MASK,
+        INDEX_PROBE_CONTEXT,
+        TEMPORAL_WINDOW,
         CHECKPOINT_DETECTION,
         STORAGE_TABLE,
         REL_TABLE_SOURCE,

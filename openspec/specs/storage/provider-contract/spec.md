@@ -545,15 +545,15 @@ A relationship scan MAY capture an explicit run of bound positions instead of a 
 - **THEN** it serves only the bound table's nodes, in offset order, with the same children as a matching capture of a selection over the same positions
 
 ### Requirement: Storage provider interface
-A database SHALL open its storage only through a storage provider: a public extension interface that opens one location (a local path or `scheme://rest`) read-only into a storage handle, which supplies the catalog, the node and relationship table sources the scan, extend and lookup operators read, and reads. Every scan, degree or count helper, and index lookup SHALL receive the read token of the execution's read, which the engine releases when the read ends. A handle MAY supply index descriptors and planner statistics; without statistics the optimizer SHALL plan from empty statistics. The engine SHALL own the structures it derives over any provider's tables, such as temporal adjacencies, and SHALL close the handle exactly once, after every read ended, and then the governors it lent the provider.
+A database SHALL open its storage only through a storage provider: a public extension interface that opens one location (a local path or `scheme://rest`) read-only into a storage handle, which supplies the catalog, the node and relationship table sources the scan, extend and lookup operators read, and reads. Every scan, degree or count helper, and index lookup SHALL receive the read token of the execution's read, which the engine releases when the read ends. A handle MAY supply index descriptors and planner statistics; without statistics the optimizer SHALL plan from empty statistics. The engine SHALL lend a provider memory only as provider memory: a handle that allocates governed native buffers under a named purpose, given to each scan, degree or count helper and index probe context, and for derived state while the provider opens; the provider SHALL NOT receive the engine's governors, scopes or memory manager. The engine SHALL own the structures it derives over any provider's tables, such as temporal adjacencies, and SHALL close the handle exactly once, after every read ended, and then the memory holders it lent the provider.
 
 #### Scenario: Queries over a plugin provider
 - **WHEN** a database opens through a test provider over in-memory tables of 200 people who each know two others, with and without the provider's statistics
 - **THEN** node counts, relationship counts, a filtered one-hop and a two-hop query return the hand-checked rows, every read the queries started is released, and closing the database closes the provider's handle once
 
 #### Scenario: A provider failing at open
-- **WHEN** a provider takes a governor from the context and then fails to open
-- **THEN** the open fails with the provider's failure, and no memory holder is reported as leaked
+- **WHEN** a provider takes derived memory from the context, allocates from it, and then fails to open
+- **THEN** the open fails with the provider's failure, the allocation is released with the derived holder, and no memory holder is reported as leaked
 
 ### Requirement: Native storage is the built-in provider
 The native Ladybug v49 reader SHALL be a storage provider named `native`, registered first and selected by default, opening, checking and closing its file, page cache, indexes and statistics in the same order and under the same memory holders as before it became a provider, with no change in results. A native reader SHALL refuse a read token of another provider or another file with a format error.

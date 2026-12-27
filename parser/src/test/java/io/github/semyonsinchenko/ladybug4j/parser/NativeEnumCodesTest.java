@@ -3,11 +3,11 @@ package io.github.semyonsinchenko.ladybug4j.parser;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.QueryRelType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ArrowDirection;
-import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
-import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

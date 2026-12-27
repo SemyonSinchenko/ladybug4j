@@ -8,19 +8,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetExceededException;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemoryBudgetExceededException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -569,7 +572,9 @@ class DatabaseMemoryTest {
               database.memory().queryLimitBytes(),
               0,
               new MemoryMetrics());
-      try (IndexReadContext context = stringPk.newIndexReadContext(query)) {
+      try (MemoryScope scope = MemoryScope.create("query 4242", ScopeRole.QUERY);
+          IndexProbeContext context =
+              stringPk.newIndexReadContext(new GovernedMemory(query, scope))) {
         assertTrue(context.reservedBytes() > 0);
         MemoryStatus reading = database.memoryStatus();
         assertEquals(context.reservedBytes(), holderBytes(reading, "query 4242"));

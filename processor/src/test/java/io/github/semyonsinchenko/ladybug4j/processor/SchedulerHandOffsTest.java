@@ -20,14 +20,16 @@ import io.github.semyonsinchenko.ladybug4j.processor.join.MaskBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHandOff;
 import io.github.semyonsinchenko.ladybug4j.processor.scan.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.processor.scan.NodeScanMorsels;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import io.github.semyonsinchenko.ladybug4j.storage.TestSemiMasks;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.time.Duration;
 import java.util.List;
@@ -388,12 +390,12 @@ class SchedulerHandOffsTest {
     }
 
     @Override
-    public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
+    public IndexProbeContext newIndexReadContext(ProviderMemory memory) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+    public long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context) {
       throw new UnsupportedOperationException();
     }
 
@@ -402,10 +404,9 @@ class SchedulerHandOffsTest {
         ReadSnapshot snapshot,
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
-        SemiMask semiMask,
+        NodeOffsetMask semiMask,
         ScanRowFilter rowFilter,
-        MemoryGovernor governor,
-        MemoryScope scope) {
+        ProviderMemory memory) {
       throw new UnsupportedOperationException();
     }
   }

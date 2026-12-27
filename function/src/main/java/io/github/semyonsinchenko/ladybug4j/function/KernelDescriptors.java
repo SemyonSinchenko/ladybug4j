@@ -2,8 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.function;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.model.NullRule;

@@ -17,6 +17,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;

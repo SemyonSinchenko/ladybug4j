@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DecimalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;

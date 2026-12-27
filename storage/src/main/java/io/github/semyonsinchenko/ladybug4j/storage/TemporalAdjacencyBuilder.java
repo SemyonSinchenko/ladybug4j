@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
@@ -98,7 +99,8 @@ final class TemporalAdjacencyBuilder {
     }
     RelDirection direction = key.direction();
     long boundNodes = source.boundRowCount(direction);
-    long entries = source.count(snapshot, governor, direction, 0, boundNodes);
+    long entries =
+        source.count(snapshot, new GovernedMemory(governor, storeScope), direction, 0, boundNodes);
     String name = source.tableName() + " " + direction.lowerName() + " temporal adjacency";
     RebuildMemory memory = new RebuildMemory(governor, name);
     try {
@@ -160,8 +162,7 @@ final class TemporalAdjacencyBuilder {
                 null,
                 null,
                 null,
-                governor,
-                scope);
+                new GovernedMemory(governor, scope));
         DataChunk bound = DataChunk.create(BOUND_BATCH, governor, scope);
         DataChunk out = DataChunk.create(BOUND_BATCH, governor, scope)) {
       bound.setVector(

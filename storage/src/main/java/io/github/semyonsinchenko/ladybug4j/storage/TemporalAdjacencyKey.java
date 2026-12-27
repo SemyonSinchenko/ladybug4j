@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+
 /**
  * The identity of one temporal adjacency: an inner relationship table, one of its stored
  * directions, and the relationship property column it orders by. The physical extend carries it as

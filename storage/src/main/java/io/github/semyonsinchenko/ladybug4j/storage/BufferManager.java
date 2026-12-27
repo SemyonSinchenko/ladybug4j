@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -102,8 +103,9 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
    * {@link MemoryPool#PAGE_CACHE}, reserves the per-page state array through it, and leases the
    * whole file for misses. The caller registers the cache as the pool's evictor.
    *
-   * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetExceededException if the
-   *     pool share cannot hold the state array; nothing stays reserved
+   * @throws
+   *     io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemoryBudgetExceededException
+   *     if the pool share cannot hold the state array; nothing stays reserved
    */
   public BufferManager(PageFile file, MemoryManager memory) {
     if (file.filePageCount() > Integer.MAX_VALUE) {

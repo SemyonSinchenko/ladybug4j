@@ -30,7 +30,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Recursiv
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
@@ -424,7 +423,7 @@ class SemiMaskTest {
   private final NodeExpression n = node("_12_n", "n", 2);
   private final io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression nodePredicate =
       TestExpressions.comparison(
-          io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType.GREATER_THAN,
+          io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType.GREATER_THAN,
           prop(n, "ID"),
           int64("_14_", 1));
   private final RelExpression recursive =

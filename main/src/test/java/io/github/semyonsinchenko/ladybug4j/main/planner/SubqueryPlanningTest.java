@@ -12,7 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.Subquery
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;

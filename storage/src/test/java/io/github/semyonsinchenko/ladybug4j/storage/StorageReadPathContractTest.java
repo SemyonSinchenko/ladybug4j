@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.foreign.MemorySegment;
@@ -47,7 +48,7 @@ class StorageReadPathContractTest {
           "NodeGroupScanState.java",
           "NodeTableScanState.java",
           "RelTableScanState.java",
-          "ScanMetrics.java",
+          "model/ScanMetrics.java",
           "SemiMask.java");
 
   @Test

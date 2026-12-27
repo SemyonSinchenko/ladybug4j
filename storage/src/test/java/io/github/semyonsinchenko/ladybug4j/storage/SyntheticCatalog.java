@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;

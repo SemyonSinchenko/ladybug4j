@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import java.lang.foreign.MemorySegment;
 
 /**

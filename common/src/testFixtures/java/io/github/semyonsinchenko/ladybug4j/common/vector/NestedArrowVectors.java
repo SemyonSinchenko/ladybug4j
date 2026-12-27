@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ArrowForeignViews;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;

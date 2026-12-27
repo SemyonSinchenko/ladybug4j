@@ -1,13 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.storage.spi;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
-import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
-import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
 import java.util.List;
 
 /**
@@ -73,39 +69,37 @@ public interface RelTableSource {
    * {@code mask} filters neighbors and may be {@code null}. {@code rowFilter} holds the extend's
    * predicates over projected properties ({@link ScanRowFilter}); it may be {@code null}, and a
    * source must apply it to every batch it is active for, as the extend owns its predicates and no
-   * filter above applies them again. Scratch is allocated through {@code governor} and registered
-   * in {@code scope}; the caller closes the returned scan.
+   * filter above applies them again. Scratch is allocated from {@code memory}; the caller closes
+   * the returned scan.
    */
   default RelTableScan scan(
       ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
-      SemiMask mask,
+      NodeOffsetMask mask,
       ScanRowFilter rowFilter,
-      MemoryGovernor governor,
-      MemoryScope scope) {
-    return scan(snapshot, direction, columnIds, mask, rowFilter, null, governor, scope);
+      ProviderMemory memory) {
+    return scan(snapshot, direction, columnIds, mask, rowFilter, null, memory);
   }
 
   /**
-   * {@link #scan(ReadSnapshot, RelDirection, List, SemiMask, ScanRowFilter, MemoryGovernor,
-   * MemoryScope)} with an optional range argument: while {@code window} has a temporal adjacency
-   * attached, each bound node reads only its committed edges inside the window, in ascending native
-   * position, and every later step (visibility, mask, neighbor decode, row filter, property decode)
-   * runs unchanged on them, so the rows and their order equal the plain extend's with the same
-   * owned predicates. The window's owned conjunct must still be part of {@code rowFilter}:
-   * narrowing is an optimization, never the predicate's semantics. The scan borrows the window;
-   * {@code null} reads every edge.
+   * {@link #scan(ReadSnapshot, RelDirection, List, NodeOffsetMask, ScanRowFilter, ProviderMemory)}
+   * with an optional range argument: while {@code window} has a temporal adjacency attached, each
+   * bound node reads only its committed edges inside the window, in ascending native position, and
+   * every later step (visibility, mask, neighbor decode, row filter, property decode) runs
+   * unchanged on them, so the rows and their order equal the plain extend's with the same owned
+   * predicates. The window's owned conjunct must still be part of {@code rowFilter}: narrowing is
+   * an optimization, never the predicate's semantics. The scan borrows the window; {@code null}
+   * reads every edge.
    */
   RelTableScan scan(
       ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
-      SemiMask mask,
+      NodeOffsetMask mask,
       ScanRowFilter rowFilter,
-      TemporalAdjacencyWindow window,
-      MemoryGovernor governor,
-      MemoryScope scope);
+      TemporalWindow window,
+      ProviderMemory memory);
 
   /** The number of rows of {@code direction}'s bound node table: the nodes a scan may bind. */
   long boundRowCount(RelDirection direction);
@@ -120,7 +114,7 @@ public interface RelTableSource {
    */
   long storedListRows(
       ReadSnapshot snapshot,
-      MemoryGovernor governor,
+      ProviderMemory memory,
       RelDirection direction,
       long start,
       long endExclusive);
@@ -134,7 +128,7 @@ public interface RelTableSource {
    */
   long[] longLists(
       ReadSnapshot snapshot,
-      MemoryGovernor governor,
+      ProviderMemory memory,
       RelDirection direction,
       long start,
       long endExclusive,
@@ -142,12 +136,12 @@ public interface RelTableSource {
 
   /** The exact visible degree of bound node {@code nodeOffset} in {@code direction}. */
   long degree(
-      ReadSnapshot snapshot, MemoryGovernor governor, RelDirection direction, long nodeOffset);
+      ReadSnapshot snapshot, ProviderMemory memory, RelDirection direction, long nodeOffset);
 
   /** The exact visible degree summed over bound nodes {@code [start, endExclusive)}. */
   long count(
       ReadSnapshot snapshot,
-      MemoryGovernor governor,
+      ProviderMemory memory,
       RelDirection direction,
       long start,
       long endExclusive);

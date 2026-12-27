@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.catalog;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;

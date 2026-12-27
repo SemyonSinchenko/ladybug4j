@@ -14,9 +14,12 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
@@ -305,8 +308,7 @@ class AbsentColumnScanTest {
             Map.of(),
             null,
             null,
-            InMemoryReads.GOVERNOR,
-            InMemoryReads.SCOPE)) {
+            new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE))) {
       assertEquals(expectedLayouts, scan.vectorLayouts());
       List<List<List<Object>>> batches =
           drain(
@@ -350,8 +352,7 @@ class AbsentColumnScanTest {
                 Map.of(),
                 null,
                 null,
-                InMemoryReads.GOVERNOR,
-                InMemoryReads.SCOPE);
+                new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE));
         DataChunk chunk = InMemoryReads.chunk(install(scan.vectorLayouts(), struct, fixed))) {
       List<Integer> batches = new ArrayList<>();
       long offset = 0;
@@ -392,8 +393,7 @@ class AbsentColumnScanTest {
                     Map.of(1, greaterThanZero()),
                     null,
                     null,
-                    InMemoryReads.GOVERNOR,
-                    InMemoryReads.SCOPE));
+                    new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE)));
     assertEquals("N: an absent column takes no pushed predicates", failure.getMessage());
   }
 
@@ -429,8 +429,7 @@ class AbsentColumnScanTest {
                   projection,
                   null,
                   null,
-                  InMemoryReads.GOVERNOR,
-                  InMemoryReads.SCOPE);
+                  InMemoryReads.MEMORY);
           DataChunk boundChunk = InMemoryReads.bound(0, bound);
           DataChunk out =
               InMemoryReads.chunk(

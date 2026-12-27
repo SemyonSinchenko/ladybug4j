@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -34,7 +35,7 @@ import java.lang.foreign.MemorySegment;
  * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); the scan borrows it read-only, and the
  * creator closes it once, after every reader is done.
  */
-public final class SemiMask implements AutoCloseable {
+public final class SemiMask implements NodeOffsetMask, AutoCloseable {
 
   /** The most offsets a sparse mask lists before it becomes a bitmap: 8 KiB of entries. */
   static final int SPARSE_MAX_ENTRIES = 1024;
@@ -511,5 +512,18 @@ public final class SemiMask implements AutoCloseable {
         }
       }
     }
+  }
+
+  /**
+   * The engine semi mask behind {@code value}, or {@code null} for {@code null}.
+   *
+   * @throws IllegalArgumentException for an implementation this engine did not build
+   */
+  public static SemiMask of(NodeOffsetMask value) {
+    if (value == null || value instanceof SemiMask) {
+      return (SemiMask) value;
+    }
+    throw new IllegalArgumentException(
+        "semi mask not built by this engine: " + value.getClass().getName());
   }
 }

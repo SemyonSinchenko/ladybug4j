@@ -6,12 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.QueryRelType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ArrowDirection;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
-import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
-import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import java.util.List;

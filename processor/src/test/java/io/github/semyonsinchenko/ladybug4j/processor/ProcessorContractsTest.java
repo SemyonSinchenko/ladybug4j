@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
+import io.github.semyonsinchenko.ladybug4j.common.compat.internal.StableCodes;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;

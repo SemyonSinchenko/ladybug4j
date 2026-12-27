@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
 import java.lang.foreign.MemorySegment;
 
 /**

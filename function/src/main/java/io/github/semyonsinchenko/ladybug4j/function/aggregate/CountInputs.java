@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
-import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import java.lang.foreign.MemorySegment;
 

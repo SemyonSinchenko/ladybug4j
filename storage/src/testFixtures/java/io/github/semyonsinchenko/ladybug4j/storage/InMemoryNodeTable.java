@@ -3,13 +3,17 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -142,18 +146,18 @@ final class InMemoryNodeTable implements NodeTableSource {
   }
 
   @Override
-  public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
-    return new IndexReadContext(governor);
+  public IndexProbeContext newIndexReadContext(ProviderMemory memory) {
+    return new IndexReadContext(GovernedMemory.of(memory).governor());
   }
 
   @Override
-  public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+  public long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context) {
     if (primaryKey == null) {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_INDEX,
           tableName + " index _PK: no index structure serves lookups; the table must be scanned");
     }
-    return primaryKey.lookup(keys, position, context);
+    return primaryKey.lookup(keys, position, IndexReadContext.of(context));
   }
 
   @Override
@@ -161,12 +165,11 @@ final class InMemoryNodeTable implements NodeTableSource {
       ReadSnapshot snapshot,
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
-      SemiMask semiMask,
+      NodeOffsetMask semiMask,
       ScanRowFilter rowFilter,
-      MemoryGovernor governor,
-      MemoryScope scope) {
-    if (snapshot == null || governor == null || scope == null) {
-      throw new IllegalArgumentException("snapshot, governor, and scope");
+      ProviderMemory memory) {
+    if (snapshot == null || memory == null) {
+      throw new IllegalArgumentException("snapshot and memory");
     }
     if (columnIds.isEmpty()) {
       throw new FormatException(tableName + ": a scan must project at least one column");
@@ -206,7 +209,7 @@ final class InMemoryNodeTable implements NodeTableSource {
     }
     // Pushed predicates are pruning hints; a filter above the scan re-applies them, so nothing is
     // pruned here.
-    return new InMemoryNodeTableScan(this, ids, semiMask, rowFilter);
+    return new InMemoryNodeTableScan(this, ids, SemiMask.of(semiMask), rowFilter);
   }
 
   /** The scan applies an active row filter in stages, as the native chunked node groups do. */

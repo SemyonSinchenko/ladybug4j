@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.types;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.IsoFields;

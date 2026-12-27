@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.common.types;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;

@@ -3,20 +3,20 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
-import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -670,7 +670,8 @@ public final class CatalogReader {
               type.id().nativeCode(),
               type.physicalType().nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL);
-      return new LogicalTypeFrame(identity, type);
+      return new LogicalTypeFrame(
+          identity.logicalCode(), identity.physicalCode(), identity.categoryCode(), type);
     } catch (TypeFrameException located) {
       throw located;
     } catch (FormatException unlocated) {

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemoryLeakException;
 import java.util.ArrayList;
 import java.util.List;
 

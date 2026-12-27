@@ -12,6 +12,9 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -37,7 +40,7 @@ class InMemoryPrimaryKeyTest {
   }
 
   private static long lookup(NodeTableSource table, ValueVector keys, int position) {
-    try (IndexReadContext context = table.newIndexReadContext(InMemoryReads.GOVERNOR)) {
+    try (IndexProbeContext context = table.newIndexReadContext(InMemoryReads.MEMORY)) {
       long offset = table.lookupPrimaryKey(keys, position, context);
       assertEquals(IndexAccessMode.REBUILT, context.metrics().snapshot().mode());
       assertTrue(context.metrics().snapshot().keysCompared() > 0 || keys.isNull(position));
@@ -108,7 +111,7 @@ class InMemoryPrimaryKeyTest {
     assertEquals(IndexAccessMode.SCAN, descriptor.effectiveMode());
     assertFalse(descriptor.selectable());
     try (DataChunk chunk = InMemoryReads.chunk(List.of(VectorLayout.fixedWidth(8, true)));
-        IndexReadContext context = table.newIndexReadContext(InMemoryReads.GOVERNOR)) {
+        IndexProbeContext context = table.newIndexReadContext(InMemoryReads.MEMORY)) {
       chunk.reset(1);
       assertThrows(
           UnsupportedFeatureException.class,

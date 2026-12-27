@@ -2,11 +2,11 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
-import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;

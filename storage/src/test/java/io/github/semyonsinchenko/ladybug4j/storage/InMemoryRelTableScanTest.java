@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.ArrayList;
@@ -44,13 +45,7 @@ class InMemoryRelTableScanTest {
 
   private static RelTableScan scan(RelTableSource table, RelDirection direction) {
     return table.scan(
-        InMemoryReads.snapshot(),
-        direction,
-        List.of(0, 1, 2),
-        null,
-        null,
-        InMemoryReads.GOVERNOR,
-        InMemoryReads.SCOPE);
+        InMemoryReads.snapshot(), direction, List.of(0, 1, 2), null, null, InMemoryReads.MEMORY);
   }
 
   private static List<Batch> extend(RelTableSource table, RelDirection direction, long... bound) {
@@ -74,7 +69,7 @@ class InMemoryRelTableScanTest {
     RelTableSource table = nodes(3, StoredDirections.BOTH).build().relTable("E");
     assertEquals(List.of(), extend(table, RelDirection.FWD, 0, 1, 2));
     assertEquals(
-        0, table.count(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.FWD, 0, 3));
+        0, table.count(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.FWD, 0, 3));
   }
 
   @Test
@@ -129,9 +124,9 @@ class InMemoryRelTableScanTest {
     assertEquals(
         List.of(List.of("0:0", "1:1", 2L)), extend(table, RelDirection.BWD, 1).getFirst().rows());
     assertEquals(
-        1, table.degree(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.BWD, 0));
+        1, table.degree(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.BWD, 0));
     assertEquals(
-        2, table.degree(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.FWD, 0));
+        2, table.degree(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.FWD, 0));
   }
 
   @Test
@@ -149,9 +144,9 @@ class InMemoryRelTableScanTest {
     assertEquals(List.of(List.of("0:2", "1:1", 2L)), batches.getFirst().rows());
     assertArrayEquals(new int[] {0}, batches.getFirst().parents());
     assertEquals(
-        1, table.count(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.FWD, 0, 3));
+        1, table.count(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.FWD, 0, 3));
     assertEquals(
-        0, table.degree(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.FWD, 1));
+        0, table.degree(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.FWD, 1));
   }
 
   @Test
@@ -188,6 +183,6 @@ class InMemoryRelTableScanTest {
     assertEquals(StorageContracts.STORAGE_TABLE.diagnosticId(), failure.diagnosticId());
     assertThrows(
         UnsupportedFeatureException.class,
-        () -> table.degree(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.BWD, 0));
+        () -> table.degree(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.BWD, 0));
   }
 }

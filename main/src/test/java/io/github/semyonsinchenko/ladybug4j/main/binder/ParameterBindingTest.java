@@ -29,7 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

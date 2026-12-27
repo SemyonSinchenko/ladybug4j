@@ -18,7 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.processor.recursive.CountChainRuntime;
 import io.github.semyonsinchenko.ladybug4j.processor.recursive.LevelRunner;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.lang.foreign.MemorySegment;

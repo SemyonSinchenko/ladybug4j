@@ -29,7 +29,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNode
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskPosition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;

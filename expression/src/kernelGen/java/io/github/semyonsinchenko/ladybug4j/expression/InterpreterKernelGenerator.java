@@ -178,7 +178,7 @@ public final class InterpreterKernelGenerator {
     imports.add("io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts");
     imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm");
     imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector");
-    imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.Validity");
+    imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity");
     imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.VectorView");
     imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink");
     imports.add("java.lang.foreign.MemorySegment");

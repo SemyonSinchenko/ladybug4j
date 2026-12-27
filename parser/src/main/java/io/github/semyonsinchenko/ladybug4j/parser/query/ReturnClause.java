@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.parser.query;
 
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.Objects;
 
 /** Native {@code ReturnClause}. */

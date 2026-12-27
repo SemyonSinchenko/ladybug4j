@@ -16,6 +16,10 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageInfo;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Arrays;

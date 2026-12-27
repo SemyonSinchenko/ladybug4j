@@ -20,6 +20,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

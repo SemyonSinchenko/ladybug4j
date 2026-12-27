@@ -8,14 +8,8 @@ module io.github.semyonsinchenko.ladybug4j.common {
 
   exports io.github.semyonsinchenko.ladybug4j.common to
       io.github.semyonsinchenko.ladybug4j.main;
-  exports io.github.semyonsinchenko.ladybug4j.common.compat to
-      io.github.semyonsinchenko.ladybug4j.benchmark,
-      io.github.semyonsinchenko.ladybug4j.catalog,
-      io.github.semyonsinchenko.ladybug4j.expression,
-      io.github.semyonsinchenko.ladybug4j.function,
-      io.github.semyonsinchenko.ladybug4j.parser,
-      io.github.semyonsinchenko.ladybug4j.planner,
-      io.github.semyonsinchenko.ladybug4j.processor;
+  // Unstable SPI model: internal IDs and the stable codes of enum constants.
+  exports io.github.semyonsinchenko.ladybug4j.common.compat;
   exports io.github.semyonsinchenko.ladybug4j.common.compat.ser to
       io.github.semyonsinchenko.ladybug4j.catalog,
       io.github.semyonsinchenko.ladybug4j.codegen,
@@ -56,4 +50,35 @@ module io.github.semyonsinchenko.ladybug4j.common {
   exports io.github.semyonsinchenko.ladybug4j.common.types;
   // Unstable SPI model: the column views result writers read.
   exports io.github.semyonsinchenko.ladybug4j.common.vector;
+  exports io.github.semyonsinchenko.ladybug4j.common.vector.internal to
+      io.github.semyonsinchenko.ladybug4j.codegen,
+      io.github.semyonsinchenko.ladybug4j.expression,
+      io.github.semyonsinchenko.ladybug4j.function,
+      io.github.semyonsinchenko.ladybug4j.main,
+      io.github.semyonsinchenko.ladybug4j.processor,
+      io.github.semyonsinchenko.ladybug4j.storage;
+  exports io.github.semyonsinchenko.ladybug4j.common.types.internal to
+      io.github.semyonsinchenko.ladybug4j.benchmark,
+      io.github.semyonsinchenko.ladybug4j.binder,
+      io.github.semyonsinchenko.ladybug4j.bolt,
+      io.github.semyonsinchenko.ladybug4j.catalog,
+      io.github.semyonsinchenko.ladybug4j.codegen,
+      io.github.semyonsinchenko.ladybug4j.expression,
+      io.github.semyonsinchenko.ladybug4j.function,
+      io.github.semyonsinchenko.ladybug4j.graph,
+      io.github.semyonsinchenko.ladybug4j.main,
+      io.github.semyonsinchenko.ladybug4j.processor,
+      io.github.semyonsinchenko.ladybug4j.storage;
+  exports io.github.semyonsinchenko.ladybug4j.common.memory.accounting to
+      io.github.semyonsinchenko.ladybug4j.codegen,
+      io.github.semyonsinchenko.ladybug4j.function,
+      io.github.semyonsinchenko.ladybug4j.graph,
+      io.github.semyonsinchenko.ladybug4j.main,
+      io.github.semyonsinchenko.ladybug4j.processor,
+      io.github.semyonsinchenko.ladybug4j.storage;
+  exports io.github.semyonsinchenko.ladybug4j.common.compat.internal to
+      io.github.semyonsinchenko.ladybug4j.catalog,
+      io.github.semyonsinchenko.ladybug4j.function,
+      io.github.semyonsinchenko.ladybug4j.parser,
+      io.github.semyonsinchenko.ladybug4j.processor;
 }

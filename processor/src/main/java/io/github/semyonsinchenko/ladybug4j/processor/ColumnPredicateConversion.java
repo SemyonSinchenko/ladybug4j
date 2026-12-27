@@ -11,7 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
 import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.Optional;

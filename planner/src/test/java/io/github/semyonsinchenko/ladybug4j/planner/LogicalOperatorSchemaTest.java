@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Distinct;
@@ -25,7 +25,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.List;

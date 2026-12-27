@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 
 /**
  * The per-value state steps of {@code COUNT_STAR}, {@code COUNT}, {@code SUM} and {@code AVG}: the

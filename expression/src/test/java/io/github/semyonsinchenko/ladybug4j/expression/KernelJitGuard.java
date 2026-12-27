@@ -112,7 +112,7 @@ final class KernelJitGuard {
   static boolean guarded(String type) {
     return type.startsWith("io.github.semyonsinchenko.ladybug4j.expression.")
             && (type.endsWith("Kernel") || type.endsWith("KernelLoops"))
-        || type.equals("io.github.semyonsinchenko.ladybug4j.common.vector.Validity");
+        || type.equals("io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity");
   }
 
   private static void rounds(

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 

@@ -8,8 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CodecSup
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
-import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 

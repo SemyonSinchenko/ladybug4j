@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.common.memory;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import org.junit.jupiter.api.Test;
 
 /** Checked allocation-size arithmetic. */

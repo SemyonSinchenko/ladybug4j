@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -15,27 +13,28 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.ProcessorContracts;
 import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
-import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
-import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.TemporalWindow;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -136,12 +135,12 @@ class AbsentPropertyScanTest {
     }
 
     @Override
-    public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
-      return table.newIndexReadContext(governor);
+    public IndexProbeContext newIndexReadContext(ProviderMemory memory) {
+      return table.newIndexReadContext(memory);
     }
 
     @Override
-    public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+    public long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context) {
       return table.lookupPrimaryKey(keys, position, context);
     }
 
@@ -150,11 +149,10 @@ class AbsentPropertyScanTest {
         ReadSnapshot snapshot,
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
-        SemiMask semiMask,
+        NodeOffsetMask semiMask,
         ScanRowFilter rowFilter,
-        MemoryGovernor governor,
-        MemoryScope scope) {
-      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
+        ProviderMemory memory) {
+      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, memory);
     }
   }
 
@@ -331,12 +329,12 @@ class AbsentPropertyScanTest {
     }
 
     @Override
-    public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
-      return table.newIndexReadContext(governor);
+    public IndexProbeContext newIndexReadContext(ProviderMemory memory) {
+      return table.newIndexReadContext(memory);
     }
 
     @Override
-    public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+    public long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context) {
       return table.lookupPrimaryKey(keys, position, context);
     }
 
@@ -345,11 +343,10 @@ class AbsentPropertyScanTest {
         ReadSnapshot snapshot,
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
-        SemiMask semiMask,
+        NodeOffsetMask semiMask,
         ScanRowFilter rowFilter,
-        MemoryGovernor governor,
-        MemoryScope scope) {
-      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
+        ProviderMemory memory) {
+      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, memory);
     }
   }
 
@@ -496,13 +493,12 @@ class AbsentPropertyScanTest {
         ReadSnapshot snapshot,
         RelDirection direction,
         List<Integer> columnIds,
-        SemiMask mask,
+        NodeOffsetMask mask,
         ScanRowFilter rowFilter,
-        TemporalAdjacencyWindow window,
-        MemoryGovernor governor,
-        MemoryScope scope) {
+        TemporalWindow window,
+        ProviderMemory memory) {
       RelTableScan scan =
-          table.scan(snapshot, direction, columnIds, mask, rowFilter, window, governor, scope);
+          table.scan(snapshot, direction, columnIds, mask, rowFilter, window, memory);
       List<VectorLayout> layouts = new ArrayList<>(scan.vectorLayouts());
       for (int slot = 0; slot < columnIds.size(); slot++) {
         if (columnIds.get(slot) == column) {
@@ -531,38 +527,38 @@ class AbsentPropertyScanTest {
     @Override
     public long storedListRows(
         ReadSnapshot snapshot,
-        MemoryGovernor governor,
+        ProviderMemory memory,
         RelDirection direction,
         long start,
         long endExclusive) {
-      return table.storedListRows(snapshot, governor, direction, start, endExclusive);
+      return table.storedListRows(snapshot, memory, direction, start, endExclusive);
     }
 
     @Override
     public long[] longLists(
         ReadSnapshot snapshot,
-        MemoryGovernor governor,
+        ProviderMemory memory,
         RelDirection direction,
         long start,
         long endExclusive,
         long minLength) {
-      return table.longLists(snapshot, governor, direction, start, endExclusive, minLength);
+      return table.longLists(snapshot, memory, direction, start, endExclusive, minLength);
     }
 
     @Override
     public long degree(
-        ReadSnapshot snapshot, MemoryGovernor governor, RelDirection direction, long nodeOffset) {
-      return table.degree(snapshot, governor, direction, nodeOffset);
+        ReadSnapshot snapshot, ProviderMemory memory, RelDirection direction, long nodeOffset) {
+      return table.degree(snapshot, memory, direction, nodeOffset);
     }
 
     @Override
     public long count(
         ReadSnapshot snapshot,
-        MemoryGovernor governor,
+        ProviderMemory memory,
         RelDirection direction,
         long start,
         long endExclusive) {
-      return table.count(snapshot, governor, direction, start, endExclusive);
+      return table.count(snapshot, memory, direction, start, endExclusive);
     }
   }
 

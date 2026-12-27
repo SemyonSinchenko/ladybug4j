@@ -10,6 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.time.LocalDate;
@@ -70,8 +72,7 @@ class InMemoryNodeTableScanTest {
         Map.of(),
         mask,
         null,
-        InMemoryReads.GOVERNOR,
-        InMemoryReads.SCOPE);
+        new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE));
   }
 
   @Test
@@ -249,8 +250,7 @@ class InMemoryNodeTableScanTest {
             Map.of(0, greaterThanFive),
             null,
             null,
-            InMemoryReads.GOVERNOR,
-            InMemoryReads.SCOPE)) {
+            new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE))) {
       assertEquals(10, batches(scan).getFirst().size());
     }
     assertTrue(table.isVisible(9));

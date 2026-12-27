@@ -24,9 +24,9 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;

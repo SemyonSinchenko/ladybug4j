@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.binder.bound;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.model.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;

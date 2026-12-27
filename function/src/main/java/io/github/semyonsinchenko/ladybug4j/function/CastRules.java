@@ -4,7 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalT
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.util.ArrayList;
 import java.util.List;

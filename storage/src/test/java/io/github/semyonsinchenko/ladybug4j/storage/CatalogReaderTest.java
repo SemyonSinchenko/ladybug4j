@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.file.Path;

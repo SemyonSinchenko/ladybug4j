@@ -2,12 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
@@ -26,12 +26,13 @@ import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.join.MaskBindings;
-import io.github.semyonsinchenko.ladybug4j.storage.BoundCapture;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
+import io.github.semyonsinchenko.ladybug4j.storage.model.BoundCapture;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.ArrayList;
@@ -737,8 +738,7 @@ public final class ScanRelTable implements PredicateScan {
                       masks.mask(i),
                       predicateFilter,
                       windows[i],
-                      worker.governor(),
-                      worker.scope());
+                      new GovernedMemory(worker.governor(), worker.scope()));
         }
         VectorLayouts.install(output, sharedLayouts(), worker);
         if (predicateFilter != null) {

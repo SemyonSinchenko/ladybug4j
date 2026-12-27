@@ -11,6 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededExce
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.io.RandomAccessFile;
 import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;

@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

@@ -30,7 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.RecursiveRun;
 import io.github.semyonsinchenko.ladybug4j.processor.recursive.LevelRunner;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;

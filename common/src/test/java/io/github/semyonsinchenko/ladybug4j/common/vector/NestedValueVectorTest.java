@@ -706,7 +706,8 @@ class NestedValueVectorTest {
             true);
     long[] sizes = ValueVector.chunkTreeBytes(layout, 4);
     long[] offsets =
-        io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes.groupOffsets(sizes);
+        io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes.groupOffsets(
+            sizes);
     MemoryOwner region = owner(offsets[sizes.length]);
     MemoryOwner.Member[] members = new MemoryOwner.Member[sizes.length];
     for (int i = 0; i < sizes.length; i++) {

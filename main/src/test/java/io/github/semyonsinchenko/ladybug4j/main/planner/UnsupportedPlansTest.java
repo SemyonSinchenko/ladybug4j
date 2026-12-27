@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.List;
 import java.util.Optional;

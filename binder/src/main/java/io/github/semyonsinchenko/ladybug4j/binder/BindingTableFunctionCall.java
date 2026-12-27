@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.spi.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.List;
 
 /**

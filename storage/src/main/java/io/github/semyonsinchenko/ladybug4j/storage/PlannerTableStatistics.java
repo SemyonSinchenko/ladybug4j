@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,10 +27,9 @@ class IndexKeyEncodingTest {
 
   private static final LogicalTypeFrame INT32_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.INT32.nativeCode(),
-              PhysicalTypeId.INT32.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.INT32.nativeCode(),
+          PhysicalTypeId.INT32.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   @Test
   void fixedWidthsFollowNativeValueSizes() {

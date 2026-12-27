@@ -50,15 +50,16 @@ import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
-import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.util.ArrayList;
@@ -1006,12 +1007,12 @@ class GraphValueQueriesTest {
     }
 
     @Override
-    public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
-      return table.newIndexReadContext(governor);
+    public IndexProbeContext newIndexReadContext(ProviderMemory memory) {
+      return table.newIndexReadContext(memory);
     }
 
     @Override
-    public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+    public long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context) {
       return table.lookupPrimaryKey(keys, position, context);
     }
 
@@ -1020,12 +1021,10 @@ class GraphValueQueriesTest {
         ReadSnapshot snapshot,
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
-        SemiMask semiMask,
+        NodeOffsetMask semiMask,
         ScanRowFilter rowFilter,
-        MemoryGovernor governor,
-        MemoryScope scope) {
-      NodeTableScan scan =
-          table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
+        ProviderMemory memory) {
+      NodeTableScan scan = table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, memory);
       return new NodeTableScan() {
         @Override
         public List<VectorLayout> vectorLayouts() {

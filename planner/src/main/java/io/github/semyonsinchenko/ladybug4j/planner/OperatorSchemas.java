@@ -11,7 +11,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;

@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundUnwindClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;

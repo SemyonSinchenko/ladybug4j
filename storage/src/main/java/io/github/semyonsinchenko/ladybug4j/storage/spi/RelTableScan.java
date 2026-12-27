@@ -3,8 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.storage.spi;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.storage.BoundCapture;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.BoundCapture;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 

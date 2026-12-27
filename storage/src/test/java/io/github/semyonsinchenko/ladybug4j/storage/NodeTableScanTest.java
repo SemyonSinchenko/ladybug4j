@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -24,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -547,8 +547,9 @@ class NodeTableScanTest {
     // A POINTER logical type is declared in the catalog only, so it has no decodable value body.
     LogicalTypeFrame uuid =
         new LogicalTypeFrame(
-            new SerializedLogicalType(
-                LogicalTypeId.POINTER.nativeCode(), PhysicalTypeId.INT128.nativeCode(), 0),
+            LogicalTypeId.POINTER.nativeCode(),
+            PhysicalTypeId.INT128.nativeCode(),
+            0,
             LogicalType.of(LogicalTypeId.POINTER));
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("uuid")

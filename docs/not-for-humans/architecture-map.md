@@ -129,6 +129,7 @@ native counterpart to claim.
 | `LBJ-binder-binder` | `binder.Binder` | `src/binder/binder.cpp`, `src/binder/bind/bind_query.cpp`, `src/binder/bound_statement_rewriter.cpp` | single-part MATCH/RETURN binding of the benchmark subset |
 | `LBJ-binder-binding-dependencies` | `binder.bound.BindingDependencies` | JVM prepared-statement dependency check | catalog version plus registry version |
 | `LBJ-binder-bound-expression` | `binder.bound.BoundExpression` | `src/include/binder/expression` | sealed bound expressions with native unique names |
+| `LBJ-binder-unbound-lambda-body` | `binder.bound.UnboundLambdaBody` | JVM-specific (native keeps the parsed lambda in its expression) | opaque parsed body of an unbound lambda; `binder.ParsedLambdaBody` is the only implementation |
 | `LBJ-binder-bound-reading-clause` | `binder.bound.BoundReadingClause` | `src/include/binder/query/reading_clause/bound_reading_clause.h` | sealed reading-clause kinds with exhaustive dispatch |
 | `LBJ-binder-bound-unwind-clause` | `binder.bound.BoundUnwindClause` | `src/binder/bind/read/bind_unwind.cpp` | list expression and element-typed alias |
 | `LBJ-binder-bound-call-clause` | `binder.bound.BoundCallClause` | `src/binder/bind/read/bind_in_query_call.cpp`, `src/function/table` | table function rows computed at binding, output variables, predicate |
@@ -156,27 +157,27 @@ native counterpart to claim.
 | `LBJ-binder-time-respecting-condition` | `binder.bound.TimeRespectingCondition` | — (no native counterpart; native enumerates paths and filters them) | recognized order, gap and window conjuncts of a path, or the decline reason |
 | `LBJ-binder-query-graph-collection` | `binder.bound.QueryGraphCollection` | `src/include/binder/query/query_graph.h` (`QueryGraphCollection`) | connected components in native merge order |
 | `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
-| `LBJ-binder-stale-binding` | `binder.bound.StaleBindingException` | JVM prepared-statement dependency check | stale catalog or registry rejection |
+| `LBJ-binder-stale-binding` | `binder.StaleBindingException` | JVM prepared-statement dependency check | stale catalog or registry rejection |
 | `LBJ-binder-unsupported-casts` | `binder.UnsupportedCasts` | `src/binder/expression_binder.cpp` (`forceCast`, `implicitCast`) | deferred: runtime casts |
 | `LBJ-binder-unsupported-expressions` | `binder.UnsupportedExpressions` | `src/binder/bind_expression` boolean, null, and string operators | deferred: operators outside the subset, and subqueries in an OPTIONAL MATCH WHERE, a lambda or quantifier body, or an unprojected ORDER BY key |
 | `LBJ-binder-unsupported-literals` | `binder.UnsupportedLiterals` | `src/binder/bind_expression/bind_literal_expression.cpp` | deferred: DOUBLE/INT128/UINT128 literals |
 | `LBJ-binder-unsupported-patterns` | `binder.UnsupportedPatterns` | `src/binder/bind/bind_graph_pattern.cpp`, `src/binder/bind/read/bind_match.cpp` | deferred: non-reproducible pattern forms |
 | `LBJ-binder-unsupported-types` | `binder.UnsupportedTypes` | `src/include/common/types/types.h` types outside the benchmark set | deferred: non-benchmark type operations |
 | `LBJ-catalog-catalog` | `catalog.Catalog` | src/catalog/catalog.cpp, src/include/catalog/catalog.h | immutable decoded snapshot of the ten version-49 sets; no mutation semantics |
-| `LBJ-catalog-ddl` | `catalog.CatalogDdl` | native Catalog create/alter/drop surface | deferred: DDL mutation and entry version chains placeholder |
+| `LBJ-catalog-ddl` | `catalog.internal.CatalogDdl` | native Catalog create/alter/drop surface | deferred: DDL mutation and entry version chains placeholder |
 | `LBJ-catalog-entry` | `catalog.CatalogEntry` | `src/include/catalog/catalog_entry/catalog_entry.h` | catalog entry root |
 | `LBJ-catalog-entry-id` | `catalog.CatalogEntryId` | `oid_t` in `src/include/common/types/types.h` | identifier wrapper; INVALID mirrors `UINT64_MAX` |
 | `LBJ-catalog-entry-kind` | `catalog.CatalogEntryKind` | `src/include/catalog/catalog_entry/catalog_entry_type.h` | kind NAMES only; native numeric values are never assumed |
-| `LBJ-catalog-entry-tags` | `catalog.CatalogEntryTags` | src/include/catalog/catalog_entry/catalog_entry_type.h | fixture-established wire tag constants; unknown, never-serialized, and dummy tags fail deterministically |
-| `LBJ-catalog-names` | `catalog.CatalogNames` | `case_insensitive_map` comparator of `src/include/catalog/catalog_map.h` | one native name fold (ASCII A-Z) shared by duplicate validation, lookup, and reports |
-| `LBJ-catalog-extension-types` | `catalog.ExtensionTypes` | `src/extension`, `src/include/storage/storage_extension.h` | deferred: extension-provided types placeholder |
+| `LBJ-catalog-entry-tags` | `catalog.internal.CatalogEntryTags` | src/include/catalog/catalog_entry/catalog_entry_type.h | fixture-established wire tag constants; unknown, never-serialized, and dummy tags fail deterministically |
+| `LBJ-catalog-names` | `catalog.internal.CatalogNames` | `case_insensitive_map` comparator of `src/include/catalog/catalog_map.h` | one native name fold (ASCII A-Z) shared by duplicate validation, lookup, and reports |
+| `LBJ-catalog-extension-types` | `catalog.internal.ExtensionTypes` | `src/extension`, `src/include/storage/storage_extension.h` | deferred: extension-provided types placeholder |
 | `LBJ-catalog-logical-type-frame` | `catalog.LogicalTypeFrame` | LogicalType in src/include/common/types/types.h, src/common/types/types.cpp | version-49 type frames; benchmark types concrete, nested/UDT frames reject through stable placeholders |
 | `LBJ-catalog-parsed-expression` | `catalog.ParsedExpression` | src/include/parser/expression/parsed_expression.h, src/parser/expression/parsed_expression.cpp | unevaluated default-expression frames, never evaluated |
 | `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
 | `LBJ-catalog-snapshot` | `catalog.CatalogSnapshot` | `src/include/catalog/catalog.h` (one read transaction's catalog view) | decoded catalog paired with its durable identity |
 | `LBJ-catalog-version` | `catalog.CatalogVersion` | `src/include/storage/storage_version_info.h` database ID plus consumed catalog bytes | identity checked by bound-statement dependencies |
 | `LBJ-catalog-set` | `catalog.CatalogSet` | src/include/catalog/catalog_set.h, src/catalog/catalog_set.cpp | decoded set with next-OID, entries, and the internal boundary 2^63 |
-| `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
+| `LBJ-catalog-transactions` | `catalog.internal.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
 | `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | the kernel emitter's backend: lowers mapped regions, emits plain Java fused stages as ClassFile API bytecode calling the kernel definition methods, defines them as hidden classes through the database's bounded single-flight stage cache, falls back to the build-time kernels with a recorded reason |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: one plain Java row loop per region shape evaluating a batch over a borrowed StageFrame; owns no state or buffer |
 | `LBJ-codegen-compiled-operator-stage` | `codegen.CompiledOperatorStage` | JVM-specific (no native counterpart) | generated operator stage ABI: one class per operator key schema running a phase of a hash, aggregate or top-k operator over a borrowed OperatorFrame; owns no state |
@@ -198,10 +199,10 @@ native counterpart to claim.
 | `LBJ-common-data-chunk-pool` | `common.DataChunkPool` | JVM-specific bounded pool over the batch lifecycle of `src/include/common/data_chunk/data_chunk.h` | per-worker/per-pipeline chunk slots: generation-guarded acquisition, deferred reset at reacquire, governor-admitted builds, retention-ceiling and published-slot discards, leak diagnostics at close |
 | `LBJ-common-packed-child-slices` | `common.PackedChildSlices` | `PackedChildSlices` of `src/include/common/data_chunk/data_chunk_state.h` | synchronous batch descriptor over state-owned reusable buffers: ordered parent positions plus checked off-heap int64 prefix offsets; independent of the live selection; uninstalled by batch reset |
 | `LBJ-common-packed-slice-writer` | `common.PackedSliceWriter` | JVM-specific (writer for the native packed-slice state) | validated per-batch publication into retained state buffers; no native allocation in steady state |
-| `LBJ-common-int128-math` | `common.types.Int128Math` | `src/include/common/int128_t.h` and `src/common/int128_t.cpp` | the one library of 128-bit word steps (checked add, subtract, multiply, divide, compare, powers of ten, decimal text, floating conversion) that the definitions, binder and storage share; allocation-free on the value path |
-| `LBJ-common-interval-math` | `common.types.IntervalMath` | `src/common/types/interval_t.cpp`, `src/common/types/date_t.cpp`, `src/common/types/timestamp_t.cpp` | the one library of INTERVAL word steps (normalized key, canonical spelling, checked arithmetic, DATE and TIMESTAMP steps); allocation-free on the value path |
-| `LBJ-common-temporal-math` | `common.types.TemporalMath` | `src/common/types/date_t.cpp`, `src/common/types/timestamp_t.cpp` | the one calendar library of the temporal functions |
-| `LBJ-common-time-zones` | `common.types.TimeZones` | none (native has no session zone) | session zone handles and allocation-free offsets |
+| `LBJ-common-int128-math` | `common.types.internal.Int128Math` | `src/include/common/int128_t.h` and `src/common/int128_t.cpp` | the one library of 128-bit word steps (checked add, subtract, multiply, divide, compare, powers of ten, decimal text, floating conversion) that the definitions, binder and storage share; allocation-free on the value path |
+| `LBJ-common-interval-math` | `common.types.internal.IntervalMath` | `src/common/types/interval_t.cpp`, `src/common/types/date_t.cpp`, `src/common/types/timestamp_t.cpp` | the one library of INTERVAL word steps (normalized key, canonical spelling, checked arithmetic, DATE and TIMESTAMP steps); allocation-free on the value path |
+| `LBJ-common-temporal-math` | `common.types.internal.TemporalMath` | `src/common/types/date_t.cpp`, `src/common/types/timestamp_t.cpp` | the one calendar library of the temporal functions |
+| `LBJ-common-time-zones` | `common.types.internal.TimeZones` | none (native has no session zone) | session zone handles and allocation-free offsets |
 | `LBJ-common-copy-reason` | `common.CopyReason` | JVM-specific (no native counterpart) | stable DECODE/COMPACT/INTEROP/SPILL/GROW attribution; unattributed copies are impossible |
 | `LBJ-common-memory-governor` | `common.MemoryGovernor` | JVM-specific (native memory-limit analog) | hard byte limit admitted by compare-and-set on one outstanding total, then reserved from the database budget through its holder; reserves complete aligned targets before allocation; chooses the segment lifetime mode |
 | `LBJ-common-memory-manager` | `common.MemoryManager` | `BufferManager`/`MemoryManager` budget of `src/include/storage/buffer_manager` | one lock-free database budget: named holders, per-pool accounting, eviction then bounded polling waits, status, leak report at close |
@@ -264,7 +265,7 @@ native counterpart to claim.
 | `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
 | `LBJ-common-platform-support` | `common.PlatformSupport` | JVM-specific (native platform assumptions are compile-time) | runtime gate: little-endian x86-64 Linux/POSIX before any native file access |
 | `LBJ-common-logical-type` | `common.types.LogicalType` | `src/include/common/types/types.h` (`LogicalType` without extra type info) | benchmark expression types; serialized identities map, nested/decimal/UDT rejected |
-| `LBJ-common-logical-type-utils` | `common.types.LogicalTypeUtils` | `src/common/types/types.cpp` (`LogicalTypeUtils`) | by-code lookups, diagnostic names, nested/numerical predicates, valid-type order |
+| `LBJ-common-logical-type-utils` | `common.types.internal.LogicalTypeUtils` | `src/common/types/types.cpp` (`LogicalTypeUtils`) | by-code lookups, diagnostic names, nested/numerical predicates, valid-type order |
 | `LBJ-common-unsupported-format-exception` | `common.UnsupportedFormatException` | `validateStorageVersion` in `src/storage/database_header.cpp` | stable diagnostic for well-formed input outside the supported version-49 format |
 | `LBJ-common-unsupported-platform-exception` | `common.UnsupportedPlatformException` | JVM-specific | stable diagnostic naming the unmet platform requirement |
 | `LBJ-common-state-ownership` | `common.StateOwnership` | JVM-specific (no native counterpart) | ownership classification vocabulary |
@@ -282,7 +283,7 @@ native counterpart to claim.
 | `LBJ-common-writable-region` | `common.WritableRegion` | JVM-specific (no native counterpart) | checked single-writer token over one vector window; disjoint write ranges must be declared explicitly |
 | `LBJ-common-vector-layout` | `common.VectorLayout` | physical value-vector layouts of `src/include/common/types.h` and `src/include/common/vector` | validated physical-form metadata, including nested forms with complete child metadata, and explicit unsupported extension forms |
 | `LBJ-common-nested-vectors` | `common.NestedVectors` | nested physical value vectors of `src/include/common/vector` | structural execution layouts of complete LIST, ARRAY, STRUCT, MAP and UNION types and the stable rejection of graph, extension and unsupported layouts before allocation |
-| `LBJ-common-type-admission` | `common.types.TypeAdmission` | JVM-specific (native admits by type ID) | per-schema query and storage admission of LIST/ARRAY descendants |
+| `LBJ-common-type-admission` | `common.types.internal.TypeAdmission` | JVM-specific (native admits by type ID) | per-schema query and storage admission of LIST/ARRAY descendants |
 | `LBJ-common-nested-publication` | `common.NestedPublication` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` (nested children) | transactional zero-copy publication retains of a canonical vector tree in Arrow preorder and C Data buffer order |
 | `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h`, `literal_evaluator.h`, `reference_evaluator.h`, `function_evaluator.h` | renamed layer: scalar vector evaluator oracle; literal, reference, and function families with package-private per-family kernels |
 | `LBJ-expression-evaluators` | `expression.ExpressionEvaluators` | `ExpressionMapper::getEvaluator` in `src/processor/map/expression_mapper.cpp`, `ExpressionEvaluator::init` | worker-local evaluator trees from shared descriptions; replaces native `clone()` |
@@ -422,7 +423,11 @@ native counterpart to claim.
 | `LBJ-storage-byte-source` | `storage.spi.ByteSource` | `src/include/common/file_system/file_info.h` | one storage object opened read-only: size, positioned reads, optional shared lock |
 | `LBJ-storage-source-version` | `storage.spi.SourceVersion` | JVM-specific | an object's identity, size and modification time as its byte source reports them |
 | `LBJ-storage-local-files` | `storage.LocalFiles` | `src/common/file_system/local_file_system.cpp` | the built-in `file` byte source over `NativeFile` |
-| `LBJ-storage-context` | `storage.spi.StorageContext` | JVM-specific | memory manager, derived governors and scope lent to a provider |
+| `LBJ-storage-context` | `storage.spi.StorageContext` | JVM-specific | byte sources and derived provider memory (`storage.spi.ProviderMemory`, implemented by `storage.GovernedMemory`) lent to a provider |
+| `LBJ-storage-provider-memory` | `storage.spi.ProviderMemory` | JVM-specific | memory lent to a provider per scan, helper, probe context or derived holder; `storage.GovernedMemory` is the engine's implementation |
+| `LBJ-storage-node-offset-mask` | `storage.spi.NodeOffsetMask` | read side of `SemiMask` in `src/include/common/mask.h` | the semi mask a scan receives; `storage.SemiMask` implements it |
+| `LBJ-storage-index-probe-context` | `storage.spi.IndexProbeContext` | JVM-specific (no native counterpart) | the engine's view of a source's index read context; `storage.IndexReadContext` implements it |
+| `LBJ-storage-temporal-window` | `storage.spi.TemporalWindow` | JVM-specific (no native counterpart) | the temporal adjacency window an extend scan receives; `storage.TemporalAdjacencyWindow` implements it |
 | `LBJ-storage-database-changed` | `storage.CheckpointFingerprint` | JVM-specific: native read-only processes take no main-file lock (`storage_manager.cpp` `initDataFileHandle`); checkpoints rewrite the main file (`checkpointer.cpp`) | open-time fingerprint of the main file (identity, size, modification time, header page), validated at snapshot acquisition, before root batch and end-of-stream publication, and before lazily built indexes and statistics publish; first mismatch marks the database stale |
 | `LBJ-main-prepared-statement` | `main.PreparedStatement` | `src/include/main/prepared_statement.h` | prepared statement |
 | `LBJ-main-query-parameters` | `main.QueryParameters` | the `std::unordered_map<std::string, std::unique_ptr<Value>>` of `Connection::executeWithParams` in `src/include/main/connection.h` | typed parameter values by name |
@@ -486,12 +491,12 @@ native counterpart to claim.
 | `LBJ-parser-arrow-direction` | `parser.query.ArrowDirection` | `ArrowDirection` in `src/include/parser/query/graph_pattern/rel_pattern.h` | native codes LEFT=0, RIGHT=1, BOTH=2 |
 | `LBJ-parser-completions` | `parser.Completions` | JVM-specific (no native counterpart; the native shell completes from a keyword list) | grammar-expected keywords and identifier position at a cursor |
 | `LBJ-parser-conversion-exception` | `parser.ConversionException` | `common::ConversionException` raised by `Transformer::transformIntegerLiteral` | integer literal beyond UINT128 |
-| `LBJ-parser-expression-type` | `parser.expression.ExpressionType` | `src/include/common/enums/expression_type.h` | native uint8 codes |
+| `LBJ-parser-expression-type` | `parser.model.ExpressionType` | `src/include/common/enums/expression_type.h` | native uint8 codes |
 | `LBJ-parser-literal-value` | `parser.expression.LiteralValue` | `common::Value` built in `src/parser/transform/transform_expression.cpp` | typed literal: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING, and the INT32 default slice endpoints |
 | `LBJ-parser-unwind-clause` | `parser.query.UnwindClause` | `src/include/parser/query/reading_clause/unwind_clause.h` | UNWIND expression AS alias |
 | `LBJ-parser-call-clause` | `parser.query.CallClause` | `src/include/parser/query/reading_clause/in_query_call_clause.h` | in-query CALL function, WHERE, YIELD items |
 | `LBJ-parser-match-clause` | `parser.query.MatchClause` | `src/include/parser/query/reading_clause/match_clause.h` | MATCH patterns and WHERE |
-| `LBJ-parser-match-clause-type` | `parser.query.MatchClauseType` | `MatchClauseType` in `src/include/common/enums/clause_type.h` | native codes |
+| `LBJ-parser-match-clause-type` | `parser.model.MatchClauseType` | `MatchClauseType` in `src/include/common/enums/clause_type.h` | native codes |
 | `LBJ-parser-node-pattern` | `parser.query.NodePattern` | `src/include/parser/query/graph_pattern/node_pattern.h` | variable, labels, inline properties |
 | `LBJ-parser-parsed-expression` | `parser.expression.ParsedExpression` | `src/include/parser/expression/parsed_expression.h` | sealed unbound expression root with native raw names |
 | `LBJ-parser-parsed-function-expression` | `parser.expression.ParsedFunctionExpression` | `src/include/parser/expression/parsed_function_expression.h` | function call, DISTINCT flag, optional-argument names |
@@ -511,7 +516,7 @@ native counterpart to claim.
 | `LBJ-parser-projection-item` | `parser.query.ProjectionItem` | alias of `ParsedExpression` in `src/include/parser/expression/parsed_expression.h` | JVM divergence: alias lives on the item |
 | `LBJ-parser-property-entry` | `parser.query.PropertyEntry` | `s_parsed_expr_pair` of `src/include/parser/expression/parsed_expression.h` | inline pattern property entry |
 | `LBJ-parser-query-part` | `parser.query.QueryPart` | `src/include/parser/query/query_part.h` | native shape; WITH is rejected this stage |
-| `LBJ-parser-query-rel-type` | `parser.query.QueryRelType` | `src/include/common/enums/query_rel_type.h` | native codes |
+| `LBJ-parser-query-rel-type` | `parser.model.QueryRelType` | `src/include/common/enums/query_rel_type.h` | native codes |
 | `LBJ-parser-reading-clause` | `parser.query.ReadingClause` | `src/include/parser/query/reading_clause/reading_clause.h` | sealed; MATCH only |
 | `LBJ-parser-recursive-rel-pattern-info` | `parser.query.RecursiveRelPatternInfo` | `RecursiveRelPatternInfo` of `src/include/parser/query/graph_pattern/rel_pattern.h` | bound texts, comprehension variables and predicates, projection lists |
 | `LBJ-parser-regular-query` | `parser.query.RegularQuery` | `src/include/parser/query/regular_query.h` | QUERY statement |
@@ -519,10 +524,10 @@ native counterpart to claim.
 | `LBJ-parser-return-clause` | `parser.query.ReturnClause` | `src/include/parser/query/return_with_clause/return_clause.h` | RETURN projection |
 | `LBJ-parser-single-query` | `parser.query.SingleQuery` | `src/include/parser/query/single_query.h` | reading clauses and return |
 | `LBJ-parser-sort-item` | `parser.query.SortItem` | ORDER BY entries of `src/include/parser/query/return_with_clause/projection_body.h` | key and direction |
-| `LBJ-parser-source-span` | `parser.SourceSpan` | JVM-specific (no native counterpart) | code-point span on the original input |
+| `LBJ-parser-source-span` | `parser.model.SourceSpan` | JVM-specific (no native counterpart) | code-point span on the original input |
 | `LBJ-parser-statement` | `parser.Statement` | `src/include/parser/statement.h` | statement root |
 | `LBJ-parser-statement-type` | `parser.StatementType` | `src/include/common/enums/statement_type.h` | native uint8 codes |
-| `LBJ-parser-subquery-type` | `parser.expression.SubqueryType` | `src/include/common/enums/subquery_type.h` | native codes |
+| `LBJ-parser-subquery-type` | `parser.model.SubqueryType` | `src/include/common/enums/subquery_type.h` | native codes |
 | `LBJ-parser-unsupported-clauses` | `parser.UnsupportedSyntax (clause category)` | clause transforms of `src/parser/transform/` | deferred: CALL, LOAD FROM, updating clauses, hints |
 | `LBJ-parser-unsupported-expressions` | `parser.UnsupportedSyntax (expression category)` | `src/parser/transform/transform_expression.cpp` | deferred: arithmetic, unary, bitwise, regex, list, struct, CASE, CAST, parameters, quantifiers, lambdas, named arguments, `.*` |
 | `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
@@ -537,7 +542,7 @@ native counterpart to claim.
 | `LBJ-planner-factorization` | `planner.Factorization` | `src/optimizer/remove_factorization_rewriter.cpp`, `src/optimizer/factorization_rewriter.cpp` | strip and reconstruct with the planner's flatten rules |
 | `LBJ-planner-factorization-group` | `planner.plan.FactorizationGroup` | `src/include/planner/operator/schema.h` | flat and single-state flags, no multiplier |
 | `LBJ-planner-index-access-mode` | `planner.plan.IndexAccessMode` | JVM-specific (no native counterpart) | native or rebuilt index of a chosen scan |
-| `LBJ-planner-invariant` | `planner.plan.PlannerInvariantException` | JVM-specific (no native counterpart) | planner defect, never a user diagnostic |
+| `LBJ-planner-invariant` | `planner.PlannerInvariantException` | JVM-specific (no native counterpart) | planner defect, never a user diagnostic |
 | `LBJ-planner-join-order-enumerator` | `planner.JoinOrderEnumerator` | `src/planner/plan/plan_join_order.cpp`, `src/include/planner/join_order_enumerator_context.h` | native DP; canonical or cost-based retention |
 | `LBJ-planner-join-type` | `planner.plan.JoinType` | `src/include/common/enums/join_type.h` | native codes; every kind representable and supported: INNER, LEFT, MARK with its mark, COUNT |
 | `LBJ-planner-join-condition` | `planner.plan.JoinCondition` | `join_condition_t` in `src/include/planner/operator/logical_hash_join.h` | probe/build key pair; value pairs planned for optional legs, not mapped |
@@ -663,31 +668,31 @@ native counterpart to claim.
 | `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-49 page-zero header codec; provenance in `fixtures/native-v49/format-ledger.json` |
 | `LBJ-storage-format-inspector` | `storage.FormatInspector` | `DatabaseHeader::readDatabaseHeader` plus read-only entry points of `src/include/storage` | F0 validation plus the F1 catalog/metadata slice: catalog sets, storage metadata, page ranges, and index declarations/storage entries decode; index content and payloads stay unread |
 | `LBJ-storage-csr-group` | `storage.CsrGroup` | `src/include/storage/table/csr_node_group.h`, `csr_chunked_node_group.h` | durable CSR chunking |
-| `LBJ-storage-rel-direction` | `storage.RelDirection` | `src/include/common/enums/rel_direction.h` | persisted FWD/BWD CSR collection and bound/neighbor table resolution |
-| `LBJ-storage-bound-capture` | `storage.BoundCapture` | `src/storage/table/rel_table.cpp` | how a relationship scan captures a bound batch: strict, or skipping null IDs and other node tables as native's scan does |
+| `LBJ-storage-rel-direction` | `storage.model.RelDirection` | `src/include/common/enums/rel_direction.h` | persisted FWD/BWD CSR collection and bound/neighbor table resolution |
+| `LBJ-storage-bound-capture` | `storage.model.BoundCapture` | `src/storage/table/rel_table.cpp` | how a relationship scan captures a bound batch: strict, or skipping null IDs and other node tables as native's scan does |
 | `LBJ-storage-rel-group` | `storage.RelGroup` | `src/include/catalog/catalog_entry/rel_group_catalog_entry.h`, `StorageManager::serialize` | one inner relationship table per catalog node pair with validated directions |
 | `LBJ-storage-rel-table` | `storage.RelTable` | `src/include/storage/table/rel_table.h`, `src/storage/table/rel_table.cpp` | directional relationship scans, internal-ID columns, and degree helpers |
 | `LBJ-storage-rel-table-scan-state` | `storage.RelTableScanState` | `CSRNodeGroupScanState::tryScanCachedTuplesPacked` | owned packed descriptor (ordered parent positions + prefix offsets) on the output chunk, cursor resume, neighbor mask, and exact degree/count helpers |
 | `LBJ-storage-csr-placeholders` | `storage.CsrPlaceholders` | unsupported CSR write/traversal surface of `src/include/storage` | deterministic refusals for writes, checkpoint merging, index-backed access, multi-inner scans, predicate-filtered counts, local rows, and update overlays before any page read or durable allocation |
 | `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | read-only native-shaped equality/range contract with mutation placeholders |
-| `LBJ-storage-index-info` | `storage.IndexInfo` | `IndexInfo` in `src/include/storage/index/index.h` | decoded declaration fields; metadata only |
+| `LBJ-storage-index-info` | `storage.model.IndexInfo` | `IndexInfo` in `src/include/storage/index/index.h` | decoded declaration fields; metadata only |
 | `LBJ-storage-index-codes` | `storage.IndexCodes` | `IndexConstraintType`, `IndexDefinitionType`, and the builtin `IndexType` names of `src/include/storage/index/index.h`, `hash_index.h`, `art_index.h` | by-code and by-name lookups over the contract index tables; unknown codes are format errors |
-| `LBJ-storage-index-storage-info` | `storage.IndexStorageInfo` | `IndexStorageInfo` subclasses in `src/include/storage/index` | 8-byte HASH, 16-byte ART, opaque fallback |
-| `LBJ-storage-index-storage-entry` | `storage.IndexStorageEntry` | `IndexStorageEntry` in `src/include/storage/index/index.h` | component/page-range/size metadata |
-| `LBJ-storage-index-descriptor` | `storage.IndexDescriptor` | planner-facing facts derived from native index declarations | capability, modes, estimates, reasons |
-| `LBJ-storage-index-access-mode` | `storage.IndexAccessMode` | JVM disclosure vocabulary over native/rebuilt/scan paths | NATIVE, REBUILT, SCAN |
+| `LBJ-storage-index-storage-info` | `storage.model.IndexStorageInfo` | `IndexStorageInfo` subclasses in `src/include/storage/index` | 8-byte HASH, 16-byte ART, opaque fallback |
+| `LBJ-storage-index-storage-entry` | `storage.model.IndexStorageEntry` | `IndexStorageEntry` in `src/include/storage/index/index.h` | component/page-range/size metadata |
+| `LBJ-storage-index-descriptor` | `storage.model.IndexDescriptor` | planner-facing facts derived from native index declarations | capability, modes, estimates, reasons |
+| `LBJ-storage-index-access-mode` | `storage.model.IndexAccessMode` | JVM disclosure vocabulary over native/rebuilt/scan paths | NATIVE, REBUILT, SCAN |
 | `LBJ-storage-hyper-log-log` | `storage.HyperLogLog` | `src/include/storage/stats/hyperloglog.h`, `src/storage/stats/hyperloglog.cpp` | native `count()` over persisted registers |
 | `LBJ-storage-rel-direction-statistics` | `storage.RelDirectionStatistics` | `computeRelDirectionStats` in `src/storage/stats/planner_stats.cpp`, `RelTable::getDegreeEntries` | per-direction rows, active bound nodes, maximum degree from CSR headers |
 | `LBJ-storage-node-degree-moments` | `storage.NodeDegreeMoments` | JVM-specific (change 133; native keeps no degree moments) | per node table, the degree sums of every stored direction bound to it and the pairwise sums of degree products, from one node-group-aligned CSR header pass; read by the opt-in `DegreeMomentEstimates` rule |
 | `LBJ-storage-planner-table-statistics` | `storage.PlannerTableStatistics` | `TableStats`/`ColumnStats` in `src/include/storage/stats`, `appendIndexStats` in `src/storage/stats/planner_stats.cpp` | node cardinality, distinct-value estimates, primary-key availability |
 | `LBJ-storage-index-store` | `storage.IndexStore` | `PrimaryKeyIndex::load`, `ArtPrimaryKeyIndex::load`, `NodeTable` index lookup surface | lazy native/rebuilt slot owner |
 | `LBJ-storage-temporal-adjacency` | `storage.TemporalAdjacency` | JVM-specific (no native counterpart; native CSR keeps insertion order) | derived per-node edges sorted by (value, native position), off-heap, with the per-node range search (change 149) |
-| `LBJ-storage-temporal-adjacency-bounds` | `storage.TemporalAdjacencyBounds` | JVM-specific (no native counterpart) | inclusive physical window of an owned range conjunct |
+| `LBJ-storage-temporal-adjacency-bounds` | `storage.model.TemporalAdjacencyBounds` | JVM-specific (no native counterpart) | inclusive physical window of an owned range conjunct |
 | `LBJ-storage-temporal-adjacency-key` | `storage.TemporalAdjacencyKey` | JVM-specific (no native counterpart) | (inner relationship table, stored direction, property column) slot key |
 | `LBJ-storage-temporal-adjacency-store` | `storage.TemporalAdjacencyStore` | JVM-specific (no native counterpart) | lazy derived slot owner and DERIVED evictor of one database, never waited on |
 | `LBJ-storage-temporal-adjacency-window` | `storage.TemporalAdjacencyWindow` | JVM-specific (no native counterpart) | worker-local pin and in-range position scratch of one extend scan |
 | `LBJ-storage-index-read-context` | `storage.IndexReadContext` | JVM-specific (no native counterpart) | worker-local governed read scratch, per-read counters, and per-call truncation |
-| `LBJ-storage-index-metrics` | `storage.IndexMetrics` | hash/ART probe and rebuild work counters | one writer per slot load or read context |
+| `LBJ-storage-index-metrics` | `storage.model.IndexMetrics` | hash/ART probe and rebuild work counters | one writer per slot load or read context |
 | `LBJ-storage-index-metadata-reader` | `storage.IndexMetadataReader` | index storage-info deserializers and catalog/table cross-check | metadata-only declaration validation |
 | `LBJ-storage-metadata` | `storage.StorageMetadata` | StorageManager::serialize records of src/storage/storage_manager.cpp and node_group/column_chunk metadata | typed metadata records with source page and offset per structure |
 | `LBJ-storage-metadata-reader` | `storage.StorageMetadataReader` | Checkpointer::serializeMetadata, StorageManager::serialize, FreeSpaceManager::deserialize | metadata section decode plus cross-reference validation and the opaque page-manager tail |
@@ -695,8 +700,8 @@ native counterpart to claim.
 | `LBJ-storage-chunked-node-group` | `storage.ChunkedNodeGroup` | `src/storage/table/chunked_node_group.cpp` `ChunkedNodeGroup::scan` | one checkpointed chunked group per node group: zone-map skip, visibility, segment drops, semi-mask intersection, dense column decode |
 | `LBJ-storage-codec` | `storage.Codec` | `src/include/storage/compression` | the fixture-required codec subset (uncompressed, constant, integer bit-packing, boolean bit-packing); other codes fail deterministically |
 | `LBJ-storage-codecs` | `storage.Codecs` | `src/storage/compression/compression.cpp`, `bitpacking_utils.cpp` | wire-exact segment decoders with the statistics-derived frame of reference |
-| `LBJ-storage-column-predicate` | `storage.ColumnPredicate` | `src/include/storage/predicate/column_predicate.h` | typed constant comparisons, null tests, and string equality with zone-map checks |
-| `LBJ-storage-column-predicate-set` | `storage.ColumnPredicateSet` | `src/include/storage/predicate/column_predicate.h` | per-column predicate conjunctions for chunk- and segment-level skips |
+| `LBJ-storage-column-predicate` | `storage.model.ColumnPredicate` | `src/include/storage/predicate/column_predicate.h` | typed constant comparisons, null tests, and string equality with zone-map checks |
+| `LBJ-storage-column-predicate-set` | `storage.model.ColumnPredicateSet` | `src/include/storage/predicate/column_predicate.h` | per-column predicate conjunctions for chunk- and segment-level skips |
 | `LBJ-storage-node-group` | `storage.NodeGroup` | `src/include/storage/table/node_group.h`, `src/storage/table/node_group.cpp` | morsel iteration over one node group's checkpointed chunked groups; CSR groups open through `CsrGroup` |
 | `LBJ-storage-node-group-collection` | `storage.NodeGroupCollection` | `src/include/storage/table/node_group_collection.h` | ID-ordered node groups validated against cardinality and file geometry |
 | `LBJ-storage-node-table` | `storage.NodeTable` | `src/include/storage/table/node_table.h`, `src/storage/table/node_table.cpp` | projected, visibility-aware node-column scans with full open-time geometry validation and the synthesized internal-ID column |
@@ -705,16 +710,16 @@ native counterpart to claim.
 | `LBJ-storage-rel-table-scan` | `storage.spi.RelTableScan` | `src/include/storage/table/rel_table.h` `RelTableScanState` | extend-scan contract: native packed batching whichever source serves it |
 | `LBJ-storage-node-table-scan-state` | `storage.NodeTableScanState` | `src/include/processor/operator/scan_table/table_scan_state.h` | single-worker morsel loop across node-group, chunked-group, and vector boundaries |
 | `LBJ-storage-node-group-scan-state` | `storage.NodeGroupScanState` | native `NodeGroupScanState` in `src/include/storage/table/node_group.h` | projected columns opened per chunked group, pushed predicates, and decode accounting |
-| `LBJ-storage-scan-metrics` | `storage.ScanMetrics` | JVM-specific accounting of the native scan counters | pages read/skipped by reason, skips, byte attribution, values, dropped rows, emitted morsels |
-| `LBJ-storage-scan-row-filter` | `storage.ScanRowFilter` | — (no native counterpart; native evaluates filters after the scan) | scan predicates a node or rel scan evaluates before decoding the rest of its projection (change 126) |
-| `LBJ-storage-served-parent-runs` | `storage.ServedParentRuns` | — (no native counterpart; native evaluates filters after the scan) | the rows of a relationship scan predicate stage grouped by served parent, for stages over an extend's bound-side values (change 145.1) |
-| `LBJ-storage-string-range-predicate` | `storage.StringRangePredicate` | — (no native counterpart; native copies strings into its vectors before filters run) | a string scan predicate stage a node scan evaluates on each value's stored bytes in its pinned dictionary page, without copying the values (change 104) |
+| `LBJ-storage-scan-metrics` | `storage.model.ScanMetrics` | JVM-specific accounting of the native scan counters | pages read/skipped by reason, skips, byte attribution, values, dropped rows, emitted morsels |
+| `LBJ-storage-scan-row-filter` | `storage.model.ScanRowFilter` | — (no native counterpart; native evaluates filters after the scan) | scan predicates a node or rel scan evaluates before decoding the rest of its projection (change 126) |
+| `LBJ-storage-served-parent-runs` | `storage.model.ServedParentRuns` | — (no native counterpart; native evaluates filters after the scan) | the rows of a relationship scan predicate stage grouped by served parent, for stages over an extend's bound-side values (change 145.1) |
+| `LBJ-storage-string-range-predicate` | `storage.model.StringRangePredicate` | — (no native counterpart; native copies strings into its vectors before filters run) | a string scan predicate stage a node scan evaluates on each value's stored bytes in its pinned dictionary page, without copying the values (change 104) |
 | `LBJ-storage-semi-mask` | `storage.SemiMask` | `src/include/common/mask.h` `SemiMask` | mask, maskRange, isMasked, range, enable; the scan pre-checks and intersects |
 | `LBJ-storage-buffer-manager` | `storage.BufferManager` | `src/include/storage/buffer_manager/buffer_manager.h`, `page_state.h` | one shared page cache per database: CAS page-state words, pinned read-only frames, second-chance eviction of clean frames, PAGE_CACHE evictor |
 | `LBJ-storage-page-cache-status` | `storage.PageCacheStatus` | JVM-specific diagnostics of the native buffer manager | lock-free snapshot of frames, pins, loads, and evictions |
 | `LBJ-storage-native-file` | `storage.NativeFile` | `pread` on the descriptor of `src/common/file_system/local_file_system.cpp` | one read-only descriptor per file, positional reads that a thread interrupt cannot close; no writing call |
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
-| `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
+| `LBJ-storage-page-range` | `storage.model.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
 | `LBJ-storage-table` | `storage.spi.NodeTableSource` | `src/include/storage/table/node_table.h` | node-table read contract of the scan and lookup operators; served by `NodeTable` and by in-memory test fixtures |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |

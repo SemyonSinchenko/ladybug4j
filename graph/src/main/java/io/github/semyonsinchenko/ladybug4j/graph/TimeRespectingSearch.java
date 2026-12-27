@@ -6,18 +6,19 @@ import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayout
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.lang.foreign.MemorySegment;
@@ -1499,7 +1500,14 @@ public final class TimeRespectingSearch implements AutoCloseable {
         if (ordered != null) window = new TemporalAdjacencyWindow(TemporalAdjacencyBounds.ALL);
         scan =
             spec.table()
-                .scan(snapshot, direction, spec.columns(), null, null, window, governor, scope);
+                .scan(
+                    snapshot,
+                    direction,
+                    spec.columns(),
+                    null,
+                    null,
+                    window,
+                    new GovernedMemory(governor, scope));
         if (valueColumn < 1
             || valueColumn >= spec.columns().size()
             || scan.vectorLayouts().get(valueColumn).form() != VectorLayout.Form.FIXED_WIDTH

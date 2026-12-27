@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.main.StartupValidator;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientErrors;
 import io.github.semyonsinchenko.ladybug4j.main.client.OpenOptions;
 import java.nio.file.Path;
+import java.util.Objects;
 
 /**
  * A Ladybug database opened read-only. Open one per directory and share it between threads; each
@@ -88,8 +89,87 @@ public final class Database implements AutoCloseable {
    * executions producing now and waiting for a slot, and the executions admitted, rejected because
    * the queue was full, and timed out since open.
    */
-  public record AdmissionStatus(
-      int limit, int running, int queued, long admitted, long rejected, long timedOut) {}
+  public static final class AdmissionStatus {
+    private final int limit;
+    private final int running;
+    private final int queued;
+    private final long admitted;
+    private final long rejected;
+    private final long timedOut;
+
+    AdmissionStatus(
+        int limit, int running, int queued, long admitted, long rejected, long timedOut) {
+      this.limit = limit;
+      this.running = running;
+      this.queued = queued;
+      this.admitted = admitted;
+      this.rejected = rejected;
+      this.timedOut = timedOut;
+    }
+
+    /** The {@code max_running_queries} limit, {@code 0} for none. */
+    public int limit() {
+      return limit;
+    }
+
+    /** The executions producing now. */
+    public int running() {
+      return running;
+    }
+
+    /** The executions waiting for a slot now. */
+    public int queued() {
+      return queued;
+    }
+
+    /** The executions admitted since open. */
+    public long admitted() {
+      return admitted;
+    }
+
+    /** The executions rejected because the queue was full, since open. */
+    public long rejected() {
+      return rejected;
+    }
+
+    /** The executions that timed out waiting for a slot, since open. */
+    public long timedOut() {
+      return timedOut;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof AdmissionStatus that
+          && limit == that.limit
+          && running == that.running
+          && queued == that.queued
+          && admitted == that.admitted
+          && rejected == that.rejected
+          && timedOut == that.timedOut;
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(limit, running, queued, admitted, rejected, timedOut);
+    }
+
+    @Override
+    public String toString() {
+      return "AdmissionStatus[limit="
+          + limit
+          + ", running="
+          + running
+          + ", queued="
+          + queued
+          + ", admitted="
+          + admitted
+          + ", rejected="
+          + rejected
+          + ", timedOut="
+          + timedOut
+          + "]";
+    }
+  }
 
   /** The database's query admission counters now; never waits. */
   public AdmissionStatus admissionStatus() {

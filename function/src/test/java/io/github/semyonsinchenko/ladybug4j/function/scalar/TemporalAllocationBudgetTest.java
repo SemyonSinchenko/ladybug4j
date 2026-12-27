@@ -3,9 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.function.scalar;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
-import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
-import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

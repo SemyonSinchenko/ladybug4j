@@ -11,17 +11,16 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.spi.StatisticsProvider;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
-import io.github.semyonsinchenko.ladybug4j.storage.spi.StorageContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.StorageHandle;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,7 +80,8 @@ final class NativeStorage implements StorageHandle, StatisticsProvider {
    * Opens {@code location} through the context's byte source under {@code settings}; see the class
    * comment for the order.
    */
-  static NativeStorage open(String location, StorageContext context, NativeSettings settings) {
+  static NativeStorage open(
+      String location, EngineStorageContext context, NativeSettings settings) {
     PageFile file = null;
     BufferManager pageCache = null;
     IndexStore indexes = null;

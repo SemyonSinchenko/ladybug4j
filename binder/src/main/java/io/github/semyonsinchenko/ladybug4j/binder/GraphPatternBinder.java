@@ -13,12 +13,12 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveSearch;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ArrowDirection;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
@@ -654,7 +654,7 @@ final class GraphPatternBinder {
 
   private static void splitOnAnd(BoundExpression expression, List<BoundExpression> out) {
     if (expression.expressionType()
-        == io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType.AND) {
+        == io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType.AND) {
       for (BoundExpression child : expression.children()) splitOnAnd(child, out);
     } else {
       out.add(expression);
@@ -931,7 +931,7 @@ final class GraphPatternBinder {
             null,
             span);
     return new ScalarFunctionExpression(
-        io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType.FUNCTION,
+        io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType.FUNCTION,
         io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry.LABEL,
         List.of(internalId, list),
         LogicalType.STRING,

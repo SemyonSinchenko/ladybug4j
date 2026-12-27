@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.StorageContext;
@@ -136,7 +137,7 @@ class StorageProviderTest {
 
           @Override
           public StorageHandle open(String location, StorageContext context) {
-            context.derivedGovernor("failing provider state");
+            context.derivedMemory("failing provider state").allocate(4096, MemoryPurpose.SCRATCH);
             throw new IllegalStateException("no storage here");
           }
         };

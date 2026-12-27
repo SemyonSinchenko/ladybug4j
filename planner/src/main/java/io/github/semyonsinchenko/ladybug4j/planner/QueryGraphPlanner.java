@@ -7,7 +7,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.EmptyResult;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;

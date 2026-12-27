@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DatetimePattern;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;

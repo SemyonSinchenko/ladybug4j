@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VectorVersionMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;

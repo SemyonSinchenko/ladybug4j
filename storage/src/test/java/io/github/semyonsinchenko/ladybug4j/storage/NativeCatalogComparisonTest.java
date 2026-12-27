@@ -8,10 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -229,7 +230,7 @@ class NativeCatalogComparisonTest {
       assertEquals(cells.get(1), definition.name(), tableName + " property name");
       assertEquals(
           cells.get(2),
-          definition.type().identity().logicalName(),
+          definition.type().logicalName(),
           tableName + " property " + cells.get(1) + " type");
       assertEquals("NULL", cells.get(3), tableName + " property " + cells.get(1) + " default");
       assertEquals(
@@ -358,9 +359,9 @@ class NativeCatalogComparisonTest {
       assertTrue(typeOf(person, "firstName").isValueSupported());
       assertFalse(typeOf(person, "birthday").isValueSupported());
       assertFalse(typeOf(person, "creationDate").isValueSupported());
-      assertEquals("TIMESTAMP", typeOf(person, "creationDate").identity().logicalName());
+      assertEquals("TIMESTAMP", typeOf(person, "creationDate").logicalName());
       // TIMESTAMP is a query-supported type of physical type INT64.
-      assertEquals("INT64", typeOf(person, "creationDate").identity().physicalName());
+      assertEquals("INT64", typeOf(person, "creationDate").physicalName());
       assertEquals(
           io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport.QUERY,
           typeOf(person, "creationDate").type().id().support());
@@ -553,10 +554,10 @@ class NativeCatalogComparisonTest {
             actual.name(),
             name + "/" + tableName + " property name");
         assertTrue(
-            actual.type().identity().logicalName().equals(expectedProperty.get("logicalType")),
+            actual.type().logicalName().equals(expectedProperty.get("logicalType")),
             name + "/" + tableName + " property " + actual.name() + " logical type");
         assertTrue(
-            actual.type().identity().physicalName().equals(expectedProperty.get("physicalType")),
+            actual.type().physicalName().equals(expectedProperty.get("physicalType")),
             name + "/" + tableName + " property " + actual.name() + " physical type");
       }
       if (table.containsKey("primaryKey")) {

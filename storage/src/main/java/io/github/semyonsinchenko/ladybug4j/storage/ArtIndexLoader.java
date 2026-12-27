@@ -3,6 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageEntry;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageInfo;
 import java.util.List;
 
 /**

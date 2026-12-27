@@ -1,15 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.storage.spi;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
-import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
 import java.util.List;
 import java.util.Map;
 
@@ -101,21 +97,21 @@ public interface NodeTableSource {
   IndexDescriptor indexDescriptor(String name);
 
   /**
-   * A new worker-local index read context whose scratch {@code governor} admits. The caller owns
-   * the context and closes it.
+   * A new worker-local index probe context whose scratch {@code memory} admits. The caller owns the
+   * context and closes it, and passes it back only to lookups of this source.
    */
-  IndexReadContext newIndexReadContext(MemoryGovernor governor);
+  IndexProbeContext newIndexReadContext(ProviderMemory memory);
 
   /**
    * Looks up the primary key at {@code keys[position]} and returns its visible row offset, or
    * {@code -1} for a miss or a deleted row. Records the probe in {@code context}'s metrics.
    */
-  long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context);
+  long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context);
 
   /**
    * Looks up every visible row offset of the secondary key at {@code keys[position]} in the index
    * {@code indexName}, in ascending offset order, into {@code out} and returns the filled count, at
-   * most {@code maxResults}; {@link IndexReadContext#truncated()} reports a cut-off. A source that
+   * most {@code maxResults}; {@link IndexProbeContext#truncated()} reports a cut-off. A source that
    * declares no secondary index refuses deterministically.
    */
   default int lookupSecondary(
@@ -124,7 +120,7 @@ public interface NodeTableSource {
       int position,
       long[] out,
       int maxResults,
-      IndexReadContext context) {
+      IndexProbeContext context) {
     throw new UnsupportedOperationException(tableName() + " has no secondary index " + indexName);
   }
 
@@ -139,17 +135,15 @@ public interface NodeTableSource {
    * of the projection ({@link ScanRowFilter}); it may be {@code null}. A source that reports {@link
    * #appliesRowFilter} applies an active row filter to every batch, so a scan may own its
    * predicates and no filter above re-applies them; any other source may ignore it. Scratch is
-   * allocated through {@code governor} and registered in {@code scope}; the caller closes the
-   * returned scan.
+   * allocated from {@code memory}; the caller closes the returned scan.
    */
   NodeTableScan scan(
       ReadSnapshot snapshot,
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
-      SemiMask semiMask,
+      NodeOffsetMask semiMask,
       ScanRowFilter rowFilter,
-      MemoryGovernor governor,
-      MemoryScope scope);
+      ProviderMemory memory);
 
   /**
    * Whether every scan of this source applies an active {@link ScanRowFilter} before it emits a

@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

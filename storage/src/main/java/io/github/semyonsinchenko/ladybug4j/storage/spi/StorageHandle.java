@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage.spi;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
 import java.util.List;
 import java.util.Map;
 

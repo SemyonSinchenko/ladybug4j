@@ -518,6 +518,16 @@
       },
       {
         "area": "binder",
+        "contract": "UnboundLambdaBody",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-unbound-lambda-body",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "the opaque parsed body of an unbound lambda; only the binder reads it, and a bound lambda drops it"
+      },
+      {
+        "area": "binder",
         "contract": "UnsupportedCasts",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-binder-unsupported-casts",
@@ -5046,7 +5056,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "what the engine lends a provider: the memory manager, DERIVED governors the database closes after the handle, and the database's memory scope"
+        "supportedScope": "what the engine lends a provider: byte sources by location, and provider memory drawn from DERIVED governors the database closes after the handle, in the database's memory scope"
       },
       {
         "area": "storage",
@@ -5184,6 +5194,16 @@
       },
       {
         "area": "storage",
+        "contract": "IndexProbeContext",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-index-probe-context",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "a source's worker-local index read context as the engine sees it: truncation, counters, reserved bytes, window end and idempotent close"
+      },
+      {
+        "area": "storage",
         "contract": "IndexReadContext",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-index-read-context",
@@ -5305,6 +5325,16 @@
       },
       {
         "area": "storage",
+        "contract": "NodeOffsetMask",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-node-offset-mask",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "the read side of a semi mask a scan receives: enabled, masked offsets, next and count of masked offsets in a range"
+      },
+      {
+        "area": "storage",
         "contract": "NodeTable",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-node-table",
@@ -5413,6 +5443,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "the storage-provider extension interface: a named format that opens one database's storage read-only; the built-in native provider and plugin providers implement it, registered per database and selected by name"
+      },
+      {
+        "area": "storage",
+        "contract": "ProviderMemory",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-provider-memory",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "memory the engine lends a storage provider for one scan, helper, probe context or derived holder: zeroed owners under the engine's governor and scope"
       },
       {
         "area": "storage",
@@ -5625,6 +5665,16 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "one pin at a time on an attached temporal adjacency; per bound node the in-range positions copy into reused scratch and sort ascending without allocating, so the extend reads only them with the plain extend's rows and order; a node with more than 16,384 in-range edges, or a detached window, reads every edge"
+      },
+      {
+        "area": "storage",
+        "contract": "TemporalWindow",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-temporal-window",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "the read side of a temporal adjacency window an extend scan receives: its bounds and whether an adjacency is attached; a provider may ignore it"
       },
       {
         "area": "storage",

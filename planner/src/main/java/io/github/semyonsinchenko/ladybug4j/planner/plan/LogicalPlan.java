@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.planner.plan;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;

@@ -3,12 +3,13 @@ package io.github.semyonsinchenko.ladybug4j.parser;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;

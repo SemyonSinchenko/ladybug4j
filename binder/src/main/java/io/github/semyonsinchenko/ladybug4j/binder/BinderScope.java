@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;

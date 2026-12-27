@@ -2,15 +2,21 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.List;
@@ -268,7 +274,6 @@ public final class NodeTable implements NodeTableSource {
    * Looks up every visible row offset for a secondary key, returning the filled count; {@link
    * IndexReadContext#truncated()} reports a cap cut-off.
    */
-  @Override
   public int lookupSecondary(
       String indexName,
       ValueVector keys,
@@ -452,5 +457,49 @@ public final class NodeTable implements NodeTableSource {
   public NodeTableScanState scan(
       ReadSnapshot snapshot, List<Integer> columnIds, MemoryGovernor governor, MemoryScope scope) {
     return scan(snapshot, columnIds, Map.of(), null, null, governor, scope);
+  }
+
+  // The storage SPI: the engine lends its own memory and masks, unwrapped once per call; probe
+  // contexts are this table's own.
+
+  @Override
+  public IndexProbeContext newIndexReadContext(ProviderMemory memory) {
+    return newIndexReadContext(GovernedMemory.of(memory).governor());
+  }
+
+  @Override
+  public long lookupPrimaryKey(ValueVector keys, int position, IndexProbeContext context) {
+    return lookupPrimaryKey(keys, position, IndexReadContext.of(context));
+  }
+
+  @Override
+  public int lookupSecondary(
+      String indexName,
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      IndexProbeContext context) {
+    return lookupSecondary(
+        indexName, keys, position, out, maxResults, IndexReadContext.of(context));
+  }
+
+  @Override
+  public NodeTableScanState scan(
+      ReadSnapshot snapshot,
+      List<Integer> columnIds,
+      Map<Integer, ColumnPredicateSet> predicates,
+      NodeOffsetMask semiMask,
+      ScanRowFilter rowFilter,
+      ProviderMemory memory) {
+    GovernedMemory governed = GovernedMemory.of(memory);
+    return scan(
+        snapshot,
+        columnIds,
+        predicates,
+        SemiMask.of(semiMask),
+        rowFilter,
+        governed.governor(),
+        governed.scope());
   }
 }

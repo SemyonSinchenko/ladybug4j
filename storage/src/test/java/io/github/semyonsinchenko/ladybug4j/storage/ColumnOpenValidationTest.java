@@ -16,6 +16,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -301,7 +303,6 @@ class ColumnOpenValidationTest {
   }
 
   private static LogicalTypeFrame type(int logical, int physical) {
-    return LogicalTypeFrame.scalar(
-        new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL));
+    return LogicalTypeFrame.scalar(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL);
   }
 }

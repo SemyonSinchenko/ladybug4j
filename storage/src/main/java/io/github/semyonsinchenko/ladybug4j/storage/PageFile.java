@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSourceProvider;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;

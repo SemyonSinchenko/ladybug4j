@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
@@ -17,9 +17,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexMetrics;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.List;
@@ -152,7 +153,7 @@ public final class SecondaryIndexScan implements PhysicalOperator {
     private final ExpressionEvaluator keyEvaluator;
     private final SemiMask mask;
     private long[] matches = HeapScratch.emptyLongs();
-    private IndexReadContext readContext;
+    private IndexProbeContext readContext;
     private NodeTableScan rows;
     // Whether this worker claimed the morsel and masked its matches; rows then streams them.
     private boolean streaming;
@@ -173,11 +174,11 @@ public final class SecondaryIndexScan implements PhysicalOperator {
                 Map.of(),
                 mask,
                 null,
-                worker.governor(),
-                worker.scope());
+                new GovernedMemory(worker.governor(), worker.scope()));
         List<VectorLayout> layouts = rows.vectorLayouts();
         VectorLayouts.install(chunk, layouts, worker);
-        readContext = table.newIndexReadContext(worker.governor());
+        readContext =
+            table.newIndexReadContext(new GovernedMemory(worker.governor(), worker.scope()));
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;

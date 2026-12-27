@@ -3,16 +3,18 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryKind;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -41,26 +43,21 @@ final class SyntheticCsrTable {
   /** The native {@code UINT64} header value type. */
   static final LogicalTypeFrame UINT64_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.UINT64.nativeCode(),
-              PhysicalTypeId.UINT64.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.UINT64.nativeCode(),
+          PhysicalTypeId.UINT64.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** The native {@code INTERNAL_ID} value type: one eight-byte offset, table ID not on disk. */
   static final LogicalTypeFrame INTERNAL_ID_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              42,
-              PhysicalTypeId.INTERNAL_ID.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          42, PhysicalTypeId.INTERNAL_ID.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** The native {@code UINT8} type of a string dictionary data byte. */
   static final LogicalTypeFrame UINT8_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.UINT8.nativeCode(),
-              PhysicalTypeId.UINT8.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.UINT8.nativeCode(),
+          PhysicalTypeId.UINT8.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** The INT64 type of the relationship {@code _ID} catalog property frame. */
   private static final LogicalTypeFrame ID_TYPE = SyntheticScanTable.INT64_TYPE;
@@ -68,10 +65,9 @@ final class SyntheticCsrTable {
   /** A catalog-only type with no decodable value body (BLOB, UUID and JSON decode). */
   static final LogicalTypeFrame UNSUPPORTED_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.POINTER.nativeCode(),
-              PhysicalTypeId.INT128.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.POINTER.nativeCode(),
+          PhysicalTypeId.INT128.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   private SyntheticCsrTable() {}
 

@@ -66,8 +66,7 @@ class MultiStringLeafScanTest {
             Map.of(),
             null,
             null,
-            InMemoryReads.GOVERNOR,
-            InMemoryReads.SCOPE)) {
+            new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE))) {
       try (DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
         while (scan.next(chunk)) {
           out.addAll(NestedTestValues.readAll(chunk.vector(0).view()));
@@ -102,8 +101,7 @@ class MultiStringLeafScanTest {
               Map.of(),
               null,
               null,
-              InMemoryReads.GOVERNOR,
-              InMemoryReads.SCOPE)) {
+              new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE))) {
         try (DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
           assertTrue(scan.next(chunk));
           // The first leaf holds one byte and the second five; limit 2 passes the first and fails

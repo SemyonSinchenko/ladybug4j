@@ -11,6 +11,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
@@ -195,7 +199,14 @@ final class TemporalAdjacencyFixtures {
     List<String> rows = new ArrayList<>();
     long boundTable = direction.boundTableId(source.srcTableId(), source.dstTableId());
     try (RelTableScan scan =
-            source.scan(snapshot, direction, columns, null, filter, window, governor, scope);
+            source.scan(
+                snapshot,
+                direction,
+                columns,
+                null,
+                filter,
+                window,
+                new GovernedMemory(governor, scope));
         DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       ValueVector ids =

@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemoryBudgetExceededException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;

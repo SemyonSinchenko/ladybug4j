@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeGroupMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.util.ArrayList;
 import java.util.List;
 

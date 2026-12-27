@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import java.util.ArrayList;
 import java.util.List;

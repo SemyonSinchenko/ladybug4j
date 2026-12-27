@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import java.util.Arrays;
 
 /**

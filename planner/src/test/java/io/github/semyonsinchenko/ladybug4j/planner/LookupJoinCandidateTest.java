@@ -14,7 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;

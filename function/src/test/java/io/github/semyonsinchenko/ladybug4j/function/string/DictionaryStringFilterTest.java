@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.*;
 import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.*;
 import io.github.semyonsinchenko.ladybug4j.common.vector.*;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.*;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 

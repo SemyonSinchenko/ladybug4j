@@ -32,6 +32,8 @@ final class InMemoryReads {
 
   static final MemoryScope SCOPE = MemoryScope.create("in-memory-test-reads", ScopeRole.QUERY);
 
+  static final GovernedMemory MEMORY = new GovernedMemory(GOVERNOR, SCOPE);
+
   private static final PageFile QUIESCENT = openQuiescentFile();
 
   private InMemoryReads() {}

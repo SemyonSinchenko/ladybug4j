@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;

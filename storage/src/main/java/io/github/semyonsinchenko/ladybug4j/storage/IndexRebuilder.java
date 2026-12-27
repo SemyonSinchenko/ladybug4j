@@ -11,6 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.List;
 

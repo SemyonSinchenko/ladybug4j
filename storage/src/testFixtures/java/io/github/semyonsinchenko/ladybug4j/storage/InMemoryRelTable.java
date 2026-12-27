@@ -3,13 +3,16 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeOffsetMask;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.TemporalWindow;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -173,11 +176,10 @@ final class InMemoryRelTable implements RelTableSource {
       ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
-      SemiMask mask,
+      NodeOffsetMask mask,
       ScanRowFilter rowFilter,
-      TemporalAdjacencyWindow window,
-      MemoryGovernor governor,
-      MemoryScope scope) {
+      TemporalWindow window,
+      ProviderMemory memory) {
     if (snapshot == null) {
       throw new IllegalArgumentException("snapshot");
     }
@@ -210,28 +212,28 @@ final class InMemoryRelTable implements RelTableSource {
       ids[slot] = columnId;
     }
     Adjacency adjacency = requireDirection(direction);
-    if (governor == null || scope == null) {
-      throw new IllegalArgumentException("governor and scope");
+    if (memory == null) {
+      throw new IllegalArgumentException("memory");
     }
     return new InMemoryRelTableScan(
         this,
         adjacency,
         ids,
         java.util.Collections.unmodifiableList(scanVectorLayouts(ids)),
-        mask,
+        SemiMask.of(mask),
         rowFilter,
-        window);
+        TemporalAdjacencyWindow.of(window));
   }
 
   @Override
   public long storedListRows(
       ReadSnapshot snapshot,
-      MemoryGovernor governor,
+      ProviderMemory memory,
       RelDirection direction,
       long start,
       long endExclusive) {
-    if (governor == null || snapshot == null) {
-      throw new IllegalArgumentException("snapshot and governor are required");
+    if (memory == null || snapshot == null) {
+      throw new IllegalArgumentException("snapshot and memory are required");
     }
     if (endExclusive < start
         || (endExclusive > start
@@ -249,13 +251,13 @@ final class InMemoryRelTable implements RelTableSource {
   @Override
   public long[] longLists(
       ReadSnapshot snapshot,
-      MemoryGovernor governor,
+      ProviderMemory memory,
       RelDirection direction,
       long start,
       long endExclusive,
       long minLength) {
-    if (governor == null || snapshot == null) {
-      throw new IllegalArgumentException("snapshot and governor are required");
+    if (memory == null || snapshot == null) {
+      throw new IllegalArgumentException("snapshot and memory are required");
     }
     if (endExclusive < start
         || (endExclusive > start
@@ -297,9 +299,9 @@ final class InMemoryRelTable implements RelTableSource {
 
   @Override
   public long degree(
-      ReadSnapshot snapshot, MemoryGovernor governor, RelDirection direction, long nodeOffset) {
-    if (governor == null) {
-      throw new IllegalArgumentException("governor and metrics are required");
+      ReadSnapshot snapshot, ProviderMemory memory, RelDirection direction, long nodeOffset) {
+    if (memory == null) {
+      throw new IllegalArgumentException("memory is required");
     }
     if (snapshot == null) {
       throw new IllegalArgumentException("snapshot");
@@ -322,12 +324,12 @@ final class InMemoryRelTable implements RelTableSource {
   @Override
   public long count(
       ReadSnapshot snapshot,
-      MemoryGovernor governor,
+      ProviderMemory memory,
       RelDirection direction,
       long start,
       long endExclusive) {
-    if (governor == null) {
-      throw new IllegalArgumentException("governor and metrics are required");
+    if (memory == null) {
+      throw new IllegalArgumentException("memory is required");
     }
     if (snapshot == null) {
       throw new IllegalArgumentException("snapshot");

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser.expression;
 
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;

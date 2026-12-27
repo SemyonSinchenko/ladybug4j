@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;

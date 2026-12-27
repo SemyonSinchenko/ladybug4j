@@ -6,7 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.Property
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;

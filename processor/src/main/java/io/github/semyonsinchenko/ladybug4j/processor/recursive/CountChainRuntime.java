@@ -13,7 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowE
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
@@ -950,7 +951,15 @@ public final class CountChainRuntime {
             0,
             ValueVector.allocate(
                 VectorLayout.internalId(false), capacity, bound.state(), governor, scope));
-        scan = hop.table().scan(snapshot, hop.direction(), List.of(0), null, null, governor, scope);
+        scan =
+            hop.table()
+                .scan(
+                    snapshot,
+                    hop.direction(),
+                    List.of(0),
+                    null,
+                    null,
+                    new GovernedMemory(governor, scope));
         neighbours = DataChunk.create(capacity, governor, scope);
         neighbours.setVector(
             0,

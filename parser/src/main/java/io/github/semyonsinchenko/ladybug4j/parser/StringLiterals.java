@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+
 /**
  * Port of native {@code Transformer::transformStringLiteral} at {@code v0.22.1}.
  *

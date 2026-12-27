@@ -7,7 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.Property
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;

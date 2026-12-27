@@ -32,9 +32,10 @@ class ModuleExportsTest {
           Map.entry("optimizer", Set.of(PREFIX + "optimizer.estimate", PREFIX + "optimizer.spi")),
           Map.entry("planner", Set.of(PREFIX + "planner.plan")),
           Map.entry("binder", Set.of(PREFIX + "binder.bound", PREFIX + "binder.spi")),
+          Map.entry("parser", Set.of(PREFIX + "parser.model")),
           Map.entry("catalog", Set.of(PREFIX + "catalog")),
           Map.entry("processor", Set.of(PREFIX + "processor.spi")),
-          Map.entry("storage", Set.of(PREFIX + "storage", PREFIX + "storage.spi")),
+          Map.entry("storage", Set.of(PREFIX + "storage.model", PREFIX + "storage.spi")),
           Map.entry("function", Set.of(PREFIX + "function.model", PREFIX + "function.spi")),
           // Byte-source plugins export their provider and configuration.
           Map.entry("s3", Set.of(PREFIX + "s3")),
@@ -47,27 +48,10 @@ class ModuleExportsTest {
               "common",
               Set.of(
                   PREFIX + "common.types",
+                  PREFIX + "common.compat",
                   PREFIX + "common.contract",
                   PREFIX + "common.vector",
                   PREFIX + "common.memory")));
-
-  /**
-   * Packages the SPI closure still reaches although they are not exported, each with the reason.
-   * The list only shrinks: a package that is no longer reached fails the test until it is removed.
-   */
-  private static final Map<String, String> KNOWN_CLOSURE_LEAKS =
-      Map.of(
-          "parser",
-          "bound expressions keep the source span of their parsed expression",
-          "parser.expression",
-          "bound expressions reuse the parser's expression and subquery kinds and keep the parsed"
-              + " lambda body",
-          "parser.query",
-          "bound match clauses and path semantics reuse the parser's pattern vocabulary",
-          "common.compat",
-          "value vectors expose internal IDs and copy reasons their stable codes",
-          "common.compat.ser",
-          "logical types convert to and from their serialized native form");
 
   /** Non-JDK packages an SPI signature may name besides the unqualified exports. */
   private static final List<String> SPI_EXTERNAL_ALLOWED = List.of("java/", "org/apache/arrow/");
@@ -176,12 +160,89 @@ class ModuleExportsTest {
   }
 
   /**
+   * The storage SPI lends memory, semi masks, index probe contexts and temporal windows as its own
+   * interfaces: its signatures name no type of the {@code storage} package and none of the engine's
+   * memory governance types, and every other storage type they name is a model type.
+   */
+  @Test
+  void storageRuntimeObjectsCrossTheSpiAsInterfaces() {
+    Path classes = Path.of("..", "storage", "build", "classes", "java", "main");
+    String storage = (PREFIX + "storage").replace('.', '/') + "/";
+    String spi = storage + "spi/";
+    String model = storage + "model/";
+    String memory = (PREFIX + "common.memory").replace('.', '/') + "/";
+    Set<String> governance =
+        Set.of(memory + "MemoryGovernor", memory + "MemoryScope", memory + "MemoryManager");
+    Set<String> offenders = new TreeSet<>();
+    int spiTypes = 0;
+    for (ClassFileRef ref : DependencyScanner.classesOf(classes.resolve(spi))) {
+      spiTypes++;
+      for (String target : ref.publicApiReferences()) {
+        String element = DependencyScanner.arrayElementType(target);
+        if (element == null) {
+          continue;
+        }
+        boolean storageType =
+            element.startsWith(storage) && !inPackage(element, spi) && !inPackage(element, model);
+        if (storageType || governance.contains(element)) {
+          offenders.add(ref.internalName() + " -> " + element);
+        }
+      }
+    }
+    assertTrue(spiTypes >= 10, "only " + spiTypes + " storage spi types found");
+    assertEquals(Set.of(), offenders, "storage spi signatures naming engine runtime types");
+  }
+
+  /**
    * Every engine type reachable from a public {@code spi} type, through supertypes, permitted
    * subclasses, public nested types and public or protected member signatures and exceptions, lies
-   * in an unqualified export, apart from the listed known leaks.
+   * in an unqualified export.
    */
   @Test
   void theSpiClosureStaysInsideTheUnqualifiedExports() throws IOException {
+    Map<String, ClassFileRef> classes = allClasses();
+    Set<String> exported = new TreeSet<>();
+    for (Set<String> packages : UNQUALIFIED_EXPORTS.values()) {
+      exported.addAll(packages);
+    }
+    Map<String, String> reachedFrom = closure(classes, false);
+    Set<String> offenders = new TreeSet<>();
+    for (var entry : reachedFrom.entrySet()) {
+      if (!exported.contains(packageOf(entry.getKey()))) {
+        offenders.add(entry.getKey() + " <- " + entry.getValue());
+      }
+    }
+    assertTrue(reachedFrom.size() >= 50, "only " + reachedFrom.size() + " spi closure types found");
+    assertEquals(Set.of(), offenders, "spi closure reaching unexported engine types");
+  }
+
+  /**
+   * The bound model keeps no parser syntax tree: an unbound lambda's parsed body is the opaque
+   * {@code UnboundLambdaBody}, and only the shared vocabulary of {@code parser.model} is named.
+   */
+  @Test
+  void theBoundModelNamesNoParserSyntaxTree() {
+    Path classes = Path.of("..", "binder", "build", "classes", "java", "main");
+    String parser = (PREFIX + "parser").replace('.', '/') + "/";
+    String model = parser + "model/";
+    Set<String> offenders = new TreeSet<>();
+    int boundTypes = 0;
+    for (ClassFileRef ref :
+        DependencyScanner.classesOf(classes.resolve((PREFIX + "binder.bound").replace('.', '/')))) {
+      boundTypes++;
+      for (String target : ref.publicApiReferences()) {
+        String element = DependencyScanner.arrayElementType(target);
+        if (element != null && element.startsWith(parser) && !inPackage(element, model)) {
+          offenders.add(ref.internalName() + " -> " + element);
+        }
+      }
+    }
+    assertTrue(boundTypes >= 10, "only " + boundTypes + " bound types found");
+    assertEquals(Set.of(), offenders, "bound model signatures naming parser syntax types");
+  }
+
+  /** Every compiled main class of every project, by internal name. */
+  private static Map<String, ClassFileRef> allClasses() throws IOException {
     Map<String, ClassFileRef> classes = new TreeMap<>();
     for (String project : projects()) {
       Path dir = Path.of("..", project, "build", "classes", "java", "main");
@@ -189,15 +250,25 @@ class ModuleExportsTest {
         classes.put(ref.internalName(), ref);
       }
     }
-    Set<String> exported = new TreeSet<>();
-    for (Set<String> packages : UNQUALIFIED_EXPORTS.values()) {
-      exported.addAll(packages);
-    }
+    return classes;
+  }
+
+  /**
+   * The project types reachable from every public {@code spi} type (and, with {@code withApi}, from
+   * every public {@code api} type) through supertypes, permitted subclasses, public nested types,
+   * public or protected member signatures and declared exceptions, each with the type it was
+   * reached from.
+   */
+  private static Map<String, String> closure(Map<String, ClassFileRef> classes, boolean withApi) {
     java.util.ArrayDeque<String> work = new java.util.ArrayDeque<>();
     Map<String, String> reachedFrom = new TreeMap<>();
     for (ClassFileRef ref : classes.values()) {
-      if (ref.publicType() && packageOf(ref.internalName()).endsWith(".spi")) {
-        reachedFrom.put(ref.internalName(), "spi");
+      if (!ref.publicType()) {
+        continue;
+      }
+      String pkg = packageOf(ref.internalName());
+      if (pkg.endsWith(".spi") || (withApi && pkg.equals(PREFIX + "api"))) {
+        reachedFrom.put(ref.internalName(), "root");
         work.add(ref.internalName());
       }
     }
@@ -217,25 +288,76 @@ class ModuleExportsTest {
         }
       }
     }
-    Set<String> offenders = new TreeSet<>();
-    Set<String> leakedPackages = new TreeSet<>();
-    for (var entry : reachedFrom.entrySet()) {
-      String pkg = packageOf(entry.getKey());
-      if (exported.contains(pkg)) {
-        continue;
-      }
-      String relative = pkg.substring(PREFIX.length());
-      leakedPackages.add(relative);
-      if (!KNOWN_CLOSURE_LEAKS.containsKey(relative)) {
-        offenders.add(entry.getKey() + " <- " + entry.getValue());
+    return reachedFrom;
+  }
+
+  /**
+   * Unqualified exports that are not model packages: the user API, the maintainer-owned contract
+   * surface, and the entry points of the optional plugin modules, which are their own API.
+   */
+  private static final Set<String> NOT_MODEL_PACKAGES =
+      Set.of(
+          PREFIX + "api",
+          PREFIX + "common.contract",
+          PREFIX + "s3",
+          PREFIX + "webhdfs",
+          PREFIX + "arrow",
+          PREFIX + "bolt");
+
+  /**
+   * Public engine helpers that stay in a model package although nothing public reaches them, each
+   * with its reason. The list only shrinks: an entry that is reached or no longer public fails.
+   */
+  private static final Map<String, String> PINNED_MODEL_HELPERS =
+      Map.of(
+          "common.vector.DataChunkPool",
+          "borrows chunks through the package-private pool guards and borrow shells of DataChunk,"
+              + " DataChunkState and ValueVector",
+          "common.vector.PooledBatch",
+          "returns its slot through DataChunkPool's package-private slot type",
+          "common.vector.NestedPublication",
+          "publishes nested vectors through ValueVector's package-private publication buffers",
+          "common.vector.ScratchBuffers",
+          "allocates through the package-private VectorAllocators",
+          "common.vector.SelectionCursor",
+          "reads SelectionVector's package-private representation",
+          "function.model.Utf8ConstantPool",
+          "interns through Utf8Constant's package-private constructors",
+          "common.memory.ArrowCData",
+          "exports results through PublicationRetain's package-private export address");
+
+  /**
+   * Requirement "Plugin registration": every public top-level type of a model package (an
+   * unqualified export other than {@code api} and the {@code spi} packages) is reached from a
+   * public {@code spi} or {@code api} type, apart from the pinned helpers.
+   */
+  @Test
+  void modelPackagesHoldOnlyTheReachedModel() throws IOException {
+    Map<String, ClassFileRef> classes = allClasses();
+    Map<String, String> reached = closure(classes, true);
+    Set<String> models = new TreeSet<>();
+    for (Set<String> packages : UNQUALIFIED_EXPORTS.values()) {
+      for (String name : packages) {
+        if (!name.endsWith(".spi") && !NOT_MODEL_PACKAGES.contains(name)) {
+          models.add(name);
+        }
       }
     }
-    assertTrue(reachedFrom.size() >= 50, "only " + reachedFrom.size() + " spi closure types found");
-    assertEquals(Set.of(), offenders, "spi closure reaching unexported engine types");
+    Set<String> unreached = new TreeSet<>();
+    for (ClassFileRef ref : classes.values()) {
+      String name = ref.internalName();
+      if (ref.publicType()
+          && !name.contains("$")
+          && !name.endsWith("/package-info")
+          && models.contains(packageOf(name))
+          && !reached.containsKey(name)) {
+        unreached.add(name.replace('/', '.').substring(PREFIX.length()));
+      }
+    }
     assertEquals(
-        new TreeSet<>(KNOWN_CLOSURE_LEAKS.keySet()),
-        leakedPackages,
-        "known closure leaks out of date");
+        new TreeSet<>(PINNED_MODEL_HELPERS.keySet()),
+        unreached,
+        "unreached public types in model packages (left) versus the pinned helpers (right)");
   }
 
   /**

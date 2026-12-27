@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 
 /**
  * The multiply-shift reciprocal of a signed divisor (Hacker's Delight, section 10-1, 64-bit): for a

@@ -2,7 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.catalog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogContracts;
+import io.github.semyonsinchenko.ladybug4j.common.compat.internal.StableCodes;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import org.junit.jupiter.api.Test;
 

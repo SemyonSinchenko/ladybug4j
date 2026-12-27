@@ -43,6 +43,27 @@ public final class ScratchBuffers {
   }
 
   /**
+   * Allocates {@code bytes} of zeroed memory for {@code purpose} under {@code governor}, registered
+   * in {@code scope}, and returns only its owner: the memory lent to storage providers. On failure
+   * nothing stays allocated or reserved.
+   */
+  public static MemoryOwner allocateOwner(
+      long bytes, MemoryPurpose purpose, MemoryGovernor governor, MemoryScope scope) {
+    MemoryOwner owner =
+        MemoryOwner.allocate(VectorAllocators.allocator(), bytes, purpose, governor, scope);
+    // A region member was zeroed when the region handed it out.
+    if (!owner.isRegionMember()) {
+      try (BufferLease lease = owner.lease()) {
+        VectorAllocators.zero(lease.segment());
+      } catch (RuntimeException | Error failure) {
+        owner.close();
+        throw failure;
+      }
+    }
+    return owner;
+  }
+
+  /**
    * Allocates {@code bytes} of {@link MemoryPurpose#SCRATCH} memory like {@link #allocate} without
    * zeroing it (a region member still arrives zeroed): the caller zeroes every byte it reads before
    * writing, such as a hash-table chunk whose value columns each append overwrites. With assertions

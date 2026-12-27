@@ -22,6 +22,11 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
@@ -434,14 +439,7 @@ class InMemoryConformanceTest {
       SemiMask mask) {
     List<Object> out = new ArrayList<>();
     try (NodeTableScan scan =
-            table.scan(
-                snapshot,
-                projection,
-                predicates,
-                mask,
-                null,
-                InMemoryReads.GOVERNOR,
-                InMemoryReads.SCOPE);
+            table.scan(snapshot, projection, predicates, mask, null, InMemoryReads.MEMORY);
         DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
       out.add(scan.vectorLayouts());
       out.add(drain(scan, chunk));
@@ -513,14 +511,7 @@ class InMemoryConformanceTest {
       long[] bound) {
     List<Extended> batches = new ArrayList<>();
     try (RelTableScan scan =
-            table.scan(
-                snapshot,
-                direction,
-                projection,
-                mask,
-                null,
-                InMemoryReads.GOVERNOR,
-                InMemoryReads.SCOPE);
+            table.scan(snapshot, direction, projection, mask, null, InMemoryReads.MEMORY);
         DataChunk out = InMemoryReads.chunk(scan.vectorLayouts())) {
       for (int from = 0; from < bound.length; from += Limits.DEFAULT_VECTOR_CAPACITY) {
         long[] slice =
@@ -583,23 +574,9 @@ class InMemoryConformanceTest {
           String label =
               what + " " + direction + " order " + order + (mask == null ? "" : " masked");
           try (RelTableScan nativeScan =
-                  expected.scan(
-                      snapshot,
-                      direction,
-                      projection,
-                      mask,
-                      null,
-                      InMemoryReads.GOVERNOR,
-                      InMemoryReads.SCOPE);
+                  expected.scan(snapshot, direction, projection, mask, null, InMemoryReads.MEMORY);
               RelTableScan memoryScan =
-                  actual.scan(
-                      snapshot,
-                      direction,
-                      projection,
-                      mask,
-                      null,
-                      InMemoryReads.GOVERNOR,
-                      InMemoryReads.SCOPE)) {
+                  actual.scan(snapshot, direction, projection, mask, null, InMemoryReads.MEMORY)) {
             assertEquals(
                 nativeScan.vectorLayouts(), memoryScan.vectorLayouts(), label + " layouts");
           }
@@ -611,13 +588,13 @@ class InMemoryConformanceTest {
       }
       for (long node = 0; node < boundRows; node++) {
         assertEquals(
-            expected.degree(snapshot, InMemoryReads.GOVERNOR, direction, node),
-            actual.degree(snapshot, InMemoryReads.GOVERNOR, direction, node),
+            expected.degree(snapshot, InMemoryReads.MEMORY, direction, node),
+            actual.degree(snapshot, InMemoryReads.MEMORY, direction, node),
             what + " " + direction + " degree " + node);
       }
       assertEquals(
-          expected.count(snapshot, InMemoryReads.GOVERNOR, direction, 0, boundRows),
-          actual.count(snapshot, InMemoryReads.GOVERNOR, direction, 0, boundRows),
+          expected.count(snapshot, InMemoryReads.MEMORY, direction, 0, boundRows),
+          actual.count(snapshot, InMemoryReads.MEMORY, direction, 0, boundRows),
           what + " " + direction + " count");
     }
     for (RelDirection direction : List.of(RelDirection.FWD, RelDirection.BWD)) {
@@ -628,26 +605,11 @@ class InMemoryConformanceTest {
           assertThrows(
               UnsupportedFeatureException.class,
               () ->
-                  expected.scan(
-                      snapshot,
-                      direction,
-                      projection,
-                      null,
-                      null,
-                      InMemoryReads.GOVERNOR,
-                      InMemoryReads.SCOPE));
+                  expected.scan(snapshot, direction, projection, null, null, InMemoryReads.MEMORY));
       UnsupportedFeatureException memoryRefusal =
           assertThrows(
               UnsupportedFeatureException.class,
-              () ->
-                  actual.scan(
-                      snapshot,
-                      direction,
-                      projection,
-                      null,
-                      null,
-                      InMemoryReads.GOVERNOR,
-                      InMemoryReads.SCOPE));
+              () -> actual.scan(snapshot, direction, projection, null, null, InMemoryReads.MEMORY));
       assertEquals(nativeRefusal.getMessage(), memoryRefusal.getMessage(), what + " refusal");
       assertEquals(nativeRefusal.diagnosticId(), memoryRefusal.diagnosticId(), what + " refusal");
     }
@@ -656,8 +618,8 @@ class InMemoryConformanceTest {
   /** Looks up each key on both tables: every key of the capture plus absent keys. */
   private static void assertSameLookups(
       String what, NodeTableSource expected, NodeTableSource actual, long[] keys) {
-    try (IndexReadContext nativeContext = expected.newIndexReadContext(InMemoryReads.GOVERNOR);
-        IndexReadContext memoryContext = actual.newIndexReadContext(InMemoryReads.GOVERNOR);
+    try (IndexProbeContext nativeContext = expected.newIndexReadContext(InMemoryReads.MEMORY);
+        IndexProbeContext memoryContext = actual.newIndexReadContext(InMemoryReads.MEMORY);
         DataChunk chunk = InMemoryReads.chunk(List.of(VectorLayout.fixedWidth(8, true)))) {
       for (int from = 0; from < keys.length; from += Limits.DEFAULT_VECTOR_CAPACITY) {
         int count = Math.min(Limits.DEFAULT_VECTOR_CAPACITY, keys.length - from);
@@ -815,14 +777,7 @@ class InMemoryConformanceTest {
       long dateBound) {
     List<List<Object>> kept = new ArrayList<>();
     try (NodeTableScan scan =
-            table.scan(
-                snapshot,
-                projection,
-                predicates,
-                null,
-                null,
-                InMemoryReads.GOVERNOR,
-                InMemoryReads.SCOPE);
+            table.scan(snapshot, projection, predicates, null, null, InMemoryReads.MEMORY);
         DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
       for (List<List<Object>> batch : drain(scan, chunk)) {
         for (List<Object> row : batch) {

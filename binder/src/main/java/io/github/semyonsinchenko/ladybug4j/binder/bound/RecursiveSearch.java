@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder.bound;
 
-import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.QueryRelType;
 
 /**
  * How the matches of a recursive relationship are searched: every path within the bounds, or

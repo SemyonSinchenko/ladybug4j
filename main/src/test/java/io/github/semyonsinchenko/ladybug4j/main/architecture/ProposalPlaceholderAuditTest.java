@@ -10,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedPatterns;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedTypes;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;

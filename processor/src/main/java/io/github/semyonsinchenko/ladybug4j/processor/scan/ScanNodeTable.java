@@ -17,9 +17,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.join.MaskBindings;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
-import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
@@ -231,7 +232,7 @@ public final class ScanNodeTable implements PredicateScan {
               scan.table()
                   .storedListRows(
                       context.snapshot(),
-                      context.governor(),
+                      new GovernedMemory(context.governor(), context.queryScope()),
                       scan.direction(),
                       morsels.start(m),
                       Math.min(morsels.end(m), scan.table().boundRowCount(scan.direction())));
@@ -259,7 +260,7 @@ public final class ScanNodeTable implements PredicateScan {
               scan.table()
                   .longLists(
                       context.snapshot(),
-                      context.governor(),
+                      new GovernedMemory(context.governor(), context.queryScope()),
                       scan.direction(),
                       morsels.start(m),
                       Math.min(morsels.end(m), scan.table().boundRowCount(scan.direction())),
@@ -449,8 +450,7 @@ public final class ScanNodeTable implements PredicateScan {
                     table.predicates(),
                     replica ? morsels.replicaMask(tableIndex) : morsels.masks().mask(tableIndex),
                     predicateFilter,
-                    worker.governor(),
-                    worker.scope());
+                    new GovernedMemory(worker.governor(), worker.scope()));
         scans[scanIndex] = scan;
         requireSharedLayouts(table, scan.vectorLayouts(), layouts);
       }

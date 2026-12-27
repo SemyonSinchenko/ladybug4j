@@ -283,8 +283,10 @@ class ClientParametersTest {
             assertEquals(
                 List.of(fields[0], fields[1], micros),
                 List.of(
-                    io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.months(word0),
-                    io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(word0),
+                    io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath.months(
+                        word0),
+                    io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath.days(
+                        word0),
                     words.shiftRight(64).longValue()));
           }
         }
@@ -338,7 +340,7 @@ class ClientParametersTest {
           assertEquals(LogicalTypeId.INTERVAL, rows.columnType(0));
           assertEquals(
               days,
-              io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(
+              io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath.days(
                   rows.getBigInteger(0, 0).longValue()));
         }
       }

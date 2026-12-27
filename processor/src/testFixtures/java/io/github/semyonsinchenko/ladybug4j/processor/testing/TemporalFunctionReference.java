@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
-import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
-import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.TemporalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;

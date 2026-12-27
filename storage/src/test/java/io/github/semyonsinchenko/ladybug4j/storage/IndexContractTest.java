@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageEntry;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

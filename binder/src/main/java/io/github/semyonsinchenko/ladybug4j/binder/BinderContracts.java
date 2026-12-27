@@ -327,6 +327,16 @@ public final class BinderContracts {
               + " variable expressions with native unique names, complete types, nullability,"
               + " spans, and renderings");
 
+  /** UnboundLambdaBody. */
+  public static final SupportEntry UNBOUND_LAMBDA_BODY =
+      implemented(
+          "binder",
+          "UnboundLambdaBody",
+          "LBJ-binder-unbound-lambda-body",
+          PLAN,
+          "the opaque parsed body of an unbound lambda; only the binder reads it, and a bound"
+              + " lambda drops it");
+
   /** Typed bound constants. */
   public static final SupportEntry BOUND_VALUE =
       implemented(
@@ -464,6 +474,7 @@ public final class BinderContracts {
         QUERY_GRAPH,
         QUERY_GRAPH_COLLECTION,
         BOUND_EXPRESSION,
+        UNBOUND_LAMBDA_BODY,
         BOUND_VALUE,
         PARAMETER_VALUES,
         PARAMETER_SIGNATURE,

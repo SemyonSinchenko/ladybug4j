@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+
 /**
  * A syntax error, rendered in the shape of native {@code common::ParserException}.
  *

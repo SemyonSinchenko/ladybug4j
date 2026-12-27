@@ -3,10 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.processor.recursive;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.graph.BidirectionalShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.EdgeStepFactory;
@@ -66,7 +66,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
   /** The layout of a tracked path's element-ID columns, as the planner types them. */
   public static final VectorLayout ELEMENT_IDS =
-      io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors.layoutOf(
+      io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors.layoutOf(
           io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.list(
               io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INTERNAL_ID));
 

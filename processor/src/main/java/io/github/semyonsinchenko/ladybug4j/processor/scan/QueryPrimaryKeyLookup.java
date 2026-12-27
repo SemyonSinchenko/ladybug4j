@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.SelectionEdits;
 import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.List;
@@ -175,8 +176,7 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
                 Map.of(),
                 null,
                 null,
-                worker.governor(),
-                worker.scope());
+                new GovernedMemory(worker.governor(), worker.scope()));
         List<VectorLayout> layouts = rows.vectorLayouts();
         window = worker.ownedChunk(id, 0, worker.vectorCapacity());
         windowVectors = VectorLayouts.install(window, layouts, worker);

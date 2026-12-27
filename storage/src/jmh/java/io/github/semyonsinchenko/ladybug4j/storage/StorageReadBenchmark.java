@@ -16,6 +16,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.nio.charset.StandardCharsets;
@@ -87,7 +90,7 @@ public class StorageReadBenchmark {
     // Typed as the seam the lookup operators call through.
     private NodeTableSource person;
     private NodeTableSource stringPk;
-    private IndexReadContext context;
+    private IndexProbeContext context;
     private ValueVector int64Keys;
     private ValueVector stringKeys;
     private int int64Position;
@@ -128,7 +131,7 @@ public class StorageReadBenchmark {
               IndexCapabilities.CLOSED);
       person = tables.get(catalog.tableByName("Person").oid().value());
       stringPk = tables.get(catalog.tableByName("StringPk").oid().value());
-      context = person.newIndexReadContext(governor);
+      context = person.newIndexReadContext(new GovernedMemory(governor, scope));
       DataChunkState int64State = DataChunkState.create(PERSON_ROWS, governor, scope);
       int64Keys =
           ValueVector.allocate(

@@ -4,7 +4,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -92,7 +91,7 @@ public final class InMemoryGraph {
         Map<String, Object> row = new LinkedHashMap<>();
         for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
           boolean primaryKey = definition.name().equalsIgnoreCase(payload.primaryKeyName());
-          LogicalTypeId type = LogicalType.fromSerialized(definition.type().identity()).id();
+          LogicalTypeId type = definition.type().type().id();
           List<Planted> candidates =
               planted.getOrDefault(definition.name().toLowerCase(java.util.Locale.ROOT), List.of());
           Object value;

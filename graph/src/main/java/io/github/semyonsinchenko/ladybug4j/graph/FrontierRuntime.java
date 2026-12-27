@@ -11,7 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.lang.foreign.MemorySegment;
@@ -1530,7 +1531,15 @@ public final class FrontierRuntime implements AutoCloseable {
       target = direction == RelDirection.FWD ? spec.targetTable() : spec.sourceTable();
       stateColumn = spec.columns().size();
       try {
-        scan = spec.table().scan(snapshot, direction, spec.columns(), null, null, governor, scope);
+        scan =
+            spec.table()
+                .scan(
+                    snapshot,
+                    direction,
+                    spec.columns(),
+                    null,
+                    null,
+                    new GovernedMemory(governor, scope));
         neighbours = DataChunk.create(vectorCapacity, governor, scope);
         for (int c = 0; c < stateColumn; c++)
           neighbours.setVector(

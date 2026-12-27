@@ -10,8 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +45,13 @@ class RecursiveAllocationTest {
         Runnable openClose =
             () -> {
               try (var scan =
-                  source.scan(snapshot, RelDirection.FWD, columns, null, null, governor, scope)) {
+                  source.scan(
+                      snapshot,
+                      RelDirection.FWD,
+                      columns,
+                      null,
+                      null,
+                      new GovernedMemory(governor, scope))) {
                 // Publish the closed scan to keep its scratch arrays observable to escape analysis.
                 openedScan = scan;
               }

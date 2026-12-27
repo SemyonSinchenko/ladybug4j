@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 
 /**
  * Validated geometry of one native v0.22.1 ART tree: a page range plus the exact logical {@code

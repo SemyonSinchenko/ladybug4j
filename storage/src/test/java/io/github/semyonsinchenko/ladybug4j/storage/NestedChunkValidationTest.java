@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalTy
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -252,10 +253,9 @@ class NestedChunkValidationTest {
 
   private static LogicalTypeFrame frame(LogicalType type) {
     return new LogicalTypeFrame(
-        new SerializedLogicalType(
-            type.id().nativeCode(),
-            type.physicalType().nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL),
+        type.id().nativeCode(),
+        type.physicalType().nativeCode(),
+        SerializedLogicalType.CATEGORY_INTERNAL,
         type);
   }
 }

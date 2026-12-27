@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 
 /**
  * Small read-only page helper for index loaders: one validated page lease per call, no retained

@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpr
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;

@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

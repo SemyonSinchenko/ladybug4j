@@ -535,8 +535,8 @@ public final class PipelineFixture implements AutoCloseable {
         long word0 = words.longValue();
         yield new io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator
             .Interval(
-            io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.months(word0),
-            io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(word0),
+            io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath.months(word0),
+            io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath.days(word0),
             words.shiftRight(64).longValue());
       }
       // UINT128 as its unsigned value, a decimal at its scale.

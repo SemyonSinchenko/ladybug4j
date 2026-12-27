@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Aggregate;
@@ -20,7 +21,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.CountRel
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import java.util.List;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;

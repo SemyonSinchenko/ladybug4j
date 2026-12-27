@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
-import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;

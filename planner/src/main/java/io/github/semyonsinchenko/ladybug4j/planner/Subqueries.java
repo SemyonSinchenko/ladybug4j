@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.Aggregat
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;

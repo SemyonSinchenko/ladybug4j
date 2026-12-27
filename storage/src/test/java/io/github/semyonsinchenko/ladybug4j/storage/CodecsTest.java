@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

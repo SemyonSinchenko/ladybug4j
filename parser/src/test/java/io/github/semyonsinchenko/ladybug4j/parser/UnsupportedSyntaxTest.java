@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.QueryRelType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import java.util.List;

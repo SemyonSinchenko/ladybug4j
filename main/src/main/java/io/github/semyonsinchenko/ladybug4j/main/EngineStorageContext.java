@@ -5,7 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSourceProvider;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.StorageContext;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,14 +38,12 @@ final class EngineStorageContext implements StorageContext {
     this.nativeSettings = nativeSettings;
   }
 
-  @Override
-  public MemoryManager memory() {
+  MemoryManager memory() {
     return memory;
   }
 
   /** A {@code DERIVED} governor with no floor, limited to the effective per-query limit. */
-  @Override
-  public synchronized MemoryGovernor derivedGovernor(String holderName) {
+  synchronized MemoryGovernor derivedGovernor(String holderName) {
     MemoryGovernor governor =
         MemoryGovernor.child(
             memory,
@@ -56,9 +56,14 @@ final class EngineStorageContext implements StorageContext {
     return governor;
   }
 
-  @Override
-  public MemoryScope scope() {
+  MemoryScope scope() {
     return scope;
+  }
+
+  /** Provider memory drawn from a new {@code DERIVED} governor, in the database's scope. */
+  @Override
+  public ProviderMemory derivedMemory(String holderName) {
+    return new GovernedMemory(derivedGovernor(holderName), scope);
   }
 
   @Override

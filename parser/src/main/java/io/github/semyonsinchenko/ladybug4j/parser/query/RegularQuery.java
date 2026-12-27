@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.parser.query;
 
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.StatementType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

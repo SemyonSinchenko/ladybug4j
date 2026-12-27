@@ -6,10 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.model.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.model.SideEffect;
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -1086,7 +1085,7 @@ public sealed interface BoundExpression {
   record LambdaExpression(
       String uniqueName,
       String rawName,
-      ParsedLambdaExpression parsed,
+      UnboundLambdaBody parsed,
       List<VariableExpression> variables,
       BoundExpression body,
       String alias,
@@ -1094,8 +1093,8 @@ public sealed interface BoundExpression {
       implements BoundExpression {
 
     /**
-     * {@code parsed} is the parser node of an unbound lambda, which its list lambda function binds;
-     * a bound lambda drops it, so no parser AST stays reachable from a bound statement.
+     * {@code parsed} is the opaque parsed body of an unbound lambda, which its list lambda function
+     * binds; a bound lambda drops it, so no parser node stays reachable from a bound statement.
      */
     public LambdaExpression {
       Objects.requireNonNull(uniqueName, "uniqueName");

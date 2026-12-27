@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder.bound;
 
+import io.github.semyonsinchenko.ladybug4j.binder.StaleBindingException;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import java.util.Objects;

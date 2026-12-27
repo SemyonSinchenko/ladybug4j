@@ -1,7 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.TemporalWindow;
 
 /**
  * The optional range argument of one extend scan ({@link RelTableSource#scan}): the window of one
@@ -27,7 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
  * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); it holds at most one pin, released by
  * {@link #release()} or {@link #close()}. The fixed bounds are immutable.
  */
-public final class TemporalAdjacencyWindow implements AutoCloseable {
+public final class TemporalAdjacencyWindow implements TemporalWindow, AutoCloseable {
 
   /** The access path of a window that read through its attached structure. */
   public static final String REBUILT = "REBUILT";
@@ -221,5 +224,18 @@ public final class TemporalAdjacencyWindow implements AutoCloseable {
   /** The number of valid entries of {@link #positions()}. */
   int positionCount() {
     return positionCount;
+  }
+
+  /**
+   * The engine temporal window behind {@code value}, or {@code null} for {@code null}.
+   *
+   * @throws IllegalArgumentException for an implementation this engine did not build
+   */
+  public static TemporalAdjacencyWindow of(TemporalWindow value) {
+    if (value == null || value instanceof TemporalAdjacencyWindow) {
+      return (TemporalAdjacencyWindow) value;
+    }
+    throw new IllegalArgumentException(
+        "temporal window not built by this engine: " + value.getClass().getName());
   }
 }

@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.RegexCache;
@@ -10,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.RegexDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
-import io.github.semyonsinchenko.ladybug4j.storage.StringRangePredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.StringRangePredicate;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 

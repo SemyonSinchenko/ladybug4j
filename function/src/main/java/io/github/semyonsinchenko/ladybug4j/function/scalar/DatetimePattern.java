@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TemporalMath;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;

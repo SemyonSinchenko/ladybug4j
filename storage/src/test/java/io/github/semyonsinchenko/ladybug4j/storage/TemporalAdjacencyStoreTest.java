@@ -15,6 +15,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.nio.file.Path;
@@ -102,7 +105,9 @@ class TemporalAdjacencyStoreTest {
       MemoryScope scope) {
     long nodes = source.boundRowCount(direction);
     assertEquals(nodes, adjacency.boundNodeCount());
-    assertEquals(source.count(snapshot, governor, direction, 0, nodes), adjacency.entryCount());
+    assertEquals(
+        source.count(snapshot, new GovernedMemory(governor, scope), direction, 0, nodes),
+        adjacency.entryCount());
     long[] all = new long[nodes == 0 ? 0 : (int) nodes];
     for (int i = 0; i < all.length; i++) {
       all[i] = i;

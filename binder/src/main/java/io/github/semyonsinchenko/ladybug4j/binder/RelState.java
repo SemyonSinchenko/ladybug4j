@@ -6,7 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpre
 import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

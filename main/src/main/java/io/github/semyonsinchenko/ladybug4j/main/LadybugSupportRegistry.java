@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BinderContracts;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogContracts;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogContracts;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenContracts;
 import io.github.semyonsinchenko.ladybug4j.common.CommonContracts;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;

@@ -32,8 +32,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Recursiv
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.storage.PageRange;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;

@@ -11,7 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
-import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
 import org.junit.jupiter.api.Test;

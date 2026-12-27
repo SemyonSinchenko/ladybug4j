@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
@@ -114,8 +115,7 @@ class InMemoryAllocationBudgetTest {
                 Map.of(),
                 null,
                 null,
-                InMemoryReads.GOVERNOR,
-                InMemoryReads.SCOPE);
+                new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE));
         DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
       NodeBatch batch = new NodeBatch(scan, chunk, table.cardinality());
       long bytes = AllocationBudget.bytesPerIteration(batch);
@@ -137,8 +137,7 @@ class InMemoryAllocationBudgetTest {
                 List.of(0, 1, 2),
                 null,
                 null,
-                InMemoryReads.GOVERNOR,
-                InMemoryReads.SCOPE);
+                InMemoryReads.MEMORY);
         DataChunk bound = InMemoryReads.bound(0, offsets);
         DataChunk out = InMemoryReads.chunk(scan.vectorLayouts())) {
       scan.init(bound.vector(0));

@@ -2,7 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.common.compat.ser;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
 
 /**
  * The serialized identity of one native {@code LogicalType} as written by {@code v0.22.1} {@code
@@ -31,6 +32,25 @@ public record SerializedLogicalType(int logicalCode, int physicalCode, int categ
 
   /** Encoded width of the fixed logical-type prefix. */
   public static final int NATIVE_PREFIX_BYTES = 3;
+
+  /**
+   * Maps this serialized identity of a type without extra information. Unknown codes are malformed
+   * input; decimal, nested, and user-defined identities, and physical codes that disagree with the
+   * logical code, are well-formed types this mapping cannot represent without their extra bytes.
+   */
+  public LogicalType toLogicalType() {
+    LogicalTypeId id = LogicalTypeUtils.logicalByCode(logicalCode);
+    if (categoryCode != CATEGORY_INTERNAL) {
+      throw new UnsupportedFormatException("user-defined type " + this + " has no mapping");
+    }
+    if (id == LogicalTypeId.DECIMAL || LogicalTypeUtils.isNested(id)) {
+      throw new UnsupportedFormatException(id + " needs extra type information");
+    }
+    if (id.physicalType().nativeCode() != physicalCode) {
+      throw new FormatException("physical type code " + physicalCode + " does not match " + id);
+    }
+    return LogicalType.of(id);
+  }
 
   /**
    * The physical payload width of one non-null value, or -1 when not a W0-decodable fixed width. W0

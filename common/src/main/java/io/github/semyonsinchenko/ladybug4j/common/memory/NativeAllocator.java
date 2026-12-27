@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.internal.NativeMemory;
 import java.util.concurrent.atomic.AtomicLong;
 

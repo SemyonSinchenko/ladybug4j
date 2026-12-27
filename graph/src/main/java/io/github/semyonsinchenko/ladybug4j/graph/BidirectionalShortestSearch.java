@@ -12,7 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.lang.foreign.MemorySegment;
@@ -815,7 +816,14 @@ public final class BidirectionalShortestSearch implements AutoCloseable {
       EdgeStep created = null;
       try {
         opened =
-            spec.table().scan(snapshot, direction, spec.columns(), null, null, governor, scope);
+            spec.table()
+                .scan(
+                    snapshot,
+                    direction,
+                    spec.columns(),
+                    null,
+                    null,
+                    new GovernedMemory(governor, scope));
         chunk = DataChunk.create(vectorCapacity, governor, scope);
         for (int c = 0; c < spec.columns().size(); c++)
           chunk.setVector(

@@ -18,38 +18,31 @@ class LogicalTypeTest {
 
   @Test
   void serializedBenchmarkIdentitiesMap() {
-    assertEquals(
-        LogicalType.INT64, LogicalType.fromSerialized(new SerializedLogicalType(23, 2, 0)));
-    assertEquals(
-        LogicalType.STRING, LogicalType.fromSerialized(new SerializedLogicalType(50, 20, 0)));
-    assertEquals(LogicalType.DATE, LogicalType.fromSerialized(new SerializedLogicalType(34, 3, 0)));
-    assertEquals(
-        LogicalType.TIMESTAMP, LogicalType.fromSerialized(new SerializedLogicalType(35, 2, 0)));
-    assertEquals(LogicalType.BOOL, LogicalType.fromSerialized(new SerializedLogicalType(22, 1, 0)));
+    assertEquals(LogicalType.INT64, new SerializedLogicalType(23, 2, 0).toLogicalType());
+    assertEquals(LogicalType.STRING, new SerializedLogicalType(50, 20, 0).toLogicalType());
+    assertEquals(LogicalType.DATE, new SerializedLogicalType(34, 3, 0).toLogicalType());
+    assertEquals(LogicalType.TIMESTAMP, new SerializedLogicalType(35, 2, 0).toLogicalType());
+    assertEquals(LogicalType.BOOL, new SerializedLogicalType(22, 1, 0).toLogicalType());
     assertEquals("DATE", LogicalType.DATE.toString());
     assertEquals(PhysicalTypeId.INT32, LogicalType.DATE.physicalType());
   }
 
   @Test
   void unknownNestedDecimalAndUserDefinedIdentitiesAreRejected() {
-    assertThrows(
-        FormatException.class,
-        () -> LogicalType.fromSerialized(new SerializedLogicalType(57, 0, 0)));
-    assertThrows(
-        FormatException.class,
-        () -> LogicalType.fromSerialized(new SerializedLogicalType(23, 3, 0)));
+    assertThrows(FormatException.class, () -> new SerializedLogicalType(57, 0, 0).toLogicalType());
+    assertThrows(FormatException.class, () -> new SerializedLogicalType(23, 3, 0).toLogicalType());
     for (int nested : new int[] {10, 11, 12, 52, 53, 54, 55, 56}) {
       assertThrows(
           UnsupportedFormatException.class,
-          () -> LogicalType.fromSerialized(new SerializedLogicalType(nested, 24, 0)),
+          () -> new SerializedLogicalType(nested, 24, 0).toLogicalType(),
           "nested code " + nested);
     }
     assertThrows(
         UnsupportedFormatException.class,
-        () -> LogicalType.fromSerialized(new SerializedLogicalType(41, 2, 0)));
+        () -> new SerializedLogicalType(41, 2, 0).toLogicalType());
     assertThrows(
         UnsupportedFormatException.class,
-        () -> LogicalType.fromSerialized(new SerializedLogicalType(23, 2, 1)));
+        () -> new SerializedLogicalType(23, 2, 1).toLogicalType());
     assertThrows(IllegalArgumentException.class, () -> LogicalType.of(LogicalTypeId.LIST));
     assertEquals("NODE", LogicalType.NODE.toString());
   }

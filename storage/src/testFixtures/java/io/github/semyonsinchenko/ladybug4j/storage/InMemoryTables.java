@@ -2,11 +2,11 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexConstraintType;
@@ -17,7 +17,12 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexStorageInfo;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.nio.charset.StandardCharsets;
@@ -98,10 +103,9 @@ public final class InMemoryTables implements AutoCloseable {
       CatalogSnapshot catalog, String table, String property, LogicalType type) {
     LogicalTypeFrame frame =
         new LogicalTypeFrame(
-            new SerializedLogicalType(
-                type.id().nativeCode(),
-                type.physicalType().nativeCode(),
-                SerializedLogicalType.CATEGORY_INTERNAL),
+            type.id().nativeCode(),
+            type.physicalType().nativeCode(),
+            SerializedLogicalType.CATEGORY_INTERNAL,
             type);
     CatalogSet tables = catalog.catalog().tables();
     List<CatalogEntry> entries = new ArrayList<>();
@@ -813,7 +817,7 @@ public final class InMemoryTables implements AutoCloseable {
           table,
           IndexConstraintType.PRIMARY,
           IndexDefinitionType.BUILTIN,
-          type.identity().logicalName(),
+          type.logicalName(),
           type.physicalCode(),
           indexed,
           type.physicalCode() != LogicalTypeId.STRING.physicalType().nativeCode(),

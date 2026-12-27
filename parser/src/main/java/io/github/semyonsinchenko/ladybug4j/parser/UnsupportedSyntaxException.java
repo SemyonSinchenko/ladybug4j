@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 
 /**
  * Valid syntax outside this stage's transformed subset, located on the original input.

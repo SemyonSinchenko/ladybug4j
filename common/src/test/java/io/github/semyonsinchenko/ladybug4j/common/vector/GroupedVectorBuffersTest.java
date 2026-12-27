@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.Validity;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;

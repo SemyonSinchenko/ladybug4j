@@ -12,6 +12,9 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeGroupMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ScanMetrics;
 import java.util.List;
 
 /**

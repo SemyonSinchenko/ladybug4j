@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;

@@ -12,7 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
@@ -89,8 +90,7 @@ public final class StorageGraphLoader {
                   Map.of(),
                   null,
                   null,
-                  governor,
-                  scope);
+                  new GovernedMemory(governor, scope));
           DataChunk chunk = chunkFor(scan.vectorLayouts(), governor, scope)) {
         while (scan.next(chunk)) {
           ValueVector ids = chunk.vector(0);
@@ -118,7 +118,13 @@ public final class StorageGraphLoader {
     List<Integer> properties = new ArrayList<>();
     for (int column = 2; column < table.columnCount(); column++) {
       try (RelTableScan probe =
-          table.scan(snapshot, RelDirection.FWD, List.of(0, column), null, null, governor, scope)) {
+          table.scan(
+              snapshot,
+              RelDirection.FWD,
+              List.of(0, column),
+              null,
+              null,
+              new GovernedMemory(governor, scope))) {
         probe.vectorLayouts();
         columns.add(column);
         properties.add(column);
@@ -128,7 +134,13 @@ public final class StorageGraphLoader {
     }
     List<InMemoryGraph.Edge> edges = new ArrayList<>();
     try (RelTableScan scan =
-            table.scan(snapshot, RelDirection.FWD, columns, null, null, governor, scope);
+            table.scan(
+                snapshot,
+                RelDirection.FWD,
+                columns,
+                null,
+                null,
+                new GovernedMemory(governor, scope));
         DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunk output = chunkFor(scan.vectorLayouts(), governor, scope)) {
       ValueVector boundIds =

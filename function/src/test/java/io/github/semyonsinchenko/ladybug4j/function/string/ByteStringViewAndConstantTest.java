@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.*;
 import io.github.semyonsinchenko.ladybug4j.common.memory.NativeAllocator;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.*;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import java.lang.foreign.MemorySegment;

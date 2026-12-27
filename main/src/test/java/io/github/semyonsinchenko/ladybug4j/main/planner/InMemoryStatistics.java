@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DistinctValues;
@@ -12,10 +14,12 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
+import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ProviderMemory;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
@@ -48,16 +52,18 @@ public final class InMemoryStatistics {
     }
     Map<Long, RelGroupStatistics> groups = new TreeMap<>();
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
-    try (Transaction transaction = storage.transaction()) {
+    try (Transaction transaction = storage.transaction();
+        MemoryScope scope = MemoryScope.create("in-memory statistics", ScopeRole.QUERY)) {
       ReadSnapshot snapshot = transaction.snapshot().storage();
+      ProviderMemory memory = new GovernedMemory(governor, scope);
       for (CatalogEntry entry : storage.catalog().catalog().relGroups()) {
         RelTableSource table = tables.relTable(entry.name());
         groups.put(
             entry.oid().value(),
             new RelGroupStatistics(
                 entry.oid().value(),
-                direction(tables, table, RelDirection.FWD, snapshot, governor),
-                direction(tables, table, RelDirection.BWD, snapshot, governor),
+                direction(tables, table, RelDirection.FWD, snapshot, memory),
+                direction(tables, table, RelDirection.BWD, snapshot, memory),
                 StatisticsSource.NATIVE));
       }
     }
@@ -125,7 +131,7 @@ public final class InMemoryStatistics {
       RelTableSource table,
       RelDirection direction,
       ReadSnapshot snapshot,
-      MemoryGovernor governor) {
+      ProviderMemory memory) {
     if (!table.stores(direction)) {
       return Optional.empty();
     }
@@ -135,7 +141,7 @@ public final class InMemoryStatistics {
     long active = 0;
     long maxDegree = 0;
     for (long node = 0; node < boundRows; node++) {
-      long degree = table.degree(snapshot, governor, direction, node);
+      long degree = table.degree(snapshot, memory, direction, node);
       rows += degree;
       if (degree > 0) {
         active++;

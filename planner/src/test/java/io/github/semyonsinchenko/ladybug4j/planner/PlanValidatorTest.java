@@ -20,7 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.Subquery
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
@@ -43,7 +43,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PrimaryKeyLookupCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PlanEstimates;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;

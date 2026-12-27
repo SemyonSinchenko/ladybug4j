@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VectorVersionMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -26,10 +27,9 @@ class CsrPlaceholdersTest {
 
   private static final LogicalTypeFrame NESTED_TYPE =
       new LogicalTypeFrame(
-          new SerializedLogicalType(
-              LogicalTypeId.LIST.nativeCode(),
-              PhysicalTypeId.LIST.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
+          LogicalTypeId.LIST.nativeCode(),
+          PhysicalTypeId.LIST.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL,
           LogicalType.list(LogicalType.INT64));
 
   @Test

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 
 /**
  * Stable identifiers of syntax the pinned grammar accepts but this stage does not transform.

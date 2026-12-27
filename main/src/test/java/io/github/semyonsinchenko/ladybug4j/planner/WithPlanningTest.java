@@ -30,7 +30,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.ArrayList;
 import java.util.List;

@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.parser;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
+import io.github.semyonsinchenko.ladybug4j.common.compat.internal.StableCodes;
 import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;

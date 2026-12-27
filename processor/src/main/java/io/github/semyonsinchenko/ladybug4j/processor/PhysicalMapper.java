@@ -15,8 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
-import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
@@ -41,7 +42,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
-import io.github.semyonsinchenko.ladybug4j.planner.plan.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
@@ -84,13 +84,13 @@ import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderByScan;
 import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderBySink;
 import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeys;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
-import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicate;
+import io.github.semyonsinchenko.ladybug4j.storage.model.ColumnPredicateSet;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexDescriptor;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.ArrayList;
@@ -777,7 +777,7 @@ public final class PhysicalMapper {
           !descriptor.selectable() || descriptor.placeholder()
               ? "SCAN (" + descriptor.unavailableReason() + ")"
               : descriptor.effectiveMode()
-                      != io.github.semyonsinchenko.ladybug4j.storage.IndexAccessMode.SCAN
+                      != io.github.semyonsinchenko.ladybug4j.storage.model.IndexAccessMode.SCAN
                   ? descriptor.effectiveMode().name()
                   : descriptor.plannedMode().name();
     }

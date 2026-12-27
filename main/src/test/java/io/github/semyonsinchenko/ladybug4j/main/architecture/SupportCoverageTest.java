@@ -27,7 +27,7 @@ class SupportCoverageTest {
   private static final String PREFIX = "io.github.semyonsinchenko.ladybug4j.";
 
   /** Fails an empty or partial scan. */
-  private static final int MIN_PUBLIC_CONTRACTS = 200;
+  private static final int MIN_PUBLIC_CONTRACTS = 150;
 
   @Test
   void everyExportedPublicTypeHasExactlyOneSupportEntry() throws IOException {

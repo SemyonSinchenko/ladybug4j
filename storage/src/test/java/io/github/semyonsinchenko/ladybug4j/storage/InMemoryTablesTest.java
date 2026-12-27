@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.ArrayList;
@@ -72,10 +73,9 @@ class InMemoryTablesTest {
         CatalogEntry.PropertyDefinition age = definitions.get(1);
         LogicalTypeFrame uuid =
             LogicalTypeFrame.scalar(
-                new SerializedLogicalType(
-                    LogicalTypeId.UUID.nativeCode(),
-                    LogicalTypeId.UUID.physicalType().nativeCode(),
-                    SerializedLogicalType.CATEGORY_INTERNAL));
+                LogicalTypeId.UUID.nativeCode(),
+                LogicalTypeId.UUID.physicalType().nativeCode(),
+                SerializedLogicalType.CATEGORY_INTERNAL);
         definitions.set(
             1,
             new CatalogEntry.PropertyDefinition(
@@ -245,6 +245,6 @@ class InMemoryTablesTest {
         0,
         tables
             .relTable("Knows")
-            .degree(InMemoryReads.snapshot(), InMemoryReads.GOVERNOR, RelDirection.FWD, 0));
+            .degree(InMemoryReads.snapshot(), InMemoryReads.MEMORY, RelDirection.FWD, 0));
   }
 }

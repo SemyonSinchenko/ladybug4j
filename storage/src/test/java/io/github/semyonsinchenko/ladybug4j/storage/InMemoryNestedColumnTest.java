@@ -16,7 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.ArrayList;
@@ -124,8 +124,7 @@ class InMemoryNestedColumnTest {
         Map.of(),
         mask,
         null,
-        InMemoryReads.GOVERNOR,
-        InMemoryReads.SCOPE);
+        new GovernedMemory(InMemoryReads.GOVERNOR, InMemoryReads.SCOPE));
   }
 
   /** Every scanned value per projected slot, over all batches. */

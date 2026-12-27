@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

@@ -1,11 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemoryLeakException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;

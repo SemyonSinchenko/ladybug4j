@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
-import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
+import io.github.semyonsinchenko.ladybug4j.common.compat.internal.StableCodes;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashSet;

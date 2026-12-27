@@ -20,10 +20,10 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
-import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
@@ -44,8 +44,6 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 import io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition;
 import io.github.semyonsinchenko.ladybug4j.function.string.RegexSupport;
-import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedCaseExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
@@ -57,7 +55,9 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpr
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -1484,7 +1484,7 @@ final class ExpressionBinder {
     return new LambdaExpression(
         state.uniqueName(parsed.rawName()),
         parsed.rawName(),
-        parsed,
+        new ParsedLambdaBody(parsed),
         List.of(),
         null,
         null,
@@ -1504,7 +1504,7 @@ final class ExpressionBinder {
           input.span());
     }
     LogicalType element = CastRules.elementType(input.type());
-    ParsedLambdaExpression parsed = lambda.parsed();
+    ParsedLambdaExpression parsed = ParsedLambdaBody.of(lambda.parsed());
     BinderScope saved = state.scope.copy();
     try {
       List<VariableExpression> variables = new ArrayList<>();
@@ -1722,7 +1722,7 @@ final class ExpressionBinder {
             ? node.properties()
             : ((RelExpression) pattern).properties();
     for (PropertyExpression property : properties) {
-      if (io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames.equal(
+      if (io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames.equal(
           property.propertyName(), propertyName)) {
         LogicalType type = property.type();
         // Differing declarations (ANY) and parameterized types queries do not take, such as

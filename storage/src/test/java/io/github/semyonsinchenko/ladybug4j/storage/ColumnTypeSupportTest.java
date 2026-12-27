@@ -11,7 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.EnumSet;
 import java.util.List;
@@ -149,7 +149,8 @@ class ColumnTypeSupportTest {
             type.id().nativeCode(),
             type.id().physicalType().nativeCode(),
             SerializedLogicalType.CATEGORY_INTERNAL);
-    return new LogicalTypeFrame(identity, type);
+    return new LogicalTypeFrame(
+        identity.logicalCode(), identity.physicalCode(), identity.categoryCode(), type);
   }
 
   @Test
@@ -169,7 +170,11 @@ class ColumnTypeSupportTest {
   private static LogicalTypeFrame frame(int logical, int physical) {
     SerializedLogicalType identity =
         new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL);
-    return new LogicalTypeFrame(identity, sampleType(LogicalTypeUtils.logicalByCode(logical)));
+    return new LogicalTypeFrame(
+        identity.logicalCode(),
+        identity.physicalCode(),
+        identity.categoryCode(),
+        sampleType(LogicalTypeUtils.logicalByCode(logical)));
   }
 
   /** A representative declared type of {@code id}, with extra information where it needs it. */

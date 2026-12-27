@@ -5,7 +5,7 @@ import static io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntimeTest.poli
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

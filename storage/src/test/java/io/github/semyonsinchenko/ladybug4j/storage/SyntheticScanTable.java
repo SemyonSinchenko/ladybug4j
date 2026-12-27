@@ -3,9 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryKind;
-import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
@@ -13,7 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.storage.model.PageRange;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -38,32 +39,28 @@ final class SyntheticScanTable {
   /** The DATE logical type frame (INT32 physical, day counts). */
   static final LogicalTypeFrame DATE_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              34, PhysicalTypeId.INT32.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL));
+          34, PhysicalTypeId.INT32.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** The INT64 logical type frame. */
   static final LogicalTypeFrame INT64_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.INT64.nativeCode(),
-              PhysicalTypeId.INT64.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.INT64.nativeCode(),
+          PhysicalTypeId.INT64.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** The BOOL logical type frame. */
   static final LogicalTypeFrame BOOL_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.BOOL.nativeCode(),
-              PhysicalTypeId.BOOL.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.BOOL.nativeCode(),
+          PhysicalTypeId.BOOL.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** The STRING logical type frame. */
   static final LogicalTypeFrame STRING_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.STRING.nativeCode(),
-              PhysicalTypeId.STRING.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.STRING.nativeCode(),
+          PhysicalTypeId.STRING.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   /** One authored column: values with null markers and the codec each segment uses. */
   record ColumnSpec(
@@ -88,10 +85,9 @@ final class SyntheticScanTable {
   /** A catalog-only type with no decodable value body (BLOB, UUID and JSON decode). */
   static final LogicalTypeFrame UNSUPPORTED_TYPE =
       LogicalTypeFrame.scalar(
-          new SerializedLogicalType(
-              LogicalTypeId.POINTER.nativeCode(),
-              PhysicalTypeId.INT128.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL));
+          LogicalTypeId.POINTER.nativeCode(),
+          PhysicalTypeId.INT128.nativeCode(),
+          SerializedLogicalType.CATEGORY_INTERNAL);
 
   private final String tableName;
   private final long tableId;
@@ -455,26 +451,23 @@ final class SyntheticScanTable {
 
   private static LogicalTypeFrame uint32Type() {
     return LogicalTypeFrame.scalar(
-        new SerializedLogicalType(
-            LogicalTypeId.UINT32.nativeCode(),
-            PhysicalTypeId.UINT32.nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL));
+        LogicalTypeId.UINT32.nativeCode(),
+        PhysicalTypeId.UINT32.nativeCode(),
+        SerializedLogicalType.CATEGORY_INTERNAL);
   }
 
   private static LogicalTypeFrame uint64Type() {
     return LogicalTypeFrame.scalar(
-        new SerializedLogicalType(
-            LogicalTypeId.UINT64.nativeCode(),
-            PhysicalTypeId.UINT64.nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL));
+        LogicalTypeId.UINT64.nativeCode(),
+        PhysicalTypeId.UINT64.nativeCode(),
+        SerializedLogicalType.CATEGORY_INTERNAL);
   }
 
   private static LogicalTypeFrame uint8Type() {
     return LogicalTypeFrame.scalar(
-        new SerializedLogicalType(
-            LogicalTypeId.UINT8.nativeCode(),
-            PhysicalTypeId.UINT8.nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL));
+        LogicalTypeId.UINT8.nativeCode(),
+        PhysicalTypeId.UINT8.nativeCode(),
+        SerializedLogicalType.CATEGORY_INTERNAL);
   }
 
   /** Decodes the string an authored column row carries: bytes are the low 8 of the long. */
