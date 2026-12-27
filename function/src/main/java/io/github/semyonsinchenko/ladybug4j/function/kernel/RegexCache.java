@@ -1,16 +1,20 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
-import io.github.semyonsinchenko.ladybug4j.re2j.PatternSyntaxException;
-import io.github.semyonsinchenko.ladybug4j.re2j.Utf8Matcher;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.PatternSyntaxException;
+import org.safere.Pattern;
+import org.safere.Utf8Input;
+import org.safere.Utf8Matcher;
 
 /**
  * The last compiled regex pattern of one evaluator, and the scratch its matches read, as native's
  * {@code RegexpBindData::getRegex}: a constant pattern compiles once, a pattern column compiles
  * only when its text changes from the previous row, and an invalid pattern is cached too (it never
- * matches and has -1 groups, as native RE2 reports).
+ * matches and has -1 groups, as native reports). Patterns use the {@code java.util.regex} syntax of
+ * SafeRE; one matcher per compiled pattern is re-targeted at each value's bytes ({@link #bind}), so
+ * matching allocates no matcher or input per value.
  *
  * <p>A pattern that is a literal, or a literal followed by {@code .*}, also gets a byte-level
  * full-match test ({@link #literalFullMatch}) that decides ASCII subjects without the regex
@@ -25,6 +29,8 @@ public final class RegexCache {
   private boolean cypherEscapes;
   private Utf8Matcher matcher;
   private byte[] subject = new byte[128];
+
+  private static final byte[] NO_INPUT = new byte[0];
 
   /** The full-match shortcut of the compiled pattern: one of the {@code SHORTCUT_} values. */
   private int shortcut;
@@ -46,8 +52,9 @@ public final class RegexCache {
 
   /**
    * The matcher of the pattern at {@code [start, start + length)} of {@code data}, or {@code null}
-   * when RE2/J rejects it. With {@code cypherEscapes}, every pair of backslashes becomes one before
-   * compiling (native {@code parseCypherPattern}).
+   * when SafeRE rejects it. With {@code cypherEscapes}, every pair of backslashes becomes one
+   * before compiling (native {@code parseCypherPattern}). Before each value the caller binds the
+   * matcher to it with {@link #bind}.
    */
   public Utf8Matcher matcher(MemorySegment data, long start, int length, boolean cypherEscapes) {
     if (compiled && this.cypherEscapes == cypherEscapes && same(data, start, length)) {
@@ -59,7 +66,7 @@ public final class RegexCache {
     compiled = true;
     String source = source(patternBytes, cypherEscapes);
     try {
-      matcher = Utf8Matcher.compile(source);
+      matcher = Pattern.compile(source).matcher(Utf8Input.trusted(NO_INPUT));
     } catch (PatternSyntaxException invalid) {
       matcher = null;
     }
@@ -78,12 +85,11 @@ public final class RegexCache {
   /**
    * Whether the value at {@code [start, start + length)} of {@code data} fully matches the last
    * pattern, decided from bytes for a pattern with a shortcut: 1 for a match, 0 for none, {@link
-   * #UNDECIDED} when a byte outside ASCII is reached before the answer is known. The vendored RE2/J
-   * decodes UTF-8 leniently (an overlong or truncated sequence may decode to an ASCII rune or end
-   * the input), so only an all-ASCII run of bytes is decided here, and the caller runs the regex
-   * machine otherwise. Within ASCII the answer is the machine's: each byte is one rune, a literal
-   * character matches only itself, and {@code .} matches every rune except {@code \n} (RE2's Perl
-   * flags leave {@code DOT_NL} off).
+   * #UNDECIDED} when a byte outside ASCII is reached before the answer is known; the caller then
+   * runs the regex engine. Within ASCII the answer is the engine's: each byte is one character, a
+   * literal character matches only itself, and {@code .} matches every character except the line
+   * terminators {@code \n} and {@code \r} ({@code java.util.regex} without {@code DOTALL} or {@code
+   * UNIX_LINES}; its other terminators are outside ASCII).
    */
   public int literalFullMatch(MemorySegment data, long start, int length) {
     byte[] prefix = literal;
@@ -112,7 +118,7 @@ public final class RegexCache {
       if (b < 0) {
         return UNDECIDED;
       }
-      if (b == '\n') {
+      if (b == '\n' || b == '\r') {
         return 0;
       }
     }
@@ -145,10 +151,17 @@ public final class RegexCache {
   }
 
   /**
-   * The bytes at {@code [start, start + length)} of {@code data}, copied to scratch that the next
-   * call overwrites; the scratch may be longer than {@code length}.
+   * Copies the value at {@code [start, start + length)} of {@code data} to scratch and re-targets
+   * {@code matcher} at it, returning the scratch: the next call overwrites it, and it may be longer
+   * than {@code length}. Values are validated UTF-8, so the matcher trusts them.
    */
-  public byte[] subject(MemorySegment data, long start, int length) {
+  public byte[] bind(Utf8Matcher matcher, MemorySegment data, long start, int length) {
+    byte[] bytes = subject(data, start, length);
+    matcher.resetTrusted(bytes, 0, length);
+    return bytes;
+  }
+
+  private byte[] subject(MemorySegment data, long start, int length) {
     if (subject.length < length) {
       subject =
           new byte[Math.max(length, (int) Math.min(Integer.MAX_VALUE - 16L, subject.length * 2L))];

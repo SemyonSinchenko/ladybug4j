@@ -97,7 +97,7 @@ Every project in `settings.gradle.kts` SHALL be a named JPMS module `io.github.s
 
 #### Scenario: Preserved edges
 - **WHEN** the compiled module descriptors are read
-- **THEN** `common` and `re2j` require no project module, only `function` requires `re2j`, `codegen` requires only `common`, `function`, `expression`, `processor`, `expression` only `common`, `function`, only `main` (and the build/support `benchmark`) require `tools` and `codegen`, and no module reaches `benchmark`
+- **THEN** `common` and `regex` (module `org.safere`) require no project module, only `function` requires `regex`, `codegen` requires only `common`, `function`, `expression`, `processor`, `expression` only `common`, `function`, only `main` (and the build/support `benchmark`) require `tools` and `codegen`, and no module reaches `benchmark`
 
 #### Scenario: Forbidden edge
 - **WHEN** a reference from `processor` to `codegen`, from `tools` to `main`, or from `planner` to `storage` is added without a `requires` line

@@ -1,0 +1,20 @@
+# Third-party source compiled from the pinned `safere` git submodule (not copied into this tree).
+upstream: https://github.com/safere/safere
+upstream-base-commit: 9ae01cd66a68a7085cd99f9d493e269dbbea57bb
+fork: https://github.com/SemyonSinchenko/safere
+fork-branch: 1466-patch
+fork-commit: e68473fd2e4551d025e090e881b84fcf5e7e1ff1 (the patch on top of the base commit)
+pinned-by: the gitlink of the `safere` submodule; its commit is the authority for the built source
+license: BSD-3-Clause (SafeRE, RE2 and RE2/J notices in one file)
+license-file: safere/LICENSE
+license-copy: licenses/safere-BSD-3-Clause.txt
+unicode-license: safere/safere/src/main/resources/META-INF/LICENSE-Unicode.txt (shipped in the jar)
+built: every file of safere/safere/src/main/java and safere/safere/src/main/resources, plus the
+  generated WorkCounterConfig (ENABLED = false) that SafeRE's Maven build also generates
+fork-changes (proposed upstream; drop the fork once upstream releases them):
+  - Utf8Matcher.reset(byte[], int, int) and resetTrusted(byte[], int, int) re-target a matcher at new
+    bytes without allocating (ByteSwarScan fields re-bindable, ArrayUtf8Input.rebind,
+    Utf8InputScanner.validateBound, Matcher.retargetUtf8Input)
+  - Utf8Matcher.find(int) searches from a byte offset with the whole input as context, like
+    Matcher.find(int)
+  - the transition inventory entries of the three methods, and Utf8MatcherResetTest

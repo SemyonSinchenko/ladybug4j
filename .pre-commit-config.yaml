@@ -10,7 +10,7 @@ exclude: |
     benchmark/harness/workload/|
     benchmark/harness/fixtures/(data|oracle)/|
     parser/src/antlr4/|
-    re2j/src/
+    safere/
   )
 repos:
   - repo: https://github.com/gitleaks/gitleaks

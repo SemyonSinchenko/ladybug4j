@@ -231,7 +231,7 @@ The pytest suite SHALL run under a per-test timeout and an overall timeout of it
 - **THEN** the test fails with a timeout diagnostic naming it while the suite ends within the task's overall timeout, or the suite's guard fails it naming the attempted command or library
 
 ### Requirement: Module-path smoke
-`check` SHALL start a bounded separate JVM of the pinned JDK with every project jar, the main module's runtime dependencies, and the optional Arrow Java adapter (`arrow`) with its dependencies on the module path, `--illegal-native-access=deny`, the module-path forms of the required options, and native access for `org.apache.arrow.c` and the `java.nio` opening to `org.apache.arrow.memory.core`, which the adapter's Arrow Java needs, and run a smoke driver from the class path that reads only the exported `api` package and, through `--add-exports`, the client session. It SHALL run twice: once with `codegen`, `tools`, `re2j` and `jdk.incubator.vector` resolved, and once with the `codegen`, `tools` and `re2j` jars left off the module path, without `jdk.incubator.vector`, and with the observable modules limited so that `jdk.jfr` is not resolved. The two Arrow transitives the build excludes (`commons-codec` and `jackson-datatype-jsr310`) SHALL be added to that module path only, because `arrow-vector`'s module descriptor requires them. A third launch SHALL run the launcher on the engine's own jars and runtime dependencies alone, with no Arrow library, without `codegen`, `tools` and `re2j`, and with native access for `common` and `storage` only.
+`check` SHALL start a bounded separate JVM of the pinned JDK with every project jar, the main module's runtime dependencies, and the optional Arrow Java adapter (`arrow`) with its dependencies on the module path, `--illegal-native-access=deny`, the module-path forms of the required options, and native access for `org.apache.arrow.c` and the `java.nio` opening to `org.apache.arrow.memory.core`, which the adapter's Arrow Java needs, and run a smoke driver from the class path that reads only the exported `api` package and, through `--add-exports`, the client session. It SHALL run twice: once with `codegen`, `tools`, `regex` and `jdk.incubator.vector` resolved, and once with the `codegen`, `tools` and `regex` jars left off the module path, without `jdk.incubator.vector`, and with the observable modules limited so that `jdk.jfr` is not resolved. The two Arrow transitives the build excludes (`commons-codec` and `jackson-datatype-jsr310`) SHALL be added to that module path only, because `arrow-vector`'s module descriptor requires them. A third launch SHALL run the launcher on the engine's own jars and runtime dependencies alone, with no Arrow library, without `codegen`, `tools` and `regex`, and with native access for `common` and `storage` only.
 
 #### Scenario: Query through the public API and a generated stage on the module path
 - **WHEN** the smoke driver opens the `benchmark-small` fixture through the public API with eager code generation, reads a filter query through the adapter's Arrow reader, and runs the same query through a client session
@@ -242,7 +242,7 @@ The pytest suite SHALL run under a per-test timeout and an overall timeout of it
 - **THEN** the smoke fails with the illegal-native-access error naming that module
 
 #### Scenario: Launch without the optional modules
-- **WHEN** the smoke driver runs with `codegen`, `tools`, `re2j`, `jdk.incubator.vector` and `jdk.jfr` absent
+- **WHEN** the smoke driver runs with `codegen`, `tools`, `regex`, `jdk.incubator.vector` and `jdk.jfr` absent
 - **THEN** the default options run interpreted, a generating code-generation mode is refused with `INVALID_ARGUMENT`, a regex call is refused with `LBJ-function-regex-functions`, the session profile reports no generated batch, and the one-row answers of the arithmetic and join check queries equal those of the launch with every module
 
 #### Scenario: The engine boots without Arrow
@@ -250,7 +250,7 @@ The pytest suite SHALL run under a per-test timeout and an overall timeout of it
 - **THEN** it refuses inspection naming the tools module with exit code 2, and no illegal-native-access error occurs
 
 ### Requirement: Optional modules
-The `codegen`, `tools` and `re2j` modules, `jdk.incubator.vector` and `jdk.jfr` SHALL be optional at run time: `main` and every other module SHALL require them only with `requires static`, and a launch without any of them SHALL answer every query the interpreter supports with the same results. Each class that imports `jdk.incubator.vector` or `re2j`, and each JFR event class, SHALL be reached only behind one presence check of its module, so it is never loaded without it. Execution SHALL reach code generation only through the `processor` stage-backend interface, which has an interpreter implementation that prepares no stage. Without `codegen` a database SHALL run interpreted, every generating code-generation mode SHALL fail with `INVALID_ARGUMENT` before the database opens, and the support registry SHALL leave out the codegen catalog. Without `tools` the `inspect` and `wal inspect` commands SHALL exit 2 naming the missing module, and the registry SHALL leave out the tools catalog. Without `re2j` every regex call SHALL fail while binding with `LBJ-function-regex-functions`. Without `jdk.jfr` no event is created and every query runs as with JFR present and no recording.
+The `codegen`, `tools` and `regex` (`org.safere`) modules, `jdk.incubator.vector` and `jdk.jfr` SHALL be optional at run time: `main` and every other module SHALL require them only with `requires static`, and a launch without any of them SHALL answer every query the interpreter supports with the same results. Each class that imports `jdk.incubator.vector` or `org.safere`, and each JFR event class, SHALL be reached only behind one presence check of its module, so it is never loaded without it. Execution SHALL reach code generation only through the `processor` stage-backend interface, which has an interpreter implementation that prepares no stage. Without `codegen` a database SHALL run interpreted, every generating code-generation mode SHALL fail with `INVALID_ARGUMENT` before the database opens, and the support registry SHALL leave out the codegen catalog. Without `tools` the `inspect` and `wal inspect` commands SHALL exit 2 naming the missing module, and the registry SHALL leave out the tools catalog. Without `regex` every regex call SHALL fail while binding with `LBJ-function-regex-functions`. Without `jdk.jfr` no event is created and every query runs as with JFR present and no recording.
 
 #### Scenario: Interpreted launch
 - **WHEN** a database is opened through the public API on a module path without `codegen` and with default options
@@ -265,11 +265,11 @@ The `codegen`, `tools` and `re2j` modules, `jdk.incubator.vector` and `jdk.jfr` 
 - **THEN** each runs its scalar loop, no class importing `jdk.incubator.vector` is loaded, and the results equal those of a JVM with the module
 
 #### Scenario: Regex and JFR absent
-- **WHEN** a query with `=~` is prepared, and the check queries run, on a module path without `re2j` and with `jdk.jfr` not resolved
+- **WHEN** a query with `=~` is prepared, and the check queries run, on a module path without `regex` and with `jdk.jfr` not resolved
 - **THEN** the regex query fails while binding with `LBJ-function-regex-functions`, and the check queries return the answers of a launch with every module
 
 ### Requirement: Published module jars and BOM
-Every runtime project (`common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `expression`, `processor`, `graph`, `main`, `tools`, `codegen`, `re2j`, the optional Arrow Java adapter `arrow`, and the optional Bolt plugin `bolt`) SHALL publish, through one standard command, its module jar, sources jar, POM and Gradle module metadata as `io.github.semyonsinchenko:ladybug4j-<project>` to the build-local Maven repository `build/repo`, with dependency versions as resolved from the locked runtime classpath and without test fixtures. A `ladybug4j-bom` platform SHALL pin every published module and every third-party artifact of the locked runtime classpath of the main module or the Arrow adapter. Only `ladybug4j-arrow` SHALL depend on an `org.apache.arrow` artifact. The published metadata SHALL keep the build's exclusions of `commons-codec` and `jackson-datatype-jsr310`; a module-path consumer adds them back. Each module a published module requires transitively SHALL be a compile-scope dependency of its POM. `check` SHALL publish, verify these rules from the published files, resolve the BOM and version-less main and Arrow adapter modules from `build/repo`, and run the module-path smoke on the resolved module path.
+Every runtime project (`common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `expression`, `processor`, `graph`, `main`, `tools`, `codegen`, `regex`, the optional Arrow Java adapter `arrow`, and the optional Bolt plugin `bolt`) SHALL publish, through one standard command, its module jar, sources jar, POM and Gradle module metadata as `io.github.semyonsinchenko:ladybug4j-<project>` to the build-local Maven repository `build/repo`, with dependency versions as resolved from the locked runtime classpath and without test fixtures. A `ladybug4j-bom` platform SHALL pin every published module and every third-party artifact of the locked runtime classpath of the main module or the Arrow adapter. Only `ladybug4j-arrow` SHALL depend on an `org.apache.arrow` artifact. The published metadata SHALL keep the build's exclusions of `commons-codec` and `jackson-datatype-jsr310`; a module-path consumer adds them back. Each module a published module requires transitively SHALL be a compile-scope dependency of its POM. `check` SHALL publish, verify these rules from the published files, resolve the BOM and version-less main and Arrow adapter modules from `build/repo`, and run the module-path smoke on the resolved module path.
 
 #### Scenario: The BOM matches the published modules and the locked runtime
 - **WHEN** a runtime project is published but missing from the BOM, a BOM pin differs from the locked runtime version of the main module or the Arrow adapter, or a module other than `ladybug4j-arrow` depends on Arrow Java
@@ -277,7 +277,7 @@ Every runtime project (`common`, `parser`, `binder`, `catalog`, `function`, `pla
 
 #### Scenario: Published coordinates boot on the module path
 - **WHEN** the BOM, `ladybug4j-main` and `ladybug4j-arrow` without a version are resolved from `build/repo`
-- **THEN** the resolved files contain the `main`, `arrow`, `codegen`, `tools` and `re2j` jars and neither excluded Arrow transitive, and the module-path smoke driver run on them with the two transitives added answers like the module-path smoke
+- **THEN** the resolved files contain the `main`, `arrow`, `codegen`, `tools` and `regex` jars and neither excluded Arrow transitive, and the module-path smoke driver run on them with the two transitives added answers like the module-path smoke
 
 #### Scenario: Transitive requirements are compile dependencies
 - **WHEN** a published module's descriptor requires a module transitively
@@ -289,3 +289,14 @@ The `server` subproject SHALL build, through one standard command, a distributio
 #### Scenario: A new server dependency must be listed
 - **WHEN** the server's runtime classpath gains, loses or changes the version of an external artifact without the same edit to `server/server-dependencies.json`
 - **THEN** `check` fails naming the artifact and the difference
+
+### Requirement: Regex engine from the SafeRE submodule
+The `regex` project SHALL compile SafeRE's main sources and resources from the `safere` git submodule, pinned to a commit of the fork that carries the thin patch `regex/provenance.yaml` lists, together with the one source file SafeRE's Maven build generates (`WorkCounterConfig` with counting disabled), and SHALL NOT keep a copy of those sources in the tree. Without the submodule sources the build SHALL fail before compiling, naming `git submodule update --init safere`. Every CI job that checks out the repository SHALL initialize that submodule, and no other submodule is required to build or test.
+
+#### Scenario: Missing submodule
+- **WHEN** the build runs on a clone where `safere/` is empty
+- **THEN** it fails before compiling `regex`, and the message names `git submodule update --init safere`
+
+#### Scenario: Built from the pinned sources
+- **WHEN** the `regex` jar is built
+- **THEN** it holds the module `org.safere` compiled from `safere/safere/src/main`, its `META-INF/LICENSE-Unicode.txt`, and a `WorkCounterConfig` whose counting is disabled

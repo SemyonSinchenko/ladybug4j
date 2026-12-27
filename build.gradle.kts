@@ -46,8 +46,8 @@ val formatterExports = listOf(
 fun projectJavaSources(): List<File> = fileTree(rootDir) {
     include("**/src/**/*.java")
     exclude("**/build/**", "ladybug/**", ".build-cache/**")
-    // Vendored RE2/J keeps its upstream formatting (re2j/provenance.yaml).
-    exclude("re2j/**")
+    // The SafeRE submodule keeps its upstream formatting (regex/provenance.yaml).
+    exclude("safere/**")
     // Human-owned contract tables keep their column layout; contract.sha256 guards them instead.
     exclude("common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/contract/**")
 }.files.sorted()
@@ -169,8 +169,8 @@ val checkAttributionFiles = tasks.register("checkAttributionFiles") {
             "licenses/CC-BY-4.0.txt",
             "licenses/antlr4-runtime-BSD-3-Clause.txt",
             "licenses/flatbuffers-Apache-2.0.txt",
-            "licenses/re2j-BSD-3-Clause.txt",
-            "re2j/provenance.yaml",
+            "licenses/safere-BSD-3-Clause.txt",
+            "regex/provenance.yaml",
             "benchmark/harness/workload/schema-generation/LICENSE",
             "parser/provenance/grammar.yaml",
             "parser/provenance/checksums.json",

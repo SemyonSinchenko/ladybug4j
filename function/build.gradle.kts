@@ -10,7 +10,7 @@ plugins {
 
 dependencies {
     api(project(":common"))
-    implementation(project(":re2j"))
+    implementation(project(":regex"))
     testImplementation(testFixtures(project(":common")))
     testFixturesImplementation(project(":common"))
     testImplementation(libs.arrow.memory.core)

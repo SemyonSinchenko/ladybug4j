@@ -31,10 +31,11 @@ import org.apache.arrow.vector.ipc.ArrowReader;
  * module produces.
  *
  * <p>With {@code interpreted}, the launch leaves the optional {@code codegen}, {@code tools} and
- * {@code re2j} modules off the module path, does not add {@code jdk.incubator.vector}, and limits
- * the observable modules so that {@code jdk.jfr} is not resolved: the default options run
- * interpreted, a generating mode is refused with the invalid-argument code, a regex call is refused
- * with the regex functions' diagnostic, and the session profile reports no generated batch.
+ * regex engine ({@code org.safere}) modules off the module path, does not add {@code
+ * jdk.incubator.vector}, and limits the observable modules so that {@code jdk.jfr} is not resolved:
+ * the default options run interpreted, a generating mode is refused with the invalid-argument code,
+ * a regex call is refused with the regex functions' diagnostic, and the session profile reports no
+ * generated batch.
  *
  * <p>Both launches print the answers of {@link #CHECK_QUERIES} (whole-word arithmetic over every
  * {@code knows} edge, and an internal-ID hash join) after {@code OK}; the build compares the two
@@ -95,8 +96,7 @@ public final class ModulePathSmoke {
           ModuleLayer.boot().findModule("jdk.jfr").isPresent() == generated,
           "the JFR module is " + (generated ? "missing" : "resolved"));
       check(
-          ModuleLayer.boot().findModule("io.github.semyonsinchenko.ladybug4j.re2j").isPresent()
-              == generated,
+          ModuleLayer.boot().findModule("org.safere").isPresent() == generated,
           "the regex module is " + (generated ? "missing" : "resolved"));
       publicApi(fixture, generated ? "EAGER" : "INTERPRETED");
       if (!generated) {

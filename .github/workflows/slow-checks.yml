@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - group: frontend
-            tasks: common parser re2j catalog binder function planner optimizer expression
+            tasks: common parser regex catalog binder function planner optimizer expression
           - group: storage
             tasks: storage s3 webhdfs arrow tools
           - group: execution
@@ -32,6 +32,8 @@ jobs:
             tasks: main bolt benchmark
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the regex engine sources
+        run: git submodule update --init --depth 1 safere
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -59,6 +61,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the regex engine sources
+        run: git submodule update --init --depth 1 safere
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

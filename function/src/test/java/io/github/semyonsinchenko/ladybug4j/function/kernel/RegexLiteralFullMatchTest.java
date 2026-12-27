@@ -3,19 +3,18 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.function.string.RegexFunctions;
-import io.github.semyonsinchenko.ladybug4j.re2j.Utf8Matcher;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
+import org.safere.Pattern;
 
 /**
- * The byte-level full match of a literal or literal-prefix pattern agrees with the regex machine on
- * every subject, including line terminators, valid multi-byte characters and the invalid sequences
- * the vendored RE2/J decodes leniently (an overlong {@code a} or {@code \n}, a truncated lead byte,
- * a stray continuation byte).
+ * The byte-level full match of a literal or literal-prefix pattern agrees with SafeRE's matcher
+ * over the decoded text on every subject, including the ASCII line terminators {@code \n} and
+ * {@code \r}, the other {@code java.util.regex} line terminators and other multi-byte characters.
  */
 class RegexLiteralFullMatchTest {
 
@@ -27,11 +26,9 @@ class RegexLiteralFullMatchTest {
     bytes("\n"),
     bytes("\r"),
     bytes("é"),
-    {(byte) 0xC1, (byte) 0xA1},
-    {(byte) 0xC0, (byte) 0x8A},
-    {(byte) 0xC3},
-    {(byte) 0x80},
-    {(byte) 0xF0, (byte) 0x80, (byte) 0x80, (byte) 0x8A},
+    bytes("\u0085"),
+    bytes("\u2028"),
+    bytes("\uD83D\uDE00"),
   };
 
   @Test
@@ -52,7 +49,7 @@ class RegexLiteralFullMatchTest {
   }
 
   @Test
-  void agreesWithTheRegexMachineOnEverySubject() {
+  void agreesWithTheRegexEngineOnEverySubject() {
     List<String> patterns = List.of("a.*", "abc", "ab", ".*", "", "a", "b c.*", "aé.*");
     Random random = new Random(99);
     List<byte[]> subjects = new ArrayList<>();
@@ -74,12 +71,12 @@ class RegexLiteralFullMatchTest {
     for (String pattern : patterns) {
       MemorySegment patternSegment = MemorySegment.ofArray(bytes(pattern));
       RegexCache cache = new RegexCache();
-      Utf8Matcher machine = Utf8Matcher.compile(pattern);
+      Pattern compiled = Pattern.compile(pattern);
       for (byte[] subject : subjects) {
         // An offset into a larger segment checks that the shortcut reads from the value's start.
         byte[] padded = new byte[subject.length + 3];
         System.arraycopy(subject, 0, padded, 2, subject.length);
-        boolean expected = machine.find(subject, subject.length, 0, true);
+        boolean expected = compiled.matcher(new String(subject, StandardCharsets.UTF_8)).matches();
         boolean actual =
             RegexFunctions.fullMatch(
                 MemorySegment.ofArray(padded),

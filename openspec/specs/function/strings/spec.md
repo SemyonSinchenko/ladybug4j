@@ -158,11 +158,15 @@ The registry SHALL implement `SUBSTR` (alias `SUBSTRING`), `LEFT`, `RIGHT`, `REV
 - **THEN** it drops that many clusters from the other end
 
 ### Requirement: Regex functions
-The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_MATCH` (`=~`, whole value), `REGEXP_MATCHES` (any part), `REGEXP_REPLACE` (optional option), `REGEXP_EXTRACT`/`REGEXP_EXTRACT_ALL` (optional `INT64` group) and `REGEXP_SPLIT_TO_ARRAY`, each a per-value definition over an evaluator-owned pattern cache recompiling only when the pattern text changes. Patterns compile with the vendored RE2/J, backslash pairs first halved except in a non-literal `REGEXP_REPLACE` pattern. RE2/J is an optional module: without it the binder SHALL refuse every regex call with `LBJ-function-regex-functions` before folding or execution.
+The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_MATCH` (`=~`, whole value), `REGEXP_MATCHES` (any part), `REGEXP_REPLACE` (optional option), `REGEXP_EXTRACT`/`REGEXP_EXTRACT_ALL` (optional `INT64` group) and `REGEXP_SPLIT_TO_ARRAY`, each a per-value definition over an evaluator-owned pattern cache recompiling only when the pattern text changes. Patterns SHALL use the `java.util.regex` syntax and semantics (as Neo4j's `=~` does) of SafeRE, not native's RE2 syntax; this is a deliberate divergence from native, so a pattern whose meaning differs between the two dialects (`(?U)`, `$` before a final line terminator, `.` and line terminators, `(?i)` outside ASCII, POSIX classes, `\p{IsLatin}`) follows `java.util.regex`. Patterns compile with SafeRE, backslash pairs first halved except in a non-literal `REGEXP_REPLACE` pattern, and each value is matched by the pattern's one matcher re-targeted at its bytes, as trusted UTF-8. SafeRE is an optional module (`org.safere`): without it the binder SHALL refuse every regex call with `LBJ-function-regex-functions` before folding or execution.
 
 #### Scenario: Values
 - **WHEN** `REGEXP_FULL_MATCH("peter_n@example.com", ".*\\.com")`, `REGEXP_MATCHES('anabanana', '(an)*')`, `REGEXP_REPLACE('hello', '[lo]', '-')`, `REGEXP_REPLACE('hello', '[lo]', '-', 'g')`, `regexp_extract('hello_world', '([a-z ]+)_?', 1)`, `regexp_extract_all('hello', '()', 1)` and `regexp_split_to_array('hello world! 42?', 'o')` are run
 - **THEN** they return true, true, `he-lo`, `he---`, `hello`, six empty strings, and `[hell, w,rld! 42?]`
+
+#### Scenario: Java pattern syntax
+- **WHEN** `regexp_extract('aaa', '(?U)a+')`, `'x' =~ '\\p{IsLatin}'`, `regexp_matches('b', '^[[:alpha:]]$')`, `regexp_matches('a\nb', '(?m)^b')` and `'ab\r' =~ 'ab.*'` are run
+- **THEN** they return `aaa`, true, false, true and false, as `java.util.regex` does
 
 #### Scenario: Pattern per row
 - **WHEN** the six functions and `=~` run over rows whose pattern column changes between rows, in every codegen mode and with one and four workers
@@ -184,7 +188,7 @@ The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_
 - **THEN** it fails with a binder error naming the only supported option `g`, or one naming the option expression and the expected literal or `STRING`
 
 ### Requirement: Regex extraction, splitting and invalid patterns
-`REGEXP_EXTRACT` SHALL return the group (default 0) of the leftmost match, or the empty string without a match or for a non-participating group; `REGEXP_EXTRACT_ALL` the group of every match, an empty match advancing one UTF-8 character; `REGEXP_SPLIT_TO_ARRAY` the non-empty parts between matches, an empty match advancing one byte. A group outside 0 to the group count fails with a runtime error naming the group index. A pattern RE2/J rejects never matches and has group count -1.
+`REGEXP_EXTRACT` SHALL return the group (default 0) of the leftmost match, or the empty string without a match or for a non-participating group; `REGEXP_EXTRACT_ALL` the group of every match, an empty match advancing one UTF-8 character; `REGEXP_SPLIT_TO_ARRAY` the non-empty parts between matches, an empty match advancing one UTF-8 character. A group outside 0 to the group count fails with a runtime error naming the group index. A pattern SafeRE rejects never matches and has group count -1.
 
 #### Scenario: Invalid patterns and groups
 - **WHEN** `regexp_matches('abc', '(')`, `regexp_replace('abc', '(', 'x')`, `regexp_split_to_array('abc', '(')`, `regexp_split_to_array('', '(')`, `regexp_extract('abc', '(')` and `regexp_extract('abc', 'b', -1)` are run

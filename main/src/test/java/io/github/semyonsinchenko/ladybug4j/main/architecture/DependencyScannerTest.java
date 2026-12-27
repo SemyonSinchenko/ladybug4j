@@ -51,7 +51,7 @@ class DependencyScannerTest {
           "graph",
           "codegen",
           "tools",
-          "re2j",
+          "regex",
           "main",
           "s3",
           "webhdfs",
@@ -60,6 +60,13 @@ class DependencyScannerTest {
           "benchmark");
 
   private static final String MODULE_PREFIX = "io.github.semyonsinchenko.ladybug4j.";
+
+  /** The regex project builds the third-party SafeRE module, which keeps its upstream name. */
+  private static final String REGEX_MODULE = "org.safere";
+
+  private static String moduleName(String project) {
+    return project.equals("regex") ? REGEX_MODULE : MODULE_PREFIX + project;
+  }
 
   /** Each project's module, short name to the short names of the project modules it requires. */
   static Map<String, Set<String>> moduleRequires() throws IOException {
@@ -72,11 +79,13 @@ class DependencyScannerTest {
       try (InputStream in = Files.newInputStream(descriptor)) {
         module = ModuleDescriptor.read(in);
       }
-      assertEquals(MODULE_PREFIX + project, module.name(), "module name of :" + project);
+      assertEquals(moduleName(project), module.name(), "module name of :" + project);
       Set<String> targets = new TreeSet<>();
       for (ModuleDescriptor.Requires requires : module.requires()) {
         if (requires.name().startsWith(MODULE_PREFIX)) {
           targets.add(requires.name().substring(MODULE_PREFIX.length()));
+        } else if (requires.name().equals(REGEX_MODULE)) {
+          targets.add("regex");
         }
       }
       edges.put(project, targets);
@@ -443,7 +452,7 @@ class DependencyScannerTest {
   void moduleDescriptorsKeepTheModuleDependencyInvariants() throws IOException {
     Map<String, Set<String>> edges = moduleRequires();
     assertEquals(Set.of(), edges.get("common"), "common depends on no module");
-    assertEquals(Set.of(), edges.get("re2j"), "re2j depends on no module");
+    assertEquals(Set.of(), edges.get("regex"), "regex depends on no module");
     assertTrue(
         Set.of("common", "function", "expression", "processor").containsAll(edges.get("codegen")),
         "codegen edges: " + edges.get("codegen"));
@@ -471,7 +480,7 @@ class DependencyScannerTest {
         continue;
       }
       if (!module.getKey().equals("function")) {
-        assertFalse(module.getValue().contains("re2j"), module.getKey() + " -> re2j");
+        assertFalse(module.getValue().contains("regex"), module.getKey() + " -> regex");
       }
       if (!module.getKey().equals("main")) {
         assertFalse(module.getValue().contains("tools"), module.getKey() + " -> tools");

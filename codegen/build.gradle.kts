@@ -18,10 +18,11 @@ dependencies {
 }
 
 // CodegenCoveragePinTest lists the hand-written main sources of every Java subproject that reference
-// the Vector API; generated source directories under a build directory are excluded.
+// the Vector API; generated source directories under a build directory and the third-party :regex
+// sources are excluded.
 val scannedSourceRoots = provider {
     rootProject.subprojects
-        .filter { it.pluginManager.hasPlugin("java") }
+        .filter { it.pluginManager.hasPlugin("java") && it.path != ":regex" }
         .flatMap { subproject ->
             val buildDir = subproject.layout.buildDirectory.get().asFile
             subproject.extensions.getByType<SourceSetContainer>().getByName("main").java.srcDirs

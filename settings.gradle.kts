@@ -40,7 +40,7 @@ include("graph")
 include("main")
 include("tools")
 include("codegen")
-include("re2j")
+include("regex")
 // Byte-source plugins: optional modules no engine module depends on.
 include("s3")
 include("webhdfs")

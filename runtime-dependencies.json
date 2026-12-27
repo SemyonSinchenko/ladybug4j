@@ -1,6 +1,6 @@
 {
   "schema": "ladybug4j.runtime-dependencies/1",
-  "fat-jar-budget-bytes": 7340032,
+  "fat-jar-budget-bytes": 7864320,
   "own-code-budget-bytes": 6029312,
   "artifacts": [
     {

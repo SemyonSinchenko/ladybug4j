@@ -1051,7 +1051,7 @@ public final class KernelDescriptors {
             computed));
   }
 
-  /** The regex functions, over the vendored RE2/J. */
+  /** The regex functions, over SafeRE. */
   private static void regexDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId text = PhysicalTypeId.STRING;
     PhysicalTypeId i64 = PhysicalTypeId.INT64;

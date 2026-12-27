@@ -27,7 +27,7 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
 | `:codegen` | runtime layer, JVM-specific | deliberate Java execution backend; no native counterpart |
 | `:main` | runtime layer | native `src/main`; native `c_api` maps to these API contracts |
 | `:tools` | runtime layer, JVM-specific | counterparts are the native repo-root tools, not `src/` layers |
-| `:re2j` | vendored third-party library | RE2/J 1.9 renamed and patched (`re2j/provenance.yaml`), standing for native's bundled `third_party/re2`; only `:function` depends on it |
+| `:regex` | third-party library build | SafeRE (module `org.safere`) compiled from the pinned `safere` submodule, a fork with a thin patch (`regex/provenance.yaml`), standing for native's bundled `third_party/re2` with `java.util.regex` syntax instead of RE2's; only `:function` depends on it |
 | `:benchmark` | build/support project | Python benchmark harness packaging; outside the runtime graph |
 | `:s3` | byte-source plugin | `s3://` byte source (SigV4-signed ranged GETs over the JDK HTTP client, entity-tag pinned reads); depends only on `:storage`; no engine module depends on it and the distributable jar does not carry it |
 | `:webhdfs` | byte-source plugin | `webhdfs://` and `swebhdfs://` byte sources (WebHDFS REST over the JDK HTTP client: HDFS name nodes, Apache Ozone HttpFS gateways); depends only on `:storage` and `:common`; only `:main` reads it, statically, for its support catalog; the distributable jar does not carry it |
@@ -51,8 +51,8 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
   implementation directory.
 - `codegen`, `tools`, and `benchmark` are deliberate JVM/project additions with no
   native `src/` counterpart (tools counterpart: native repo-root `tools/`).
-- `re2j` is vendored RE2/J standing for native's `third_party/re2`, the engine of
-  native's regex functions; it is not a `src/` layer and has no runtime contracts.
+- `regex` builds SafeRE from the `safere` submodule, standing for native's `third_party/re2`,
+  the engine of native's regex functions; it is not a `src/` layer and has no runtime contracts.
 - The sanctioned native-address boundary lives in `common.memory.internal` (the audited
   `common.memory.internal.NativeMemory` class allocates and frees native memory and is the only
   code allowed to hold a raw address or form a raw-address segment); its address-stability smoke

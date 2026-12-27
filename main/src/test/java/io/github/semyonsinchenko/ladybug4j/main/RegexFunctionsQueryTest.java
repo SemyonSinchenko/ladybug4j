@@ -209,6 +209,20 @@ class RegexFunctionsQueryTest {
     assertEquals("X\\b", one("regexp_replace(\"a\\\\b\", \"a\\\\\\\\b\", \"X\")"));
   }
 
+  /** Patterns follow java.util.regex where its dialect differs from native's RE2. */
+  @Test
+  void patternsUseJavaSyntax() {
+    // (?U) is UNICODE_CHARACTER_CLASS, not RE2's ungreedy flag.
+    assertEquals("aaa", one("regexp_extract('aaa', '(?U)a+')"));
+    // RE2 rejects the Is-prefixed script name, so native never matches.
+    assertEquals("true", one("'x' =~ '\\\\p{IsLatin}'"));
+    // [[:alpha:]] is a nested class of the characters ':alph', not a POSIX class.
+    assertEquals("false", one("regexp_matches('b', '^[[:alpha:]]$')"));
+    assertEquals("true", one("regexp_matches('a\\nb', '(?m)^b')"));
+    // '.' does not match the line terminator \r.
+    assertEquals("false", one("'ab\\r' =~ 'ab.*'"));
+  }
+
   @Test
   void errorsMatchNative() {
     String group = "Runtime exception: Regex match group index is out of range";

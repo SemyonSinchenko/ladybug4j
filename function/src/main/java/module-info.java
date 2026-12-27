@@ -1,7 +1,7 @@
 /** Ladybug4j function: scalar, aggregate and table function definitions and kernels. */
 module io.github.semyonsinchenko.ladybug4j.function {
   requires transitive io.github.semyonsinchenko.ladybug4j.common;
-  requires static io.github.semyonsinchenko.ladybug4j.re2j;
+  requires static org.safere;
   requires static jdk.incubator.vector;
 
   exports io.github.semyonsinchenko.ladybug4j.function to

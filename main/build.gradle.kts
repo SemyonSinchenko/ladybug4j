@@ -77,12 +77,12 @@ val scannedClassDirs = provider {
 }
 
 // ExhaustiveSwitchArchitectureTest analyzes the hand-written main sources of every Java subproject;
-// generated source directories under a build directory, the vendored :re2j and the Spring Boot
+// generated source directories under a build directory, the third-party :regex and the Spring Boot
 // :server distribution (compiled against Spring, which this test classpath does not carry) are
 // excluded.
 val scannedSourceRoots = provider {
     rootProject.subprojects
-        .filter { it.pluginManager.hasPlugin("java") && it.path != ":re2j" && it.path != ":server" }
+        .filter { it.pluginManager.hasPlugin("java") && it.path != ":regex" && it.path != ":server" }
         .flatMap { subproject ->
             val buildDir = subproject.layout.buildDirectory.get().asFile
             subproject.extensions.getByType<SourceSetContainer>().getByName("main").java.srcDirs
@@ -278,8 +278,15 @@ val mergeJarMetadata = tasks.register("mergeJarMetadata") {
                     entry["license-source"] == "jar",
                 )
             } else {
+                // The regex project's SafeRE jar ships the Unicode license of its character tables.
+                val licenseTexts =
+                    if (artifact.file.name.startsWith("regex-")) {
+                        mapOf("META-INF/LICENSE-Unicode.txt" to "Unicode-3.0")
+                    } else {
+                        emptyMap()
+                    }
                 inputs += io.github.semyonsinchenko.buildlogic.JarMetadataMerger.Input(
-                    id.displayName, artifact.file, null, emptyMap(), false
+                    id.displayName, artifact.file, null, licenseTexts, false
                 )
             }
         }
@@ -546,7 +553,7 @@ val modulePathSmoke = tasks.register("modulePathSmoke") {
     inputs.file(smokeFixture).withPropertyName("fixture")
     doLast {
         val java = smokeLauncher.get().executablePath.asFile.absolutePath
-        val optional = listOf("codegen", "tools", "re2j")
+        val optional = listOf("codegen", "tools", "regex")
         // The second launch leaves the optional modules (code generation, the inspectors and the
         // regex engine) off the module path altogether, does not add the Vector API module, and
         // limits the observable modules so that jdk.jfr is not resolved either.
@@ -555,7 +562,7 @@ val modulePathSmoke = tasks.register("modulePathSmoke") {
         val withoutOptional = withoutOptional(modulePath)
         val answers = mutableMapOf<String, String>()
         for ((mode, path, roots) in listOf(
-            Triple("generated", modulePath, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,io.github.semyonsinchenko.ladybug4j.re2j,jdk.incubator.vector"),
+            Triple("generated", modulePath, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,org.safere,jdk.incubator.vector"),
             Triple("interpreted", withoutOptional, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow"),
         )) {
             val limit = if (mode == "interpreted") {
@@ -723,7 +730,8 @@ val publicationCheck = tasks.register("publicationCheck") {
         for (published in publishingProjects.get().filter { it.name != "bom" }) {
             val artifact = "ladybug4j-${published.name}"
             val scopes = dependencies(pom(artifact)).associate { it.child("artifactId") to it.child("scope") }
-            val descriptor = published.file("src/main/java/module-info.java").readText()
+            val descriptor = published.extensions.getByType<SourceSetContainer>().getByName("main").java.srcDirs
+                .map { it.resolve("module-info.java") }.first { it.isFile }.readText()
             for (requires in transitive.findAll(descriptor).map { it.groupValues[1] }) {
                 val needed = artifactOfModule[requires]
                     ?: requires.removePrefix("io.github.semyonsinchenko.ladybug4j.").let { "ladybug4j-$it" }
@@ -737,7 +745,7 @@ val publicationCheck = tasks.register("publicationCheck") {
         // 4. The published coordinates resolve through the BOM and boot on the module path.
         val resolved = publishedModulePath.files
         val names = resolved.map { it.name }
-        for (module in listOf("codegen", "tools", "re2j", "main", "arrow")) {
+        for (module in listOf("codegen", "tools", "regex", "main", "arrow")) {
             if (names.none { it.startsWith("ladybug4j-$module-") }) throw GradleException("publicationCheck: ladybug4j-$module missing from the resolved module path $names")
         }
         if (names.any { it.startsWith("commons-codec-") || it.startsWith("jackson-datatype-jsr310-") }) {
@@ -751,7 +759,7 @@ val publicationCheck = tasks.register("publicationCheck") {
             jvmArgs(smokeJvmBounds)
             jvmArgs(
                 "--module-path", (files(resolved) + arrowModuleRequirements).asPath,
-                "--add-modules", "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,io.github.semyonsinchenko.ladybug4j.re2j,jdk.incubator.vector",
+                "--add-modules", "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.arrow,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,org.safere,jdk.incubator.vector",
                 "--add-exports",
                 "io.github.semyonsinchenko.ladybug4j.main/io.github.semyonsinchenko.ladybug4j.main.client=ALL-UNNAMED",
                 "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c",

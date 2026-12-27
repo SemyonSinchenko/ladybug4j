@@ -9,7 +9,7 @@ description = "Ladybug4j bill of materials: the module versions and the third-pa
 // main module or the Arrow Java adapter at its locked version. `:main:publicationCheck` fails when either list drifts.
 val publishedModules = listOf(
     "common", "parser", "binder", "catalog", "function", "planner", "optimizer", "storage",
-    "expression", "processor", "graph", "main", "tools", "codegen", "re2j", "s3", "webhdfs", "arrow", "bolt",
+    "expression", "processor", "graph", "main", "tools", "codegen", "regex", "s3", "webhdfs", "arrow", "bolt",
 )
 
 dependencies {

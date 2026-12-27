@@ -7,15 +7,15 @@ The engine's structural contracts: module layout, the single runtime hierarchy, 
 ## Requirements
 
 ### Requirement: Module structure
-The runtime SHALL have one Gradle subproject and root package each for `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `expression`, `processor`, `graph`, `main`, `tools` (Ladybug's layers), `codegen`, and the vendored regex engine `re2j`. Ladybug's `transaction` layer SHALL live in `storage` as the package `storage.transaction`. `processor` SHALL keep its pipeline runtime and physical mapper in its root package, its operator families in sub-packages: `accumulate`, `aggregate`, `join`, `recursive`, `result`, `scan` and `sort`, and its extension interfaces in `spi`. `re2j` SHALL carry its upstream license and a provenance record (release, archive checksum, local changes) and stay outside the formatting gate and source scans.
+The runtime SHALL have one Gradle subproject and root package each for `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `expression`, `processor`, `graph`, `main`, `tools` (Ladybug's layers) and `codegen`, plus the subproject `regex`, which builds the third-party regex engine SafeRE (module `org.safere`, keeping its upstream package) from the pinned `safere` git submodule. Ladybug's `transaction` layer SHALL live in `storage` as the package `storage.transaction`. `processor` SHALL keep its pipeline runtime and physical mapper in its root package, its operator families in sub-packages: `accumulate`, `aggregate`, `join`, `recursive`, `result`, `scan` and `sort`, and its extension interfaces in `spi`. `regex` SHALL carry SafeRE's license and a provenance record (upstream, fork, base commit, fork changes), and the submodule sources SHALL stay outside the formatting gate and source scans.
 
 #### Scenario: Every runtime layer has one subproject
 - **WHEN** the set of Gradle subprojects and root packages is listed
-- **THEN** each named runtime layer plus `codegen` and `re2j` has exactly one subproject and root package, and no subproject named `transaction` exists
+- **THEN** each named runtime layer plus `codegen` has exactly one subproject and root package, `regex` has one subproject and builds the module `org.safere`, and no subproject named `transaction` exists
 
 #### Scenario: Vendored module is classified
 - **WHEN** the architecture map and the module descriptors are checked
-- **THEN** `re2j` is classified once as vendored third-party code, and its provenance record names upstream RE2/J 1.9
+- **THEN** `regex` is classified once as third-party code built from the `safere` submodule, and its provenance record names upstream SafeRE, the fork, its base commit and the fork's changes
 
 #### Scenario: Processor sub-packages
 - **WHEN** the packages of `processor`'s main sources are listed
