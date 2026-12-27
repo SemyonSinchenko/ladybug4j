@@ -26,6 +26,8 @@ import java.util.List;
  *     #totalBytes()}
  * @param spill the database's spill directory, quota and spill bytes on disk
  * @param queries each running query's execution bytes by memory class
+ * @param shared the process-level budget the database budget also draws from; {@link
+ *     SharedBudgetStatus#NONE} without one
  */
 public record MemoryStatus(
     long budgetBytes,
@@ -37,15 +39,16 @@ public record MemoryStatus(
     List<ArenaCount> arenas,
     JvmMemory jvm,
     SpillStatus spill,
-    List<QueryMemory> queries) {
+    List<QueryMemory> queries,
+    SharedBudgetStatus shared) {
 
   public MemoryStatus {
     pools = List.copyOf(pools);
     holders = List.copyOf(holders);
     arenas = List.copyOf(arenas);
     queries = List.copyOf(queries);
-    if (jvm == null || spill == null) {
-      throw new IllegalArgumentException("jvm and spill");
+    if (jvm == null || spill == null || shared == null) {
+      throw new IllegalArgumentException("jvm, spill and shared");
     }
   }
 
@@ -61,7 +64,21 @@ public record MemoryStatus(
         arenas,
         jvm,
         spill,
-        queries);
+        queries,
+        shared);
+  }
+
+  /**
+   * The process-level budget a database budget draws from.
+   *
+   * @param budgetBytes the shared budget; 0 without one
+   * @param totalBytes the bytes all its member databases reserve now
+   * @param databases the number of open member databases
+   */
+  public record SharedBudgetStatus(long budgetBytes, long totalBytes, int databases) {
+
+    /** No shared budget. */
+    public static final SharedBudgetStatus NONE = new SharedBudgetStatus(0, 0, 0);
   }
 
   /**

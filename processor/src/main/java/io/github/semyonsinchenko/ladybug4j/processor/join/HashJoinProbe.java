@@ -5,7 +5,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -21,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
@@ -44,7 +44,6 @@ import io.github.semyonsinchenko.ladybug4j.processor.scan.TableColumnGather;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -351,8 +350,8 @@ public final class HashJoinProbe implements PhysicalOperator {
 
     ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
       super(id, worker);
-      // Join keys are internal IDs; a build table of any other key schema cannot be probed.
-      table.requireProbeKeys(Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID));
+      // The probe keys have the build's key types; a table of another key schema cannot be probed.
+      table.requireProbeKeys(build.keyTypes());
       this.input = input;
       this.table = table;
       this.filter = filter;
@@ -865,6 +864,12 @@ public final class HashJoinProbe implements PhysicalOperator {
     private final ValueVector[] keyVectors;
     private final long[] keyTables;
     private final long[] keyOffsets;
+    // Keys of a join keyed on values: the current tuple's key views and flat positions, read by
+    // the table's key shapes; unused when every key is a node internal ID.
+    private final boolean idKeys;
+    private final KeyShape[] keyShapes;
+    private final VectorView[] keyViews;
+    private final int[] keyPositions;
     private final long[] matches;
     // The output rows 0, 1, ... of a batch of matches; null unless matches are batched.
     private final int[] matchPositions;
@@ -920,6 +925,13 @@ public final class HashJoinProbe implements PhysicalOperator {
       }
       this.keyTables = new long[keys.size()];
       this.keyOffsets = new long[keys.size()];
+      this.idKeys = build.idKeys();
+      this.keyShapes = new KeyShape[keys.size()];
+      for (int k = 0; k < keyShapes.length; k++) {
+        keyShapes[k] = table.keyShape(k);
+      }
+      this.keyViews = new VectorView[keys.size()];
+      this.keyPositions = new int[keys.size()];
       this.flatGroup = flatGroupChunk >= 0 ? worker.chunk(flatGroupChunk) : null;
       int capacity = keyChunks[0].capacity();
       if (batchedMatches) {
@@ -932,7 +944,7 @@ public final class HashJoinProbe implements PhysicalOperator {
         this.matchPositions = null;
       }
       this.matches = new long[capacity];
-      this.uniformKeyTable = table.uniformKeyTableId();
+      this.uniformKeyTable = idKeys ? table.uniformKeyTableId() : -1;
       this.weighted = table.weighted() && mode != Mode.MARK;
       this.resultSet = worker.resultSet();
       int runPosition = runChunkPosition(worker, table);
@@ -1065,12 +1077,7 @@ public final class HashJoinProbe implements PhysicalOperator {
             if (uniformKeyTable >= 0 && keyTables[0] != uniformKeyTable) {
               cursor = HashTable.NO_ENTRY;
             } else {
-              probeHash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
-              for (int k = 1; k < keyTables.length; k++) {
-                probeHash =
-                    HashDefinitions.combine(
-                        probeHash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
-              }
+              probeHash = keyHash();
               cursor = first(probeHash);
             }
           }
@@ -1092,12 +1099,7 @@ public final class HashJoinProbe implements PhysicalOperator {
           if (uniformKeyTable >= 0 && keyTables[0] != uniformKeyTable) {
             yield false;
           }
-          long hash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
-          for (int k = 1; k < keyTables.length; k++) {
-            hash =
-                HashDefinitions.combine(
-                    hash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
-          }
+          long hash = keyHash();
           for (long row = first(hash); row >= 0; row = table.next(row)) {
             if (table.hash(row) == hash && keysEqual(row)) {
               yield true;
@@ -1156,13 +1158,28 @@ public final class HashJoinProbe implements PhysicalOperator {
       if (!keyed) {
         return filter.nullKeys();
       }
+      return filter.keeps(keyHash());
+    }
+
+    /** The combined hash of the flat keys {@link #readKeys} read last, keys left to right. */
+    private long keyHash() {
+      if (!idKeys) {
+        long hash = VectorHashFunctions.hashAt(keyShapes[0], null, keyViews[0], keyPositions[0]);
+        for (int k = 1; k < keyShapes.length; k++) {
+          hash =
+              HashDefinitions.combine(
+                  hash,
+                  VectorHashFunctions.hashAt(keyShapes[k], null, keyViews[k], keyPositions[k]));
+        }
+        return hash;
+      }
       long hash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
       for (int k = 1; k < keyTables.length; k++) {
         hash =
             HashDefinitions.combine(
                 hash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
       }
-      return filter.keeps(hash);
+      return hash;
     }
 
     /**
@@ -1170,7 +1187,8 @@ public final class HashJoinProbe implements PhysicalOperator {
      * the key chunks of a chained table, else {@code -1}.
      */
     private int runChunkPosition(WorkerContext worker, HashTable table) {
-      if (table.variant() != HashTable.Variant.CHAINED) {
+      // Run heads are loaded for internal-ID keys only; value keys look up one tuple at a time.
+      if (table.variant() != HashTable.Variant.CHAINED || !build.idKeys()) {
         return -1;
       }
       int[] chunkPositions = new int[keys.size()];
@@ -1281,6 +1299,11 @@ public final class HashJoinProbe implements PhysicalOperator {
         if (view.mayHaveNulls() && !view.isValid(position)) {
           return false;
         }
+        if (!idKeys) {
+          keyViews[k] = view;
+          keyPositions[k] = position;
+          continue;
+        }
         keyTables[k] = view.tableIdAt(position);
         keyOffsets[k] = view.offsetAt(position);
       }
@@ -1343,6 +1366,14 @@ public final class HashJoinProbe implements PhysicalOperator {
     }
 
     private boolean keysEqual(long row) {
+      if (!idKeys) {
+        for (int k = 0; k < keyShapes.length; k++) {
+          if (!table.keyEquals(k, row, keyShapes[k], keyViews[k], keyPositions[k], null)) {
+            return false;
+          }
+        }
+        return true;
+      }
       int first = 0;
       if (uniformKeyTable >= 0) {
         // The probe's first key is of the uniform build table; only its offset can differ.

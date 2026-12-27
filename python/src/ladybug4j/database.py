@@ -79,8 +79,8 @@ class Database:
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,
     and needs ``spill_dir``. Invalid values raise ``LBJ-python-invalid-argument`` before
     anything opens. The database's memory budget is the data budget of the process
-    memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it,
-    and ``memory_status`` shows how much of it is in use.
+    memory limit (see :func:`ladybug4j.start`), and all databases of the process share it:
+    together they never use more. ``memory_status`` shows how much of it is in use.
 
     Opening starts the process's JVM with the default configuration if :func:`ladybug4j.start`
     was not called first. Closing closes the database's connections and results; tables
@@ -162,7 +162,8 @@ class Database:
         """The database's memory use as a table with the columns ``section``, ``name``,
         ``pool``, ``metric``, and ``value``.
 
-        ``BUDGET`` rows describe the whole budget (``budget_bytes``, ``total_bytes``), ``POOL``
+        ``BUDGET`` rows describe the whole budget (``budget_bytes``, ``total_bytes``) and, named
+        ``shared``, the memory all databases of the process share, ``POOL``
         rows each memory pool, such as ``CLIENT_RESULTS`` for results not yet released,
         ``HOLDER`` rows what holds memory in a pool, ``SPILL`` rows the temporary files of
         queries that needed more memory than allowed (named ``off`` without ``spill_dir``),

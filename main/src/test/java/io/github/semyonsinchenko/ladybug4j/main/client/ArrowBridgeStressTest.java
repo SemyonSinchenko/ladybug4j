@@ -440,7 +440,8 @@ class ArrowBridgeStressTest {
               new String[0],
               new String[0],
               "",
-              0L);
+              0L,
+              false);
       long handle = session.prepare(BULK_QUERY, 0);
       session.run(handle);
       ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator);

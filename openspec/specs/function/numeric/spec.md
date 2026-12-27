@@ -280,3 +280,33 @@ Decimal `+`, `-`, `*` SHALL compute scaled integers in the result's physical typ
 #### Scenario: UINT128 casts of decimals
 - **WHEN** the `DECIMAL(38, 10)` values 0, 1.5, 2.5 and -0.5 and the `DECIMAL(4, 2)` values -0.01 and 1.25 are cast to `UINT128` over columns
 - **THEN** the results are 0, 2, 3, a negative-value failure although -0.5 would round to zero, the same failure, and 1
+
+### Requirement: Numeric scalar functions
+The registry SHALL implement native's numeric scalar functions with native's names, overloads, result types and bound names: `ABS`, `FLOOR`, `CEIL` (alias `CEILING`, bound as `CEIL`) over every integer type `INT8` to `UINT64`, `SERIAL`, `FLOAT` and `DOUBLE`, returning the operand type; `SIGN` over `INT64`, `FLOAT` and `DOUBLE`, returning `INT64`; `SQRT`, `CBRT`, `LN`, `LOG` (alias `LOG10`, bound as `LOG`, base 10), `LOG2`, `SIN`, `COS`, `TAN`, `COT`, `ASIN`, `ACOS`, `ATAN`, `DEGREES`, `RADIANS`, `EVEN` over `DOUBLE`; `ATAN2(DOUBLE, DOUBLE)`; `ROUND(DOUBLE, INT64)`; `FACTORIAL(INT64)`; `PI()`; and `POW` as an alias of the `^` operator, bound as `^`. Values SHALL equal native's: `ROUND(x, d)` is `round(x * 10^d) / 10^d` with halves away from zero and the power of `^`; `EVEN` rounds away from zero to an integer and then to the next even one; `DEGREES` and `RADIANS` compute `x * 180 / pi` and `x * pi / 180` in that order; `LOG2` is exact for powers of two; `FACTORIAL` of a value below 2 is 1. A logarithm of a negative operand and `ASIN` or `ACOS` outside [-1, 1] SHALL be the positive quiet NaN, as glibc returns them; the other functions keep the sign of a NaN operand, and `ABS` clears it. `ABS` of the minimum of a signed type SHALL fail with native's overflow error `Cannot take the absolute value of <value> within <type> range.`. `FACTORIAL` above 20 SHALL fail with an overflow error naming the operand, where native wraps (`upstream-defects.md`). Null operands give null. The functions' 128-bit and `DECIMAL` overloads, `GAMMA` and `LGAMMA` are registered unimplemented. Every implemented function SHALL evaluate through one per-value definition used by constant folding, the interpreter and fused stages; `PI()` has no operand and is always folded.
+
+#### Scenario: Native names and types
+- **WHEN** the binder corpus entries `num-abs-floor-ceil`, `num-sign`, `num-unary-double`, `num-unary-cast-arguments`, `num-binary`, `num-factorial-bitwise` and `num-pi` are bound
+- **THEN** every column has native's name and type, including `CEIL(n.d)` for `ceiling(n.d)`, `LOG(n.d)` for `log10(n.d)`, `^(n.d,CAST(2, DOUBLE))` for `pow(n.d, 2)` and `SIGN(CAST(n.i8, INT64))`
+
+#### Scenario: Folded values
+- **WHEN** the corpus entries `num-fold-rounding`, `num-fold-transcendental`, `num-fold-special`, `num-fold-nan-signs` and `num-fold-integer` are bound
+- **THEN** each folded constant renders as native's value, including `round(-2.5, 0)` = -3.0, `round(1234.5, -2)` = 1200.0, `even(-1.5)` = -2.0, `ln(-2.0)` = NaN with the sign bit clear and `sqrt(-2.0)` = NaN with it set
+
+#### Scenario: Columns agree with constants
+- **WHEN** `abs`, `sign`, `floor`, `ceil`, `round`, `sqrt`, `log2`, `ln`, `cbrt`, `log10`, `sin`, `cos`, `pi`, `degrees`, `radians` and `factorial` are evaluated over columns, interpreted and with eager code generation
+- **THEN** each result equals the folded value of the same expression over constants, and a null operand gives null
+
+#### Scenario: Overflow
+- **WHEN** `RETURN abs(CAST(-128 AS INT8))` and `RETURN factorial(21)` are bound, and `factorial` is evaluated over a column holding 21
+- **THEN** the first fails with native's overflow error `Cannot take the absolute value of -128 within INT8 range.`, and the others fail with the overflow error `FACTORIAL of 21 is out of the INT64 range.`, where native returns -4249290049419214848
+
+### Requirement: Bitwise functions and operators
+`BITWISE_AND`, `BITWISE_OR`, `BITWISE_XOR`, `BITSHIFT_LEFT` and `BITSHIFT_RIGHT` SHALL be implemented over `INT64` operands with an `INT64` result, and the operators `&`, `|`, `<<` and `>>` SHALL bind to the first, second, fourth and fifth. A shift SHALL use the low six bits of its count, as native does on x86-64, and `>>` SHALL be arithmetic. Null operands give null.
+
+#### Scenario: Operators and functions
+- **WHEN** `RETURN 12 & 10, 12 | 3, 1 << 62, -16 >> 2, bitwise_xor(12, 10), 1 << 64, 1 << -1` is bound
+- **THEN** the folded values are 8, 15, 4611686018427387904, -4, 6, 1 and -9223372036854775808, as native returns them
+
+#### Scenario: Casts to INT64
+- **WHEN** `MATCH (n:T) RETURN n.i64 & n.i32, n.i8 << 2` is bound
+- **THEN** the columns are `BITWISE_AND(n.i64,CAST(n.i32, INT64))` and `BITSHIFT_LEFT(CAST(n.i8, INT64),2)`, typed `INT64`

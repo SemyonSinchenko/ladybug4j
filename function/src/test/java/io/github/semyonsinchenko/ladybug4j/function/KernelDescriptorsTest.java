@@ -530,6 +530,34 @@ class KernelDescriptorsTest {
       // Unsigned negation is checked, version 2.
       expected.append("NEGATE[" + type + "] -> " + (type.startsWith("U") ? "v2" : "v1") + "\n");
     }
+    for (String type :
+        List.of(
+            "INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8", "FLOAT",
+            "DOUBLE")) {
+      for (String rounding : List.of("ABS", "FLOOR", "CEIL")) {
+        expected.append(rounding).append("[" + type + "] -> v1\n");
+      }
+    }
+    expected
+        .append("SIGN[INT64] -> v1\n")
+        .append("SIGN[DOUBLE] -> v1\n")
+        .append("SIGN[FLOAT] -> v1\n");
+    for (String unary :
+        List.of(
+            "SQRT", "CBRT", "LN", "LOG10", "LOG2", "SIN", "COS", "TAN", "COT", "ASIN", "ACOS",
+            "ATAN", "DEGREES", "RADIANS", "EVEN")) {
+      expected.append(unary).append("[DOUBLE] -> v1\n");
+    }
+    expected
+        .append("PI[] -> v1\n")
+        .append("ATAN2[DOUBLE, DOUBLE] -> v1\n")
+        .append("ROUND[DOUBLE, INT64] -> v1\n")
+        .append("FACTORIAL[INT64] -> v1\n");
+    for (String bitwise :
+        List.of("BITWISE_AND", "BITWISE_OR", "BITWISE_XOR", "BITSHIFT_LEFT", "BITSHIFT_RIGHT")) {
+      expected.append(bitwise).append("[INT64, INT64] -> v1\n");
+    }
+    expected.append("XOR[BOOL, BOOL] -> v1\n");
     for (String target :
         List.of("INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
       for (String source :
@@ -915,7 +943,7 @@ class KernelDescriptorsTest {
         .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v1\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=c37bdcaea0fd1e45614844315c8a3b9fb4d69bcc6cdb71202cd581d856665a82\n");
+    expected.append("bodies=61973a8f8e40a466b92119aa8c3a79b9aebe6c041038bbeb316a5e5c4161a23f\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

@@ -88,6 +88,36 @@ class DatabaseApiTest {
   }
 
   @Test
+  void databasesSharingABudgetTogetherStayWithinIt() throws Exception {
+    SharedMemoryBudget shared = SharedMemoryBudget.of(256L << 20);
+    assertEquals(256L << 20, shared.budgetBytes());
+    DatabaseOptions options = small().withSharedMemoryBudget(shared);
+    try (BufferAllocator allocator = new RootAllocator();
+        Database first = Database.open(NativeFixtures.benchmarkDatabase(), options);
+        Database second = Database.open(NativeFixtures.benchmarkDatabase(), options)) {
+      assertEquals(2, shared.databaseCount());
+      for (Database database : List.of(first, second)) {
+        try (Connection connection = database.connect();
+            QueryResult result = connection.query("MATCH (p:Person) RETURN p.ID, p.lastName");
+            ArrowReader reader = ArrowStreamReaders.reader(result, allocator)) {
+          long rows = 0;
+          while (reader.loadNextBatch()) {
+            rows += reader.getVectorSchemaRoot().getRowCount();
+            assertTrue(shared.usedBytes() <= shared.budgetBytes());
+          }
+          assertTrue(rows > 0);
+        }
+      }
+      second.close();
+      assertEquals(1, shared.databaseCount());
+    }
+    assertEquals(0, shared.databaseCount());
+    assertEquals(0, shared.usedBytes(), "closed databases return every byte");
+    fails(ClientErrorCodes.INVALID_ARGUMENT, () -> SharedMemoryBudget.of(1 << 20));
+    fails(ClientErrorCodes.INVALID_ARGUMENT, () -> small().withSharedMemoryBudget(null));
+  }
+
+  @Test
   void aClosedResultCannotBeRead() {
     try (BufferAllocator allocator = new RootAllocator();
         Database database = Database.open(NativeFixtures.benchmarkDatabase(), small());

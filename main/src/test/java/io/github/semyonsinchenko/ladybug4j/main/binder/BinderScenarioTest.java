@@ -292,25 +292,25 @@ class BinderScenarioTest {
     assertThrows(
         UnsupportedFeatureException.class,
         () ->
-            bind("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 XOR f.ID = 2 RETURN p.ID"));
+            bind(
+                "MATCH (p:Person)-[:knows]->(f:Person) WHERE all(x IN [1] WHERE f.ID = 1)"
+                    + " RETURN p.ID"));
     assertEquals(expected, BoundStatementRenderer.render(bind(valid)));
   }
 
+  /** Native binds XOR as a boolean operator over its operands cast to BOOL. */
   @Test
-  void unsupportedOperatorsNameTheOperator() {
-    String[][] cases = {
-      {"XOR", "p.ID = 1 XOR p.ID = 2"},
-    };
-    for (String[] operatorCase : cases) {
-      UnsupportedFeatureException e =
-          assertThrows(
-              UnsupportedFeatureException.class,
-              () -> bind("MATCH (p:Person) WHERE " + operatorCase[1] + " RETURN p.ID"));
-      assertEquals("LBJ-binder-unsupported-expressions", e.diagnosticId());
-      assertTrue(
-          e.getMessage().contains(": " + operatorCase[0] + " operator: "),
-          operatorCase[0] + " not named in: " + e.getMessage());
-    }
+  void xorBindsAsABooleanOperator() {
+    BoundExpression predicate =
+        match(bind("MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID"))
+            .predicate()
+            .orElseThrow();
+    assertEquals(
+        ScalarImplementation.XOR,
+        assertInstanceOf(ScalarFunctionExpression.class, predicate)
+            .overload()
+            .scalarImplementation());
+    assertEquals(2, predicate.children().size());
   }
 
   /** Native lowers the operators to the string functions. */

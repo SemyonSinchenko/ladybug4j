@@ -27,6 +27,7 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | `WITH a AS k, a AS j` returns columns `j, j` | to report | `k, j` |
 | List functions over ARRAY keep the ARRAY type | fixed upstream | `LIST(child)` |
 | `RETURN 5.x` silently returns `5`; unsigned negation wraps; INT128_MIN edge cases and casts wrap | to report | Fail or checked overflow |
+| `FACTORIAL` above 20 wraps silently (`factorial(21)` = -4249290049419214848) | to report | Overflow error |
 | ACYCLIC returns paths that reuse a node (upstream test pins 54 rows) | ask upstream | GQL ACYCLIC over v0..vL |
 | DECIMAL `+`/`-` never grow the integer digits (`9.5 + 0.5` overflows DECIMAL(2,1)) | to report | +1 integer digit, capped at 18 for INT64-backed decimals |
 | `TIMESTAMP('...+02')` ignores the UTC offset (other units apply it) | to report | Offset applied |

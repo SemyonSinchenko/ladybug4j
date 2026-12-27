@@ -602,33 +602,57 @@ final class Transformer {
     return new ParsedOperatorExpression(type, List.of(left, right), ctx.getText(), span(ctx));
   }
 
+  /** Native: {@code a | b} is a left-deep {@code BITWISE_OR} call with raw name "a | b". */
   private ParsedExpression transformBitwiseOrOperatorExpression(
       CypherParser.IC_BitwiseOrOperatorExpressionContext ctx) {
-    ParsedExpression first =
-        transformBitwiseAndOperatorExpression(ctx.iC_BitwiseAndOperatorExpression(0));
-    if (ctx.iC_BitwiseAndOperatorExpression().size() > 1) {
-      throw unsupported(UnsupportedSyntax.BITWISE_OPERATOR, ctx);
+    ParsedExpression expression = null;
+    for (CypherParser.IC_BitwiseAndOperatorExpressionContext operand :
+        ctx.iC_BitwiseAndOperatorExpression()) {
+      ParsedExpression next = transformBitwiseAndOperatorExpression(operand);
+      expression = expression == null ? next : bitwise("BITWISE_OR", "|", expression, next);
     }
-    return first;
+    return expression;
   }
 
+  /** Native: {@code a & b} is a left-deep {@code BITWISE_AND} call with raw name "a & b". */
   private ParsedExpression transformBitwiseAndOperatorExpression(
       CypherParser.IC_BitwiseAndOperatorExpressionContext ctx) {
-    ParsedExpression first =
-        transformBitShiftOperatorExpression(ctx.iC_BitShiftOperatorExpression(0));
-    if (ctx.iC_BitShiftOperatorExpression().size() > 1) {
-      throw unsupported(UnsupportedSyntax.BITWISE_OPERATOR, ctx);
+    ParsedExpression expression = null;
+    for (CypherParser.IC_BitShiftOperatorExpressionContext operand :
+        ctx.iC_BitShiftOperatorExpression()) {
+      ParsedExpression next = transformBitShiftOperatorExpression(operand);
+      expression = expression == null ? next : bitwise("BITWISE_AND", "&", expression, next);
     }
-    return first;
+    return expression;
   }
 
+  /** Native: {@code <<} and {@code >>} are left-deep {@code BITSHIFT_LEFT}/{@code _RIGHT} calls. */
   private ParsedExpression transformBitShiftOperatorExpression(
       CypherParser.IC_BitShiftOperatorExpressionContext ctx) {
-    ParsedExpression first = transformAddOrSubtractExpression(ctx.oC_AddOrSubtractExpression(0));
-    if (ctx.oC_AddOrSubtractExpression().size() > 1) {
-      throw unsupported(UnsupportedSyntax.BITWISE_OPERATOR, ctx);
+    List<CypherParser.OC_AddOrSubtractExpressionContext> operands =
+        ctx.oC_AddOrSubtractExpression();
+    ParsedExpression expression = transformAddOrSubtractExpression(operands.get(0));
+    for (int i = 1; i < operands.size(); i++) {
+      ParsedExpression next = transformAddOrSubtractExpression(operands.get(i));
+      String operator = ctx.iC_BitShiftOperator(i - 1).getText();
+      expression =
+          bitwise(
+              operator.equals("<<") ? "BITSHIFT_LEFT" : "BITSHIFT_RIGHT",
+              operator,
+              expression,
+              next);
     }
-    return first;
+    return expression;
+  }
+
+  private static ParsedExpression bitwise(
+      String function, String operator, ParsedExpression left, ParsedExpression right) {
+    return new ParsedFunctionExpression(
+        function,
+        false,
+        List.of(left, right),
+        left.rawName() + " " + operator + " " + right.rawName(),
+        SourceSpan.cover(left.span(), right.span()));
   }
 
   /** Native: binary arithmetic is a left-deep function call named by the operator symbol. */

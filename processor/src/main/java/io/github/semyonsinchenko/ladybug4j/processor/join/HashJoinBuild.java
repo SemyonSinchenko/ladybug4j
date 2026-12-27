@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
@@ -71,6 +72,9 @@ public final class HashJoinBuild implements PhysicalOperator {
   private final int sortColumn;
   // Whether the table stores each tuple once with its multiplicity as a weight.
   private final boolean weighted;
+  // The key types in key order; every one INTERNAL_ID unless a join is keyed on values.
+  private final List<LogicalType> keyTypes;
+  private final boolean idKeys;
   private final int hash;
 
   /**
@@ -138,6 +142,53 @@ public final class HashJoinBuild implements PhysicalOperator {
       boolean intersect,
       int sortColumn,
       boolean weighted) {
+    this(
+        id,
+        probeId,
+        child,
+        keyNames,
+        keys,
+        payloadNames,
+        payloads,
+        payloadLayouts,
+        lists,
+        listLayouts,
+        descriptor,
+        uniqueKeys,
+        rowLimit,
+        intersect,
+        sortColumn,
+        weighted,
+        Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID));
+  }
+
+  /**
+   * A build of the given key types: node internal IDs, or the values of a join keyed on property
+   * values (a correlated optional leg or subquery). A key that is not an internal ID is a scalar
+   * key type of the shared hash table, compared under {@link KeyEquality#JOIN}.
+   */
+  public HashJoinBuild(
+      int id,
+      int probeId,
+      PhysicalOperator child,
+      List<String> keyNames,
+      List<DataPos> keys,
+      List<String> payloadNames,
+      List<DataPos> payloads,
+      List<VectorLayout> payloadLayouts,
+      List<List<DataPos>> lists,
+      List<List<VectorLayout>> listLayouts,
+      ResultSetDescriptor descriptor,
+      boolean uniqueKeys,
+      long rowLimit,
+      boolean intersect,
+      int sortColumn,
+      boolean weighted,
+      List<LogicalType> keyTypes) {
+    if (keyTypes.size() != keys.size()) {
+      throw new IllegalArgumentException(
+          keyTypes.size() + " key types for " + keys.size() + " keys");
+    }
     if (sortColumn >= 0 && (!intersect || lists.isEmpty())) {
       throw new IllegalArgumentException("only an intersect build sorts its first list group");
     }
@@ -168,12 +219,34 @@ public final class HashJoinBuild implements PhysicalOperator {
     this.intersect = intersect;
     this.sortColumn = sortColumn;
     this.weighted = weighted;
+    this.keyTypes = List.copyOf(keyTypes);
+    boolean allIds = true;
+    for (LogicalType type : this.keyTypes) {
+      allIds &= type.equals(LogicalType.INTERNAL_ID);
+    }
+    this.idKeys = allIds;
+    if (!idKeys && (intersect || weighted)) {
+      throw new IllegalArgumentException("only a hash-join build keyed on node IDs is weighted");
+    }
     this.hash = 31 * id + type().stableCode();
   }
 
-  /** The number of join keys, every one a node internal ID; for a generated key hash stage. */
+  /** The number of join keys; for a generated key hash stage. */
   public int keyCount() {
     return keys.size();
+  }
+
+  /** The key types in key order, which the probe declares to the table. */
+  public List<LogicalType> keyTypes() {
+    return keyTypes;
+  }
+
+  /**
+   * Whether every key is a node internal ID; only such a build gets a generated key hash stage and
+   * the probe's ID fast paths.
+   */
+  public boolean idKeys() {
+    return idKeys;
   }
 
   @Override
@@ -217,7 +290,7 @@ public final class HashJoinBuild implements PhysicalOperator {
         new HashTable(
             id,
             context,
-            Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID),
+            keyTypes,
             payloadLayouts,
             listLayouts,
             weighted ? Long.BYTES : 0,
@@ -519,6 +592,10 @@ public final class HashJoinBuild implements PhysicalOperator {
      * the table never stores those rows.
      */
     private void hashKeys(VectorView hashView, int count) {
+      if (!idKeys) {
+        hashValueKeys(hashView, count);
+        return;
+      }
       for (int k = 0; k < keyViews.length; k++) {
         if (keyFlat[k] < 0) {
           ValueVector key = unflatKeyChunk.vector(keys.get(k).vectorPosition());
@@ -538,6 +615,34 @@ public final class HashJoinBuild implements PhysicalOperator {
         long keyHash =
             HashDefinitions.hashInternalId(
                 keyViews[k].tableIdAt(keyFlat[k]), keyViews[k].offsetAt(keyFlat[k]));
+        if (k == 0) {
+          for (int t = 0; t < count; t++) {
+            hashView.setLong(tuples[t], keyHash);
+          }
+        } else {
+          for (int t = 0; t < count; t++) {
+            int tuple = tuples[t];
+            hashView.setLong(tuple, HashDefinitions.combine(hashView.getLong(tuple), keyHash));
+          }
+        }
+      }
+    }
+
+    /** {@link #hashKeys} over keys of any scalar key type, the table's key shapes. */
+    private void hashValueKeys(VectorView hashView, int count) {
+      for (int k = 0; k < keyViews.length; k++) {
+        KeyShape shape = table.keyShape(k);
+        if (keyFlat[k] < 0) {
+          ValueVector key = unflatKeyChunk.vector(keys.get(k).vectorPosition());
+          SelectionVector selection = unflatKeyChunk.state().selection();
+          if (k == 0) {
+            VectorHashFunctions.computeHash(shape, null, key, selection, hashView);
+          } else {
+            VectorHashFunctions.combineHash(shape, null, key, selection, hashView);
+          }
+          continue;
+        }
+        long keyHash = VectorHashFunctions.hashAt(shape, null, keyViews[k], keyFlat[k]);
         if (k == 0) {
           for (int t = 0; t < count; t++) {
             hashView.setLong(tuples[t], keyHash);

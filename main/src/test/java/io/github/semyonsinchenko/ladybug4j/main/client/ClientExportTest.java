@@ -506,7 +506,8 @@ class ClientExportTest {
             new String[0],
             new String[0],
             "",
-            0L);
+            0L,
+            false);
     Database database = session.database();
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);

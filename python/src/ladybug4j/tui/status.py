@@ -43,6 +43,8 @@ def memory_summary(rows: list[dict]) -> str:
     reserved = budget = results = None
     for row in rows:
         section, name, metric, value = row["section"], row["name"], row["metric"], row["value"]
+        if section == "BUDGET" and name == "shared":
+            continue
         if section == "BUDGET" and metric == "total_bytes":
             reserved = value
         elif section == "BUDGET" and metric == "budget_bytes":
@@ -66,11 +68,14 @@ class Shown:
 def memory_lines(rows: list[dict], shown: Shown) -> list[str]:
     """The Memory tab: the budget, each pool, and each holder of a shown or unreleased result."""
     budget: dict[str, int] = {}
+    shared: dict[str, int] = {}
     pools: dict[str, dict[str, int]] = {}
     holders: list[tuple[str, int]] = []
     for row in rows:
         section, metric, value = row["section"], row["metric"], row["value"]
-        if section == "BUDGET":
+        if section == "BUDGET" and row["name"] == "shared":
+            shared[metric] = value
+        elif section == "BUDGET":
             budget[metric] = value
         elif section == "POOL":
             pools.setdefault(row["name"], {})[metric] = value
@@ -85,6 +90,11 @@ def memory_lines(rows: list[dict], shown: Shown) -> list[str]:
         f"reserved {size(budget, 'total_bytes')}",
         "",
     ]
+    if shared:
+        result[1:1] = [
+            f"shared by {shared.get('database_count', 0):,} databases: "
+            f"{size(shared, 'total_bytes')} / {size(shared, 'budget_bytes')}"
+        ]
     table = [["pool", "current", "high water", "share", ""]]
     for name, metrics in pools.items():
         counts = [

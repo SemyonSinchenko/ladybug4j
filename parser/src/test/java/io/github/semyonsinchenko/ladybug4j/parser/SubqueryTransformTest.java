@@ -130,8 +130,8 @@ class SubqueryTransformTest {
   @Test
   void unsupportedContentInsideASubqueryIsStillRejected() {
     assertEquals(
-        UnsupportedSyntax.BITWISE_OPERATOR,
-        reject("MATCH (a) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE b.x & 1 = 0 } RETURN a")
+        UnsupportedSyntax.UNARY_OPERATOR,
+        reject("MATCH (a) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE b.x! = 0 } RETURN a")
             .feature());
   }
 }

@@ -81,10 +81,10 @@ class OptionalMatchTransformTest {
 
   @Test
   void unsupportedStructureInsideAnOptionalPattern() {
-    String query = "MATCH (a) OPTIONAL MATCH (a)-[e]->(b) WHERE b.x & 1 = 0 RETURN b";
+    String query = "MATCH (a) OPTIONAL MATCH (a)-[e]->(b) WHERE b.x! = 0 RETURN b";
     UnsupportedSyntaxException failure =
         assertThrows(UnsupportedSyntaxException.class, () -> Parser.parseQuery(query));
-    assertEquals(UnsupportedSyntax.BITWISE_OPERATOR, failure.feature(), query);
+    assertEquals(UnsupportedSyntax.UNARY_OPERATOR, failure.feature(), query);
     assertEquals("LBJ-parser-unsupported-expressions", failure.diagnosticId(), query);
   }
 }

@@ -529,6 +529,17 @@ public final class RowReferenceEvaluator {
       }
       return TemporalFunctionReference.evaluate(implementation, arguments, function.type().id());
     }
+    if (MathReference.handles(implementation)) {
+      List<Object> arguments = new ArrayList<>();
+      for (BoundExpression child : function.children()) {
+        Object argument = evaluate(child, row);
+        if (argument == null) {
+          return null;
+        }
+        arguments.add(argument);
+      }
+      return MathReference.evaluate(implementation, arguments);
+    }
     if ((implementation == ScalarImplementation.ADD
             || implementation == ScalarImplementation.SUBTRACT)
         && function.type().id() == LogicalTypeId.DATE

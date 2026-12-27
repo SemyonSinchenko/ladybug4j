@@ -77,6 +77,25 @@ def test_the_memory_tab_lists_the_budget_pools_and_result_holders():
     ]
 
 
+def test_the_memory_tab_shows_the_memory_databases_share():
+    rows = memory_rows(
+        [
+            ("BUDGET", "budget", None, "budget_bytes", 1408 * MIB),
+            ("BUDGET", "budget", None, "total_bytes", 12 * MIB),
+            ("BUDGET", "shared", None, "budget_bytes", 1408 * MIB),
+            ("BUDGET", "shared", None, "total_bytes", 20 * MIB),
+            ("BUDGET", "shared", None, "database_count", 2),
+            ("POOL", "CLIENT_RESULTS", "CLIENT_RESULTS", "current_bytes", 0),
+        ]
+    )
+    assert memory_lines(rows, Shown())[:3] == [
+        "budget 1.4 GiB · query limit ? · reserved 12.0 MiB",
+        "shared by 2 databases: 20.0 MiB / 1.4 GiB",
+        "",
+    ]
+    assert memory_summary(rows) == "memory 12.0 MiB / 1.4 GiB · results 0 B"
+
+
 def test_the_memory_tab_says_when_no_result_is_held():
     lines = memory_lines(memory_rows([("BUDGET", "budget", None, "budget_bytes", MIB)]), Shown())
     assert lines[0] == "budget 1.0 MiB · query limit ? · reserved ?"

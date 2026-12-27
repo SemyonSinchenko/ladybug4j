@@ -63,7 +63,7 @@ class ProposalPlaceholderAuditTest {
         "LBJ-transaction-write-behavior",
         io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction::beginWrite),
     new Row(
-        "hash joins on non-ID keys or of non-INNER type",
+        "hash joins on nested value keys, mismatched key types, or node IDs typed as values",
         "processor",
         "LBJ-processor-hash-join",
         () -> io.github.semyonsinchenko.ladybug4j.processor.join.HashJoin.reject("audit")),

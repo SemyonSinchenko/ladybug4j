@@ -1004,9 +1004,9 @@
 
 # Natively bound queries outside the supported subset (one per unsupported feature).
 - id: unsupported-xor
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID"
-  feature: LBJ-binder-unsupported-expressions
+  note: "bound since change 320; the id keeps its pre-320 name"
 - id: unsupported-starts-with
   intent: bound
   query: "MATCH (p:Person) WHERE p.firstName STARTS WITH \"A\" RETURN p.ID"
@@ -3765,3 +3765,68 @@
   query: "UNWIND $p AS x RETURN x"
   parameters: {"p": {"INT64": 1}}
   span: "$p"
+
+# Change 320: numeric scalar functions and the bitwise operators.
+- id: num-abs-floor-ceil
+  intent: bound
+  query: "MATCH (n:T) RETURN abs(n.i64), abs(n.i8), abs(n.u64), abs(n.f), abs(n.d), floor(n.i32), floor(n.d), ceil(n.f), ceiling(n.d)"
+  schema: float-types
+- id: num-sign
+  intent: bound
+  query: "MATCH (n:T) RETURN sign(n.i64), sign(n.i8), sign(n.d), sign(n.f)"
+  schema: float-types
+- id: num-unary-double
+  intent: bound
+  query: "MATCH (n:T) RETURN sqrt(n.d), cbrt(n.d), ln(n.d), log(n.d), log10(n.d), log2(n.d), sin(n.d), cos(n.d), tan(n.d), cot(n.d), asin(n.d), acos(n.d), atan(n.d), degrees(n.d), radians(n.d), even(n.d)"
+  schema: float-types
+- id: num-unary-cast-arguments
+  intent: bound
+  query: "MATCH (n:T) RETURN sqrt(n.i64), sin(n.f), even(n.i8), ln(n.u64)"
+  schema: float-types
+- id: num-binary
+  intent: bound
+  query: "MATCH (n:T) RETURN atan2(n.d, n.i64), round(n.d, 2), round(n.f, n.i8), pow(n.d, 2), pow(n.i64, 2)"
+  schema: float-types
+- id: num-factorial-bitwise
+  intent: bound
+  query: "MATCH (n:T) RETURN factorial(n.i64), factorial(n.i8), n.i64 & n.i32, n.i64 | 1, n.i8 << 2, n.i64 >> 1, bitwise_xor(n.i64, n.i8)"
+  schema: float-types
+- id: num-pi
+  intent: bound
+  query: "MATCH (n:T) RETURN pi(), n.d * pi()"
+  schema: float-types
+- id: num-fold-rounding
+  intent: bound
+  query: "RETURN abs(-3), abs(-2.5), floor(1.5), floor(-1.5), ceil(-1.5), ceil(1.2), sign(-7), sign(0.0), round(2.5, 0), round(-2.5, 0), round(1.2345, 2), round(1234.5, -2), even(2.5), even(-1.5), even(2.0)"
+  schema: float-types
+- id: num-fold-transcendental
+  intent: bound
+  query: "RETURN sqrt(2.0), cbrt(27.0), ln(1.0), log10(1000.0), log(100.0), log2(8.0), log2(10.0), pi(), degrees(pi()), radians(180.0), sin(1.0), cos(1.0), tan(1.0), cot(1.0), asin(0.5), acos(0.5), atan(1.0), atan2(1.0, 2.0)"
+  schema: float-types
+- id: num-fold-special
+  intent: bound
+  query: "RETURN sqrt(-1.0), ln(0.0), ln(-1.0), log2(0.0), asin(2.0), cot(0.0)"
+  schema: float-types
+- id: num-fold-nan-signs
+  intent: bound
+  query: "RETURN ln(-2.0), log(-2.0), log2(-2.0), acos(2.0), sqrt(-2.0), cbrt(-8.0), sin(1.0 / 0.0), cos(1.0 / 0.0), tan(1.0 / 0.0), cot(1.0 / 0.0), atan2(0.0 / 0.0, 1.0), ln(0.0 / 0.0), sqrt(0.0 / 0.0), floor(0.0 / 0.0), abs(0.0 / 0.0), even(0.0 / 0.0), round(0.0 / 0.0, 1), degrees(0.0 / 0.0)"
+  schema: float-types
+- id: num-fold-integer
+  intent: bound
+  query: "RETURN factorial(5), factorial(20), factorial(0), factorial(-3), 12 & 10, 12 | 3, 1 << 62, -16 >> 2, bitwise_xor(12, 10), 1 << 64, 1 << -1"
+  schema: float-types
+- id: num-fold-abs-overflow
+  intent: overflow-error
+  query: "RETURN abs(CAST(-128 AS INT8))"
+  span: "abs(CAST(-128 AS INT8))"
+  schema: float-types
+- id: num-fold-factorial-overflow
+  intent: beyond-native
+  native-failure: wraps
+  query: "RETURN factorial(21)"
+  schema: float-types
+  note: "native's Factorial::operation multiplies in INT64 without a check and returns -4249290049419214848; Ladybug4j fails with an overflow error (change 320)"
+- id: num-fold-xor
+  intent: bound
+  query: "RETURN true XOR false, true XOR true, null XOR true"
+  schema: float-types

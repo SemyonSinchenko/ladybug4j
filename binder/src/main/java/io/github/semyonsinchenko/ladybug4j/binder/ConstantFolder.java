@@ -74,6 +74,36 @@ public final class ConstantFolder {
               ? new BoundValue.NullValue()
               : arithmetic(function, implementation, arguments.get(0), arguments.get(1));
       case NEGATE -> anyNull ? new BoundValue.NullValue() : negate(function, arguments.get(0));
+      case ABS,
+          FLOOR,
+          CEIL,
+          ROUND,
+          SIGN,
+          SQRT,
+          CBRT,
+          LN,
+          LOG10,
+          LOG2,
+          SIN,
+          COS,
+          TAN,
+          COT,
+          ASIN,
+          ACOS,
+          ATAN,
+          ATAN2,
+          DEGREES,
+          RADIANS,
+          EVEN,
+          FACTORIAL,
+          PI,
+          BITWISE_AND,
+          BITWISE_OR,
+          BITWISE_XOR,
+          BITSHIFT_LEFT,
+          BITSHIFT_RIGHT,
+          XOR ->
+          anyNull ? new BoundValue.NullValue() : NumericFolder.fold(function, arguments);
       case POWER ->
           anyNull
               ? new BoundValue.NullValue()

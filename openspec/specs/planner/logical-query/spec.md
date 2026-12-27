@@ -310,7 +310,7 @@ The plan SHALL support `Accumulate` of type `REGULAR` without a mark, materializ
 - **THEN** it holds only its accumulate type, its flat expressions, child, its spread-rows flag, and schema
 
 ### Requirement: Join kinds
-A hash join SHALL accept every `JoinType` (`INNER`, `LEFT`, `MARK`, `COUNT`), all printable; only a `MARK` join carries a mark expression. A join keyed on a property value is valid in the plan; only physical mapping rejects a value key it cannot execute. A `LEFT` join SHALL require flat probe key groups (factorization flattens them and every build group but one key group), and every build expression it adds to the probe's scope SHALL be nullable.
+A hash join SHALL accept every `JoinType` (`INNER`, `LEFT`, `MARK`, `COUNT`), all printable; only a `MARK` join carries a mark expression. A `LEFT`, `MARK` or `COUNT` join keyed on a property value is valid in the plan, and physical mapping decides which value keys it executes (processor/id-hash-join "Supported hash join shape"); an `INNER` join with a value condition is invalid. A `LEFT` join's value condition from an unnested optional leg SHALL count as the applied equality conjunct of its two keys, in either operand order. A `LEFT` join SHALL require flat probe key groups (factorization flattens them and every build group but one key group), and every build expression it adds to the probe's scope SHALL be nullable.
 
 #### Scenario: Left and mark joins are printable and valid
 - **WHEN** a test constructs a `LEFT` hash join with flat probe keys, and a `MARK` hash join with its mark, and validates them at every checkpoint
@@ -318,7 +318,11 @@ A hash join SHALL accept every `JoinType` (`INNER`, `LEFT`, `MARK`, `COUNT`), al
 
 #### Scenario: Value-keyed mark join
 - **WHEN** a test constructs a `MARK` hash join keyed on a property value and validates it at every checkpoint
-- **THEN** explain renders it and validation succeeds, and only physical mapping rejects its value key
+- **THEN** explain renders it and validation succeeds
+
+#### Scenario: Unnested equality counts as applied
+- **WHEN** `MATCH (a:P) OPTIONAL MATCH (b:P) WHERE b.grp = a.grp AND b.id < 8 RETURN a.id, b.id` is planned
+- **THEN** the equality becomes the `LEFT` join's value condition, the plan passes every checkpoint, and it returns the reference rows
 
 #### Scenario: Mark expression only on a mark join
 - **WHEN** a test constructs a `MARK` join without a mark, or another join type with one

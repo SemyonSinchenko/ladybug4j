@@ -218,8 +218,9 @@ class CapabilitiesTest {
     // comparison, arithmetic and cast kernels (^ is a scalar-only kernel); the 227 INT128, UINT128
     // and decimal kernels; the 26 temporal casts; the 18 exact comparisons between mismatched
     // exact types; the six capped decimal products; the 19 fusable interval comparisons and
-    // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH.
-    assertEquals(574, checked);
+    // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH; the 57 numeric
+    // function kernels (PI() has no operand and is folded).
+    assertEquals(631, checked);
   }
 
   @Test

@@ -178,7 +178,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-api-database-options",
         "ownership": [],
-        "supportedScope": "string keys and values checked at set and at open: memory budget, query memory limit, memory wait timeout, threads, codegen mode, optimizer rules on and off, spill directory and quota, exclusive reads"
+        "supportedScope": "string keys and values checked at set and at open: memory budget, query memory limit, memory wait timeout, threads, codegen mode, optimizer rules on and off, spill directory and quota, exclusive reads; a shared memory budget"
       },
       {
         "area": "api",
@@ -207,6 +207,16 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "column names and Cypher type names; one Arrow reader over the streamed batches through the Arrow C stream export; cancel; close"
+      },
+      {
+        "area": "api",
+        "contract": "SharedMemoryBudget",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-api-shared-memory-budget",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "a memory budget several databases of one process share through their options: size, used bytes and open databases"
       },
       {
         "area": "arrow",
@@ -1416,6 +1426,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "v0.22.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque; shared by the WAL and catalog readers"
+      },
+      {
+        "area": "common",
+        "contract": "SharedMemoryBudget",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-shared-memory-budget",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "an optional lock-free bound over the budgets of several databases of one process: every member reservation also fits it, releases return to it without waiting, and an execution reservation short of it evicts other members' page cache and derived memory before its bounded wait"
       },
       {
         "area": "common",
@@ -4239,7 +4259,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "inner, left, mark and count equi-joins on node internal-ID keys over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat, and a flat left probe that null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe writing a non-null BOOL mark per flat tuple or per selected unflat position (false for a null key), and a flat count probe writing 0 for an unmatched tuple; with a spill directory each build worker's partitions are a spillable consumer whose sealed runs (list payload groups included, chain links rebuilt) spill as Arrow IPC, and the probe plans passes from measured run bytes: below a sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline runs once per group of partitions or sub-partition, each probe tuple decided in one pass and null keys in the first; any other probe, including one in the root pipeline, reads its whole table back and fails with LBJ-processor-memory-limit when it does not fit; joins on other keys, including optional legs and subqueries correlated through a property, are not mapped"
+        "supportedScope": "inner, left, mark and count equi-joins on node internal-ID keys, and left, mark and count equi-joins on scalar value keys of one type from optional legs and subqueries correlated through a property, over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat, and a flat left probe that null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe writing a non-null BOOL mark per flat tuple or per selected unflat position (false for a null key), and a flat count probe writing 0 for an unmatched tuple; with a spill directory each build worker's partitions are a spillable consumer whose sealed runs (list payload groups included, chain links rebuilt) spill as Arrow IPC, and the probe plans passes from measured run bytes: below a sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline runs once per group of partitions or sub-partition, each probe tuple decided in one pass and null keys in the first; any other probe, including one in the root pipeline, reads its whole table back and fails with LBJ-processor-memory-limit when it does not fit; value keys are hashed and compared one probe tuple at a time, without generated key hash stages or run heads; inner joins on value keys, nested or mismatched value keys, and node IDs typed as values are not mapped"
       },
       {
         "area": "processor",

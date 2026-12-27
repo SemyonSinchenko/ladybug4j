@@ -221,6 +221,18 @@ final class ClientTables {
       metrics.add(budgetMetrics[i]);
       values.add(budgetValues[i]);
     }
+    MemoryStatus.SharedBudgetStatus shared = status.shared();
+    if (shared.budgetBytes() > 0) {
+      String[] sharedMetrics = {"budget_bytes", "total_bytes", "database_count"};
+      long[] sharedValues = {shared.budgetBytes(), shared.totalBytes(), shared.databases()};
+      for (int i = 0; i < sharedMetrics.length; i++) {
+        sections.add("BUDGET");
+        names.add("shared");
+        pools.add(null);
+        metrics.add(sharedMetrics[i]);
+        values.add(sharedValues[i]);
+      }
+    }
     String[] poolMetrics = {
       "share_bytes",
       "current_bytes",

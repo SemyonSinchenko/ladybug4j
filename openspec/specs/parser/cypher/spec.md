@@ -166,7 +166,7 @@ A struct literal `{name: expr, ...}` SHALL become `STRUCT_PACK`, each field name
 - **THEN** each named argument is a child in source order that carries its name, and `map` is an ordinary call of the function `MAP`
 
 ### Requirement: Operators, precedence and arithmetic
-Expression trees SHALL follow the pinned grammar: `OR` < `XOR` < `AND` < `NOT` < comparison < string/list/null operators < arithmetic < unary < property/atom. Chained `AND`, `OR`, `XOR` and binary `+`, `-`, `*`, `/`, `%`, `^` MUST build left-deep trees, arithmetic named by the operator symbol with raw name `<left> <op> <right>`. A non-binary comparison chain MUST fail. A unary minus on a non-literal wraps one `NEGATE` per sign; signs on a number literal fold into it.
+Expression trees SHALL follow the pinned grammar: `OR` < `XOR` < `AND` < `NOT` < comparison < `|` < `&` < `<<` and `>>` < `+` and `-` < `*`, `/` and `%` < `^` < string/list/null operators < unary < property/atom. Chained `AND`, `OR`, `XOR`, the bitwise operators and binary `+`, `-`, `*`, `/`, `%`, `^` MUST build left-deep trees with raw name `<left> <op> <right>`: arithmetic named by the operator symbol, and `|`, `&`, `<<`, `>>` as calls of the functions `BITWISE_OR`, `BITWISE_AND`, `BITSHIFT_LEFT` and `BITSHIFT_RIGHT`. A non-binary comparison chain MUST fail. A unary minus on a non-literal wraps one `NEGATE` per sign; signs on a number literal fold into it.
 
 #### Scenario: AND binds tighter than OR
 - **WHEN** `a.x = 1 OR a.y = 2 AND a.z = 3` is parsed
@@ -187,6 +187,10 @@ Expression trees SHALL follow the pinned grammar: `OR` < `XOR` < `AND` < `NOT` <
 #### Scenario: Non-binary comparison
 - **WHEN** `a.x = b.y = c.z` is parsed
 - **THEN** parsing fails with a `ParserException` located at the chained comparison
+
+#### Scenario: Bitwise operators
+- **WHEN** `a.x & 3 | 4`, `a.x << 1 >> 2`, `1 + 2 << 3` and `RETURN [x IN [1,2] | x]` are parsed
+- **THEN** the first is `BITWISE_OR` over `BITWISE_AND(a.x, 3)` and `4`, the second `BITSHIFT_RIGHT` over `BITSHIFT_LEFT(a.x, 1)` and `2`, the third `BITSHIFT_LEFT` over `1 + 2` and `3`, and the last a one-element list holding `BITWISE_OR` over `x IN [1,2]` and `x`, each with native's raw names
 
 ### Requirement: CASE and CAST transformation
 `CASE` SHALL become a parsed case expression holding the optional case operand, the WHEN/THEN alternatives in source order and the optional ELSE, with the raw name derived from the expression's text. `CAST(x AS <type>)` and `CAST(x, y)` SHALL become function `CAST`, whose second child is, for the `AS` form, a `STRING` literal of the native type-name text and, for the comma form, the parsed argument; the raw name is the whole invocation text.
@@ -344,7 +348,7 @@ Accepted input whose construct is not transformed SHALL fail with `UnsupportedSy
 - **THEN** it fails with a `ParserException` and returns no statement
 
 #### Scenario: Unsupported expressions, structures and hints
-- **WHEN** a read query uses a factorial (`RETURN 5!`), a bitwise operator, `LOAD FROM` (also inside a `WITH` part), or a `MATCH` or `OPTIONAL MATCH` join hint
+- **WHEN** a read query uses a factorial (`RETURN 5!`), `LOAD FROM` (also inside a `WITH` part), or a `MATCH` or `OPTIONAL MATCH` join hint
 - **THEN** parsing fails with the feature identifier for that construct (`UNARY_OPERATOR` for the factorial, one join-hint identifier for both clauses) and its span
 
 #### Scenario: Failure before later work
@@ -353,7 +357,11 @@ Accepted input whose construct is not transformed SHALL fail with `UnsupportedSy
 
 #### Scenario: Retired codes
 - **WHEN** the unsupported-syntax entries are listed and the parser corpus runs
-- **THEN** no entry carries a retired name or code (`UNION` 40, `OPTIONAL_MATCH` 42, `UNWIND` 43, `IN_QUERY_CALL` 44, `RECURSIVE_RELATIONSHIP` 61, `ARITHMETIC_OPERATOR` 80, `REGEX_MATCH` 83, `CASE_EXPRESSION` 87, `CAST` 88, `SUBQUERY` 90, `PATTERN_EXPRESSION` 91), `UNARY_OPERATOR` (81) remains for factorial only, and corpus entries for those constructs parse to the committed AST
+- **THEN** no entry carries a retired name or code (`UNION` 40, `OPTIONAL_MATCH` 42, `UNWIND` 43, `IN_QUERY_CALL` 44, `RECURSIVE_RELATIONSHIP` 61, `ARITHMETIC_OPERATOR` 80, `BITWISE_OPERATOR` 82, `REGEX_MATCH` 83, `CASE_EXPRESSION` 87, `CAST` 88, `SUBQUERY` 90, `PATTERN_EXPRESSION` 91), `UNARY_OPERATOR` (81) remains for factorial only, and corpus entries for those constructs parse to the committed AST
+
+#### Scenario: First construct in source order
+- **WHEN** `MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.*, a.ID!` is parsed
+- **THEN** the bitwise operator transforms, and parsing fails with `STAR_PROPERTY_LOOKUP` and the span `.*`, the first unsupported construct in source order
 
 ### Requirement: Parser module boundary
 The parser SHALL depend only on `common` and the ANTLR runtime, and MUST NOT reference catalog, storage, binder, processor or codegen types. Generated ANTLR types MUST NOT appear in any public parser API signature or support entry.

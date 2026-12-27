@@ -555,6 +555,18 @@ public final class CommonContracts {
               + " denied EXECUTION reservation spills through its query's memory plan before and"
               + " during its bounded wait");
 
+  /** A process-level budget several database budgets draw from. */
+  public static final SupportEntry SHARED_MEMORY_BUDGET =
+      implemented(
+          "common",
+          "SharedMemoryBudget",
+          "LBJ-common-shared-memory-budget",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "an optional lock-free bound over the budgets of several databases of one process:"
+              + " every member reservation also fits it, releases return to it without waiting,"
+              + " and an execution reservation short of it evicts other members' page cache and"
+              + " derived memory before its bounded wait");
+
   /** The named pools of the database budget. */
   public static final SupportEntry MEMORY_POOL =
       implemented(
@@ -1047,6 +1059,7 @@ public final class CommonContracts {
         MEMORY_METRICS,
         MEMORY_GOVERNOR,
         MEMORY_MANAGER,
+        SHARED_MEMORY_BUDGET,
         MEMORY_POOL,
         MEMORY_EVICTOR,
         MEMORY_STATUS,

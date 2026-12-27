@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Accumulate;
@@ -1184,6 +1185,7 @@ public final class PlanValidator {
     for (PrimaryKeyScan primaryKey : primaryKeyScans) {
       appliedNames.add(primaryKeyConjunct(primaryKey, expected));
     }
+    collectJoinConditionConjuncts(root, expected, appliedNames);
     List<String> expectedNames = uniqueNames(expected);
     appliedNames.sort(null);
     expectedNames.sort(null);
@@ -1219,6 +1221,7 @@ public final class PlanValidator {
     for (PrimaryKeyScan primaryKey : primaryKeyScans) {
       applied.add(primaryKeyConjunct(primaryKey, all));
     }
+    collectJoinConditionConjuncts(root, all, applied);
     List<String> remaining = uniqueNames(all);
     for (String name : applied) {
       if (!remaining.remove(name)) {
@@ -1254,6 +1257,40 @@ public final class PlanValidator {
       }
     }
     return primaryKey.render();
+  }
+
+  /**
+   * The conjuncts that hash joins apply as value conditions: an unnested optional leg or subquery
+   * turns {@code outer = inner} into the condition {@code (outer, inner)}, in either operand order
+   * of the conjunct. A self condition {@code (e, e)} of a correlated leg applies no conjunct, and a
+   * subquery's mark or count join applies a conjunct of the subquery, not of the statement.
+   */
+  private static void collectJoinConditionConjuncts(
+      LogicalOperator operator, List<BoundExpression> expected, List<String> applied) {
+    if (operator instanceof HashJoin join && join.joinType() == JoinType.LEFT) {
+      for (JoinCondition condition : join.valueConditions()) {
+        if (condition.probeKey().equals(condition.buildKey())) {
+          continue;
+        }
+        String name = condition.probeKey().render() + "=" + condition.buildKey().render();
+        for (BoundExpression conjunct : expected) {
+          List<BoundExpression> children = conjunct.children();
+          if (conjunct.expressionType() == ExpressionType.EQUALS
+              && children.size() == 2
+              && ((children.get(0).equals(condition.probeKey())
+                      && children.get(1).equals(condition.buildKey()))
+                  || (children.get(1).equals(condition.probeKey())
+                      && children.get(0).equals(condition.buildKey())))) {
+            name = conjunct.uniqueName();
+            break;
+          }
+        }
+        applied.add(name);
+      }
+    }
+    for (LogicalOperator child : Subqueries.statementChildren(operator)) {
+      collectJoinConditionConjuncts(child, expected, applied);
+    }
   }
 
   private static void collectPrimaryKeyScans(LogicalOperator operator, List<PrimaryKeyScan> out) {

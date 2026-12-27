@@ -79,7 +79,11 @@ def client_results(database) -> tuple[int, list[str]]:
 def memory_budget(database) -> int:
     """The memory budget of ``database``, from its memory-status table."""
     rows = database.memory_status().to_pylist()
-    [budget] = [row["value"] for row in rows if row["section"] == "BUDGET" and row["metric"] == "budget_bytes"]
+    [budget] = [
+        row["value"]
+        for row in rows
+        if row["section"] == "BUDGET" and row["name"] == "budget" and row["metric"] == "budget_bytes"
+    ]
     return budget
 
 

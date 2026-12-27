@@ -266,7 +266,17 @@ public final class MainContracts {
           Set.of(),
           "string keys and values checked at set and at open: memory budget, query memory limit,"
               + " memory wait timeout, threads, codegen mode, optimizer rules on and off, spill"
-              + " directory and quota, exclusive reads");
+              + " directory and quota, exclusive reads; a shared memory budget");
+
+  /** The public Java API's memory budget shared by several databases. */
+  public static final SupportEntry API_SHARED_MEMORY_BUDGET =
+      implemented(
+          "api",
+          "SharedMemoryBudget",
+          "LBJ-api-shared-memory-budget",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "a memory budget several databases of one process share through their options: size,"
+              + " used bytes and open databases");
 
   /** The public Java API's connection. */
   public static final SupportEntry API_CONNECTION =
@@ -553,6 +563,7 @@ public final class MainContracts {
         BOLT_COLUMN_TYPE,
         API_DATABASE,
         API_DATABASE_OPTIONS,
+        API_SHARED_MEMORY_BUDGET,
         API_CONNECTION,
         API_PREPARED_STATEMENT,
         API_QUERY_RESULT,

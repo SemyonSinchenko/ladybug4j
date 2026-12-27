@@ -611,11 +611,9 @@
   query: "MATCH (a:Person) RETURN -a.ID!"
   feature: UNARY_OPERATOR
   span: "a.ID!"
-- id: unsupported-bitwise-operator
-  intent: unsupported
-  query: "MATCH (a:Person) RETURN a.x | 2"
-  feature: BITWISE_OPERATOR
-  span: "a.x | 2"
+- id: bitwise-operators
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.x | 2, a.x & 3 | 4, a.x << 1 >> 2, 1 + 2 << 3"
 - id: parsed-regex-match
   intent: parsed
   query: "MATCH (a:Person) WHERE a.firstName =~ 'A.*' RETURN a.ID"
@@ -631,11 +629,9 @@
 - id: list-extract-and-slices
   intent: parsed
   query: "RETURN [1,2][-1], [1,2][:], [1,2,3][2..3], [1,2,3][:2], [1,2,3][2:]"
-- id: unsupported-list-comprehension-is-bitwise-or
-  intent: unsupported
+- id: list-comprehension-is-bitwise-or
+  intent: parsed
   query: "RETURN [x IN [1,2] | x]"
-  feature: BITWISE_OPERATOR
-  span: "x IN [1,2] | x"
   note: "the pinned grammar has no comprehension; this is a list holding (x IN [1,2]) | x"
 - id: case-searched
   intent: parsed
@@ -750,6 +746,6 @@
   span: "CREATE (b:Person {ID: 2})"
 - id: unsupported-first-in-source-order
   intent: unsupported
-  query: "MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.ID!"
-  feature: BITWISE_OPERATOR
-  span: "a.x & 1"
+  query: "MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.*, a.ID!"
+  feature: STAR_PROPERTY_LOOKUP
+  span: ".*"

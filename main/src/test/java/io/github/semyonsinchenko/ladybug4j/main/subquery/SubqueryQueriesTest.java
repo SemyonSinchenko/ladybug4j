@@ -475,13 +475,32 @@ class SubqueryQueriesTest {
     return Optional.empty();
   }
 
+  /** Subqueries correlated through a property join on the outer value (mark and count joins). */
   @Test
   void propertyCorrelatedSubquery() {
-    UnsupportedFeatureException failure =
-        assertRejectedBeforeSideEffects(
-            "MATCH (a:P) WHERE EXISTS { MATCH (a)-[:K]->(b:P) WHERE b.grp > a.grp } RETURN a.id",
-            "LBJ-processor-hash-join");
-    assertTrue(failure.getMessage().contains("a.grp"), failure.getMessage());
+    List<String> exists = new ArrayList<>();
+    List<String> notExists = new ArrayList<>();
+    for (int i = 0; i < N; i++) {
+      boolean found = false;
+      for (int b : outs.get(i)) {
+        found |= b % 4 > i % 4;
+      }
+      (found ? exists : notExists).add(row((long) i));
+    }
+    assertRows(
+        "MATCH (a:P) WHERE EXISTS { MATCH (a)-[:K]->(b:P) WHERE b.grp > a.grp } RETURN a.id",
+        exists);
+    assertRows(
+        "MATCH (a:P) WHERE NOT EXISTS { MATCH (a)-[:K]->(b:P) WHERE b.grp > a.grp } RETURN a.id",
+        notExists);
+    List<String> counts = new ArrayList<>();
+    for (long a = 0; a < 12; a++) {
+      counts.add(row(a, 3L));
+    }
+    assertRows(
+        "MATCH (a:P) WHERE a.id < 12 RETURN a.id,"
+            + " COUNT { MATCH (b:P) WHERE b.grp = a.grp AND b.id < 12 }",
+        counts);
   }
 
   /** An uncorrelated subquery joins its keyless aggregate by a cross product. */

@@ -33,6 +33,39 @@ the target tag is the newest released tag whose oracle binary exists, verified h
   I9/I12), but the spec admits only INT64 and SERIAL keys; the contract's index key table (INT64,
   DATE, STRING) disagrees with `storage/native-ladybug` (SERIAL accepted).
 
+## Blocked: maintainer decisions needed (autonomous run, 2026-12-27)
+
+The autonomous run of 2026-12-27 stopped this change before implementation, because its core needs
+the human-owned contract and two decisions only the maintainer can take:
+
+1. **Contract edit.** `format/ladybug-profiles` "Accepted storage profiles" requires that the
+   provider accept "exactly the storage profiles listed in the contract native format table" and
+   that "every version, magic, geometry, and platform check SHALL compare against the contract
+   constants, never a reader's own copy". `NativeFormat.java` holds one `NATIVE_TAG = "v0.22.1"`
+   and one `STORAGE_VERSION = 49L`, and AGENTS.md forbids editing the contract without the
+   maintainer. Every profile beyond 49 therefore needs the maintainer's edit first. Suggested shape
+   (enums and records only, as the contract rules require): an enum `StorageProfile` with one row
+   per accepted profile (tag, storage version, header format version, magic, page size, node-group
+   rows, chunked-node-group rows), the existing scalar constants kept as the v49 row's values or
+   replaced by reads of the row; the codec and index tables gain a "since profile" column only if a
+   profile changes them.
+2. **Which newer release.** Released tags and their storage versions, read from
+   `src/include/storage/storage_version_info.h` at each tag on GitHub on 2026-12-27: `v0.22.3` 49
+   (after `v0.22.1` only a WAL torn-tail read fix, `ec35ca5145`, and CI/version bumps; no format
+   change), `v0.23.0`/`v0.23.1` 53, `v0.24.0`/`v0.24.1` 55 (newest, published 2026-12-23). There is
+   no released storage version 50; "probably v50" (2026-12-26) matches no release. Each tag has 20
+   release assets. Recommendation: a v55 profile (`v0.24.1`) first, since it is what new users
+   write and what the competitor matrix (324) should compare against, then v53; keep v49 as the
+   first profile and its corpus as is.
+3. **WAL and shadow strictness of older profiles** (the open question of 2026-11-01/03 above).
+   Recommendation: keep refusing pending WAL and shadow artifacts for every profile, since the
+   engine never replays a WAL; revisit only with WAL replay.
+
+Also verified: the hash-index checkpoint fix `e38232146` ("keep primary keys findable when one
+checkpoint splits a slot twice") is in `v0.23.0` and later (202 commits ahead) and not in
+`v0.22.3` (diverged), so every v49 file can carry the defect and v53/v55 files written by fixed
+releases cannot. The v49 profile should prefer a rebuilt index once the defect has a repro.
+
 ## What Changes
 
 - A format profile per released storage version, each pinned to a tag, its released binary

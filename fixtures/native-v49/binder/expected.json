@@ -5343,9 +5343,8 @@
     },
     {
       "id": "unsupported-xor",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -21248,6 +21247,789 @@
         "message": "Binder exception: $p has data type INT64 but LIST was expected.",
         "columns": null,
         "rows": null
+      }
+    },
+    {
+      "id": "num-abs-floor-ceil",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN abs(n.i64), abs(n.i8), abs(n.u64), abs(n.f), abs(n.d), floor(n.i32), floor(n.d), ceil(n.f), ceiling(n.d)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ABS(n.i64)",
+            "typeId": 23
+          },
+          {
+            "name": "ABS(n.i8)",
+            "typeId": 26
+          },
+          {
+            "name": "ABS(n.u64)",
+            "typeId": 27
+          },
+          {
+            "name": "ABS(n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "ABS(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "FLOOR(n.i32)",
+            "typeId": 24
+          },
+          {
+            "name": "FLOOR(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "CEIL(n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "CEIL(n.d)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-sign",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN sign(n.i64), sign(n.i8), sign(n.d), sign(n.f)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SIGN(n.i64)",
+            "typeId": 23
+          },
+          {
+            "name": "SIGN(CAST(n.i8, INT64))",
+            "typeId": 23
+          },
+          {
+            "name": "SIGN(n.d)",
+            "typeId": 23
+          },
+          {
+            "name": "SIGN(n.f)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-unary-double",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN sqrt(n.d), cbrt(n.d), ln(n.d), log(n.d), log10(n.d), log2(n.d), sin(n.d), cos(n.d), tan(n.d), cot(n.d), asin(n.d), acos(n.d), atan(n.d), degrees(n.d), radians(n.d), even(n.d)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SQRT(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "CBRT(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "LN(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG2(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "SIN(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "COS(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "TAN(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "COT(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "ASIN(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "ACOS(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "ATAN(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "DEGREES(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "RADIANS(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "EVEN(n.d)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-unary-cast-arguments",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN sqrt(n.i64), sin(n.f), even(n.i8), ln(n.u64)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SQRT(CAST(n.i64, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "SIN(CAST(n.f, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "EVEN(CAST(n.i8, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "LN(CAST(n.u64, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-binary",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN atan2(n.d, n.i64), round(n.d, 2), round(n.f, n.i8), pow(n.d, 2), pow(n.i64, 2)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ATAN2(n.d,CAST(n.i64, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "ROUND(n.d,2)",
+            "typeId": 32
+          },
+          {
+            "name": "ROUND(CAST(n.f, DOUBLE),CAST(n.i8, INT64))",
+            "typeId": 32
+          },
+          {
+            "name": "^(n.d,CAST(2, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "^(CAST(n.i64, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-factorial-bitwise",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN factorial(n.i64), factorial(n.i8), n.i64 & n.i32, n.i64 | 1, n.i8 << 2, n.i64 >> 1, bitwise_xor(n.i64, n.i8)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "FACTORIAL(n.i64)",
+            "typeId": 23
+          },
+          {
+            "name": "FACTORIAL(CAST(n.i8, INT64))",
+            "typeId": 23
+          },
+          {
+            "name": "BITWISE_AND(n.i64,CAST(n.i32, INT64))",
+            "typeId": 23
+          },
+          {
+            "name": "BITWISE_OR(n.i64,1)",
+            "typeId": 23
+          },
+          {
+            "name": "BITSHIFT_LEFT(CAST(n.i8, INT64),2)",
+            "typeId": 23
+          },
+          {
+            "name": "BITSHIFT_RIGHT(n.i64,1)",
+            "typeId": 23
+          },
+          {
+            "name": "BITWISE_XOR(n.i64,CAST(n.i8, INT64))",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-pi",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN pi(), n.d * pi()",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "PI()",
+            "typeId": 32
+          },
+          {
+            "name": "*(n.d,PI())",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-fold-rounding",
+      "intent": "bound",
+      "query": "RETURN abs(-3), abs(-2.5), floor(1.5), floor(-1.5), ceil(-1.5), ceil(1.2), sign(-7), sign(0.0), round(2.5, 0), round(-2.5, 0), round(1.2345, 2), round(1234.5, -2), even(2.5), even(-1.5), even(2.0)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ABS(-3)",
+            "typeId": 23
+          },
+          {
+            "name": "ABS(-2.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "FLOOR(1.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "FLOOR(-1.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "CEIL(-1.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "CEIL(1.200000)",
+            "typeId": 32
+          },
+          {
+            "name": "SIGN(-7)",
+            "typeId": 23
+          },
+          {
+            "name": "SIGN(0.000000)",
+            "typeId": 23
+          },
+          {
+            "name": "ROUND(2.500000,0)",
+            "typeId": 32
+          },
+          {
+            "name": "ROUND(-2.500000,0)",
+            "typeId": 32
+          },
+          {
+            "name": "ROUND(1.234500,2)",
+            "typeId": 32
+          },
+          {
+            "name": "ROUND(1234.500000,-2)",
+            "typeId": 32
+          },
+          {
+            "name": "EVEN(2.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "EVEN(-1.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "EVEN(2.000000)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "3",
+            "2.500000",
+            "1.000000",
+            "-2.000000",
+            "-1.000000",
+            "2.000000",
+            "-1",
+            "0",
+            "3.000000",
+            "-3.000000",
+            "1.230000",
+            "1200.000000",
+            "4.000000",
+            "-2.000000",
+            "2.000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-transcendental",
+      "intent": "bound",
+      "query": "RETURN sqrt(2.0), cbrt(27.0), ln(1.0), log10(1000.0), log(100.0), log2(8.0), log2(10.0), pi(), degrees(pi()), radians(180.0), sin(1.0), cos(1.0), tan(1.0), cot(1.0), asin(0.5), acos(0.5), atan(1.0), atan2(1.0, 2.0)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SQRT(2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "CBRT(27.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LN(1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG(1000.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG(100.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG2(8.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG2(10.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "PI()",
+            "typeId": 32
+          },
+          {
+            "name": "DEGREES(PI())",
+            "typeId": 32
+          },
+          {
+            "name": "RADIANS(180.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "SIN(1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "COS(1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "TAN(1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "COT(1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "ASIN(0.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "ACOS(0.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "ATAN(1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "ATAN2(1.000000,2.000000)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "1.414214",
+            "3.000000",
+            "0.000000",
+            "3.000000",
+            "2.000000",
+            "3.000000",
+            "3.321928",
+            "3.141593",
+            "180.000000",
+            "3.141593",
+            "0.841471",
+            "0.540302",
+            "1.557408",
+            "0.642093",
+            "0.523599",
+            "1.047198",
+            "0.785398",
+            "0.463648"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-special",
+      "intent": "bound",
+      "query": "RETURN sqrt(-1.0), ln(0.0), ln(-1.0), log2(0.0), asin(2.0), cot(0.0)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SQRT(-1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LN(0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LN(-1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG2(0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "ASIN(2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "COT(0.000000)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "-nan",
+            "-inf",
+            "nan",
+            "-inf",
+            "nan",
+            "inf"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-nan-signs",
+      "intent": "bound",
+      "query": "RETURN ln(-2.0), log(-2.0), log2(-2.0), acos(2.0), sqrt(-2.0), cbrt(-8.0), sin(1.0 / 0.0), cos(1.0 / 0.0), tan(1.0 / 0.0), cot(1.0 / 0.0), atan2(0.0 / 0.0, 1.0), ln(0.0 / 0.0), sqrt(0.0 / 0.0), floor(0.0 / 0.0), abs(0.0 / 0.0), even(0.0 / 0.0), round(0.0 / 0.0, 1), degrees(0.0 / 0.0)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LN(-2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG(-2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LOG2(-2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "ACOS(2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "SQRT(-2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "CBRT(-8.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "SIN(/(1.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "COS(/(1.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "TAN(/(1.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "COT(/(1.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "ATAN2(/(0.000000,0.000000),1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LN(/(0.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "SQRT(/(0.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "FLOOR(/(0.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "ABS(/(0.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "EVEN(/(0.000000,0.000000))",
+            "typeId": 32
+          },
+          {
+            "name": "ROUND(/(0.000000,0.000000),1)",
+            "typeId": 32
+          },
+          {
+            "name": "DEGREES(/(0.000000,0.000000))",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "nan",
+            "nan",
+            "nan",
+            "nan",
+            "-nan",
+            "-2.000000",
+            "-nan",
+            "-nan",
+            "-nan",
+            "-nan",
+            "-nan",
+            "-nan",
+            "-nan",
+            "-nan",
+            "nan",
+            "-nan",
+            "-nan",
+            "-nan"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-integer",
+      "intent": "bound",
+      "query": "RETURN factorial(5), factorial(20), factorial(0), factorial(-3), 12 & 10, 12 | 3, 1 << 62, -16 >> 2, bitwise_xor(12, 10), 1 << 64, 1 << -1",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "FACTORIAL(5)",
+            "typeId": 23
+          },
+          {
+            "name": "FACTORIAL(20)",
+            "typeId": 23
+          },
+          {
+            "name": "FACTORIAL(0)",
+            "typeId": 23
+          },
+          {
+            "name": "FACTORIAL(-3)",
+            "typeId": 23
+          },
+          {
+            "name": "BITWISE_AND(12,10)",
+            "typeId": 23
+          },
+          {
+            "name": "BITWISE_OR(12,3)",
+            "typeId": 23
+          },
+          {
+            "name": "BITSHIFT_LEFT(1,62)",
+            "typeId": 23
+          },
+          {
+            "name": "BITSHIFT_RIGHT(-16,2)",
+            "typeId": 23
+          },
+          {
+            "name": "BITWISE_XOR(12,10)",
+            "typeId": 23
+          },
+          {
+            "name": "BITSHIFT_LEFT(1,64)",
+            "typeId": 23
+          },
+          {
+            "name": "BITSHIFT_LEFT(1,-1)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "120",
+            "2432902008176640000",
+            "1",
+            "1",
+            "8",
+            "15",
+            "4611686018427387904",
+            "-4",
+            "6",
+            "1",
+            "-9223372036854775808"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-abs-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN abs(CAST(-128 AS INT8))",
+      "schema": "float-types",
+      "span": {
+        "text": "abs(CAST(-128 AS INT8))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Cannot take the absolute value of -128 within INT8 range.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "num-fold-factorial-overflow",
+      "intent": "beyond-native",
+      "query": "RETURN factorial(21)",
+      "schema": "float-types",
+      "nativeFailure": "wraps",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "FACTORIAL(21)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "-4249290049419214848"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-xor",
+      "intent": "bound",
+      "query": "RETURN true XOR false, true XOR true, null XOR true",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "XOR(True,False)",
+            "typeId": 22
+          },
+          {
+            "name": "XOR(True,True)",
+            "typeId": 22
+          },
+          {
+            "name": "XOR(,True)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False",
+            null
+          ]
+        ]
       }
     }
   ]

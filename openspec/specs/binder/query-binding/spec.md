@@ -317,8 +317,8 @@ A binding failure (a binder error) SHALL raise a `BinderException` (client code 
 An unsupported construct SHALL bind its children first (their errors take precedence), then fail with a stable category: `LBJ-binder-unsupported-expressions`, `LBJ-binder-unsupported-casts` (runtime casts other than those of function/numeric, function/temporal and "BLOB, UUID and JSON binding"), `LBJ-binder-unsupported-types` (see function/nested and function/graph-values) or `LBJ-binder-unsupported-patterns`. The scenarios below and the function capabilities name the current constructs.
 
 #### Scenario: Unsupported expressions
-- **WHEN** `XOR`, a `NULL` row count, a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`), or a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, is bound
-- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery and `WITH length(p) AS l` bind
+- **WHEN** a `NULL` row count, a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`), or a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, or a quantifier whose predicate does not use its variable, is bound
+- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l` and `XOR` bind
 
 #### Scenario: Unsupported casts
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1 AS STRING)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` or `RETURN CAST('1.5' AS DECIMAL(4, 1))` is bound

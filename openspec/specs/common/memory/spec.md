@@ -7,14 +7,14 @@ The database memory budget with its pools, holders, evictors, bounded waits, sta
 ## Requirements
 
 ### Requirement: One database memory budget
-Each open database SHALL own exactly one memory budget. Every engine reservation made on behalf of that database SHALL draw from it, and the sum of all pool usage MUST NOT exceed the budget at any observed instant. No production code path SHALL create a second, independent budget for data-sized memory.
+Each open database SHALL own exactly one memory budget. Every engine reservation made on behalf of that database SHALL draw from it, and the sum of all pool usage MUST NOT exceed the budget at any observed instant. No production code path SHALL create a second, independent budget for data-sized memory. A database MAY also draw from one process-level shared budget ("Shared process budget"); that budget bounds several database budgets together and is not a second budget of the database.
 
 #### Scenario: Budget holds under concurrent queries
 - **WHEN** several connections of one database run queries concurrently whose combined demand exceeds the budget
 - **THEN** the total reserved across all pools never exceeds the budget at any sampled instant, and every query either completes or fails with the managed memory error
 
 #### Scenario: Databases are independent
-- **WHEN** two databases are open in one process
+- **WHEN** two databases are open in one process without a shared budget
 - **THEN** each has its own budget, and a reservation in one never counts against or waits on the other
 
 ### Requirement: Budget size and named pools
@@ -138,7 +138,7 @@ Small allocations SHALL be admitted without a process-wide monitor from bounded 
 - **THEN** current, reserved, and credit bytes are zero and the governor's totals reconcile with the per-owner allocations
 
 ### Requirement: Memory status
-`memoryStatus()` SHALL be a non-blocking immutable snapshot of the budget, the effective per-query limit, Arrow-export copy bytes (interop and per reason), per pool its share, current, high-water, evictions, evicted bytes, denials, waits, and wait time, and the holders with name, pool, and bytes. A separate section SHALL report JVM heap, metaspace, and code cache (used, committed, heap maximum), never added to the budget, and unknown when the JVM does not report one.
+`memoryStatus()` SHALL be a non-blocking immutable snapshot of the budget, the effective per-query limit, Arrow-export copy bytes (interop and per reason), per pool its share, current, high-water, evictions, evicted bytes, denials, waits, and wait time, and the holders with name, pool, and bytes, and, for a database drawing from a shared budget, that budget's size, the bytes all its member databases reserve, and the number of open members. A separate section SHALL report JVM heap, metaspace, and code cache (used, committed, heap maximum), never added to the budget, and unknown when the JVM does not report one.
 
 #### Scenario: Status after a query
 - **WHEN** a query that allocated execution memory completes and its result is closed
@@ -474,3 +474,30 @@ Every native buffer of the engine (owners, region chunks, spill-unit buffers, pa
 #### Scenario: No Arrow Java in the engine
 - **WHEN** the module descriptors and the runtime classpath of the engine modules are inspected
 - **THEN** no engine module requires an `org.apache.arrow` module, and only the `arrow` adapter's runtime classpath holds an Arrow artifact
+
+### Requirement: Shared process budget
+A process-level shared budget SHALL be an optional bound over the budgets of several databases of one process: each member database keeps its own budget, pools, holders and status, its budget is the smaller of its configured budget and the shared budget, and every reservation it admits SHALL also be counted in the shared budget, so the bytes of all members never exceed the shared budget at any observed instant. A reservation SHALL be admitted only when it fits both its database budget (and, for an evictable pool, the pool's share) and the shared budget; a release SHALL return its bytes to both without a lock and without waiting. A non-evictable reservation that does not fit the shared budget SHALL first ask its own database's evictors for the shortfall, as in "Execution evicts before waiting", then the evictable pools of the other members in the order they joined, and then wait as in "Bounded waits with managed denial", where a release in any member can end the wait. An evictable reservation that does not fit the shared budget SHALL be denied at once without evicting any member's memory. A database SHALL join the shared budget when its budget is created and leave it when its budget closes; bytes a closed member still holds, such as live exports, SHALL stay counted until they are released. The managed memory error of a member SHALL also name the shared budget and its free bytes. The shared budget has no close.
+
+#### Scenario: Members together stay within the shared budget
+- **WHEN** two databases with budgets of 800 bytes share a budget of 1,000 bytes, the first holds 700 execution bytes, and the second reserves 400 and then 300 execution bytes
+- **THEN** the 400-byte reservation is denied with the managed memory error naming the shared budget of 1,000 bytes and 300 free bytes and leaves no bytes reserved, the 300-byte reservation succeeds, and the shared total is 1,000 bytes
+
+#### Scenario: Execution evicts another member's cache
+- **WHEN** two members of a 1,000-byte shared budget hold 400 unpinned page-cache bytes (first) and 300 execution plus 100 unpinned derived bytes (second), and the second reserves 450 execution bytes
+- **THEN** the second's derived bytes are evicted first, then 150 bytes of the first's cache, the first's page-cache eviction count and evicted bytes grow by one and 150, and the reservation succeeds without waiting
+
+#### Scenario: A cache reservation does not evict another member
+- **WHEN** the shared budget cannot fit a page-cache reservation of one member while another member holds unpinned cache bytes
+- **THEN** the reservation is denied at once, its pool's denial count grows, and the other member's cache keeps its bytes
+
+#### Scenario: A release in one member ends a wait in another
+- **WHEN** a member's execution reservation waits for the shared budget and another member releases enough bytes
+- **THEN** the wait ends with the reservation admitted within one poll interval
+
+#### Scenario: Membership follows the database
+- **WHEN** a member closes while one of its results is a live export, and the export is released later
+- **THEN** the member count drops at close, the export's bytes stay in the shared total until the release, and then return
+
+#### Scenario: Databases share a budget through the API
+- **WHEN** two databases are opened through the Java API with one shared budget of 256 MiB and each runs a query
+- **THEN** the budget reports two databases and at most 256 MiB used while they run, one database after the first closes, and no database and 0 bytes after both close; a shared budget below the minimum database budget fails with `LBJ-client-invalid-argument`

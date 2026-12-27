@@ -742,19 +742,51 @@ class OptionalMatchQueriesTest {
     assertRows("MATCH (a:P) OPTIONAL MATCH (b:O) WHERE b.id = 7 RETURN a.id, b.id", unmatched);
   }
 
+  /** A leg correlated through a property: the left join is keyed on the outer value. */
   @Test
-  void nonIdKeyRejected() {
-    UnsupportedFeatureException failure =
-        assertRejectedBeforeSideEffects(
-            "MATCH (a:P) OPTIONAL MATCH (a)-[:K]->(b:P) WHERE b.grp > a.grp RETURN a.id, b.id",
-            "LBJ-processor-hash-join");
-    assertTrue(failure.getMessage().contains("a.grp"), failure.getMessage());
-    // A leg correlated only through an outer property shares no node: native plans the expressions
-    // scan as a cross-product input of the leg, and the left join's value key fails first.
-    UnsupportedFeatureException propertyOnly =
-        assertRejectedBeforeSideEffects(
-            "MATCH (a:P) OPTIONAL MATCH (b:P) WHERE b.grp > a.grp RETURN a.id, b.id",
-            "LBJ-processor-hash-join");
-    assertTrue(propertyOnly.getMessage().contains("a.grp"), propertyOnly.getMessage());
+  void legsCorrelatedThroughAPropertyJoinOnItsValue() {
+    List<String> expected = new ArrayList<>();
+    for (int i = 0; i < N; i++) {
+      Long b = knows(i);
+      // b's group exceeds a's unless a's group is 3 (b = a + 1; N is a multiple of 4).
+      expected.add(row((long) i, b != null && i % 4 != 3 ? b : null));
+    }
+    assertRows(
+        "MATCH (a:P) OPTIONAL MATCH (a)-[:K]->(b:P) WHERE b.grp > a.grp RETURN a.id, b.id",
+        expected);
+    // A leg correlated only through an outer property shares no node, and an equality between
+    // the outer and the inner property unnests into the join key itself.
+    List<String> greater = new ArrayList<>();
+    List<String> equal = new ArrayList<>();
+    for (long a = 0; a < 8; a++) {
+      boolean any = false;
+      for (long b = 0; b < 8; b++) {
+        if (b % 4 > a % 4) {
+          greater.add(row(a, b));
+          any = true;
+        }
+        if (b % 4 == a % 4) {
+          equal.add(row(a, b));
+        }
+      }
+      if (!any) {
+        greater.add(row(a, null));
+      }
+    }
+    assertRows(
+        "MATCH (a:P) WHERE a.id < 8 OPTIONAL MATCH (b:P) WHERE b.grp > a.grp AND b.id < 8"
+            + " RETURN a.id, b.id",
+        greater);
+    assertRows(
+        "MATCH (a:P) WHERE a.id < 8 OPTIONAL MATCH (b:P) WHERE b.grp = a.grp AND b.id < 8"
+            + " RETURN a.id, b.id",
+        equal);
+    // A STRING key, and an outer value no build row has.
+    assertRows(
+        "MATCH (o:O) OPTIONAL MATCH (p:O) WHERE p.name = o.name RETURN o.id, p.id",
+        List.of(row(0L, 0L), row(1L, 1L)));
+    assertRows(
+        "MATCH (o:O) OPTIONAL MATCH (p:O) WHERE p.name = concat(o.name, 'x') RETURN o.id, p.id",
+        List.of(row(0L, null), row(1L, null)));
   }
 }

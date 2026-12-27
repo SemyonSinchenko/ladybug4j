@@ -59,4 +59,4 @@ The database gains one relationship table, `FOLLOWS(FROM P TO P, MANY_MANY)`, af
   - a nested `EXISTS`, empty subqueries, a negated and a plain pattern expression;
   - the null-extended correlated node;
   - the LSQB q8 and q9 shapes, which return 9 and 6.
-- `subquery-property-correlated` returns native's rows, while Ladybug4j fails at mapping with `LBJ-processor-hash-join` (value-keyed joins, maintainer decision of change 117).
+- `subquery-property-correlated` returns native's rows; Ladybug4j matches them through a value-keyed mark join (change 321; it failed at mapping with `LBJ-processor-hash-join` before).

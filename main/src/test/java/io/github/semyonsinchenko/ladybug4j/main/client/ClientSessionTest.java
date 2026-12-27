@@ -645,7 +645,8 @@ class ClientSessionTest {
         new String[0],
         new String[0],
         "",
-        0L);
+        0L,
+        false);
   }
 
   /**
@@ -754,7 +755,8 @@ class ClientSessionTest {
             new String[0],
             new String[0],
             "",
-            0L);
+            0L,
+            false);
     Database database = session.database();
     long handle = session.prepare(FILTER_QUERY, 0);
     session.run(handle);
@@ -799,7 +801,8 @@ class ClientSessionTest {
                 new String[0],
                 new String[0],
                 "",
-                0L));
+                0L,
+                false));
     Path garbage = directory.resolve("garbage-db");
     Files.write(garbage, new byte[64 * 1024]);
     fails(
@@ -813,7 +816,8 @@ class ClientSessionTest {
                 new String[0],
                 new String[0],
                 "",
-                0L));
+                0L,
+                false));
     fails(
         ClientErrorCodes.OPEN,
         () ->
@@ -825,7 +829,8 @@ class ClientSessionTest {
                 new String[0],
                 new String[0],
                 "",
-                0L));
+                0L,
+                false));
     fails(
         ClientErrorCodes.INVALID_ARGUMENT,
         () ->
@@ -837,7 +842,8 @@ class ClientSessionTest {
                 new String[0],
                 new String[0],
                 "",
-                0L));
+                0L,
+                false));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.over(null));
   }
 

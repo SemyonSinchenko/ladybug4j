@@ -206,6 +206,7 @@ native counterpart to claim.
 | `LBJ-common-copy-reason` | `common.CopyReason` | JVM-specific (no native counterpart) | stable DECODE/COMPACT/INTEROP/SPILL/GROW attribution; unattributed copies are impossible |
 | `LBJ-common-memory-governor` | `common.MemoryGovernor` | JVM-specific (native memory-limit analog) | hard byte limit admitted by compare-and-set on one outstanding total, then reserved from the database budget through its holder; reserves complete aligned targets before allocation; chooses the segment lifetime mode |
 | `LBJ-common-memory-manager` | `common.MemoryManager` | `BufferManager`/`MemoryManager` budget of `src/include/storage/buffer_manager` | one lock-free database budget: named holders, per-pool accounting, eviction then bounded polling waits, status, leak report at close |
+| `LBJ-common-shared-memory-budget` | `common.SharedMemoryBudget` | JVM-specific (native has one buffer manager per database and no process-level budget) | optional lock-free process-level bound over several database budgets; cross-member eviction for execution shortfalls |
 | `LBJ-common-memory-planner` | `common.spill.MemoryPlanner` | JVM-specific (native spills only bulk-load node groups) | max-min fair grants of spillable consumers from measured bytes; denied reservations spill sealed runs on their own thread |
 | `LBJ-common-query-memory-plan` | `common.spill.QueryMemoryPlan` | JVM-specific (no native counterpart) | one execution's consumers, pinned bytes, spill directory and spill hook |
 | `LBJ-common-spill-hook` | `common.SpillHook` | JVM-specific (no native counterpart) | what a denied reservation calls to spill before it fails or waits |
@@ -386,6 +387,7 @@ native counterpart to claim.
 | `LBJ-api-connection` | `api.Connection` | JVM-specific (native `src/include/main/connection.h` is the closest surface) | public Java connection facade |
 | `LBJ-api-database` | `api.Database` | JVM-specific (native `src/include/main/database.h` is the closest surface) | public Java database facade with startup validation |
 | `LBJ-api-database-options` | `api.DatabaseOptions` | JVM-specific (native `src/include/main/db_config.h` is the closest surface) | string-keyed open options checked by the client's option code |
+| `LBJ-api-shared-memory-budget` | `api.SharedMemoryBudget` | JVM-specific (no native counterpart) | a memory budget several databases of one process share through their options |
 | `LBJ-api-prepared-statement` | `api.PreparedStatement` | JVM-specific (native `src/include/main/prepared_statement.h` is the closest surface) | public Java prepared statement facade |
 | `LBJ-api-query-parameters` | `api.QueryParameters` | JVM-specific | public Java parameter values over the engine's typed values |
 | `LBJ-api-query-result` | `api.QueryResult` | JVM-specific (native `src/include/main/query_result.h` is the closest surface) | column names and types, one Arrow reader over the C stream export |

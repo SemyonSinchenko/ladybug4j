@@ -23,8 +23,9 @@ def test_the_table_has_the_budget_and_the_client_results_pool(jvm):
         table = database.memory_status()
     assert table.column_names == ["section", "name", "pool", "metric", "value"]
     rows = table.to_pylist()
-    budget = [row for row in rows if row["section"] == "BUDGET" and row["metric"] == "budget_bytes"]
-    assert [row["value"] for row in budget] == [_memory.split(SESSION_MAX_MEMORY).data_budget]
+    budget = [(row["name"], row["value"]) for row in rows if row["section"] == "BUDGET" and row["metric"] == "budget_bytes"]
+    data_budget = _memory.split(SESSION_MAX_MEMORY).data_budget
+    assert budget == [("budget", data_budget), ("shared", data_budget)]
     pool = [
         row
         for row in rows
@@ -58,3 +59,22 @@ def test_a_closed_database_raises(jvm):
     with pytest.raises(ladybug4j.Ladybug4jError) as raised:
         database.memory_status()
     assert raised.value.code == "LBJ-python-database-closed"
+
+
+def shared_rows(database) -> dict[str, int]:
+    rows = database.memory_status().to_pylist()
+    return {row["metric"]: row["value"] for row in rows if row["section"] == "BUDGET" and row["name"] == "shared"}
+
+
+def test_the_databases_of_the_process_share_its_data_budget(jvm):
+    data_budget = _memory.split(SESSION_MAX_MEMORY).data_budget
+    with ladybug4j.Database(BULK_DB) as first:
+        alone = shared_rows(first)["database_count"]
+        with ladybug4j.Database(BULK_DB) as second:
+            result = ladybug4j.Connection(second).execute(BULK_QUERY)
+            rows = shared_rows(first)
+            assert rows["budget_bytes"] == data_budget
+            assert rows["database_count"] == alone + 1
+            assert 0 < rows["total_bytes"] <= data_budget
+            result.close()
+        assert shared_rows(first)["database_count"] == alone

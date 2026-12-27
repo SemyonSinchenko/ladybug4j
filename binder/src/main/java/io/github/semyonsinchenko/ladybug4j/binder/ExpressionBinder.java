@@ -310,13 +310,13 @@ final class ExpressionBinder {
     return switch (parsed.type()) {
       case AND -> bindAnd(children, parsed.span());
       case OR -> bindBoolean(ExpressionType.OR, children, parsed.span());
+      case XOR -> bindBoolean(ExpressionType.XOR, children, parsed.span());
       case NOT -> bindNot(children.get(0), parsed.span());
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
       case IS_NOT_NULL -> bindNullTest(ExpressionType.IS_NOT_NULL, children.get(0), parsed.span());
       case IS_NULL -> bindNullTest(ExpressionType.IS_NULL, children.get(0), parsed.span());
-      case XOR,
-          PROPERTY,
+      case PROPERTY,
           LITERAL,
           STAR,
           VARIABLE,

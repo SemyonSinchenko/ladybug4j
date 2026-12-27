@@ -194,7 +194,8 @@ public final class Database implements AutoCloseable {
         new MemoryManager(
             options.memoryBudgetBytes(),
             options.queryMemoryLimitBytes(),
-            options.memoryWaitTimeout()),
+            options.memoryWaitTimeout(),
+            options.sharedBudget()),
         () -> {});
   }
 

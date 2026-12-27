@@ -48,7 +48,7 @@ Scalar overloads SHALL resolve by cast-cost matching and tie-breaking (function/
 - **THEN** binding fails with the stable unsupported-feature diagnostic for casts
 
 ### Requirement: Implemented scalar operators
-The registry SHALL implement the six comparisons over `BOOL`, integer, `SERIAL`, 128-bit, `DECIMAL`, floating, `DATE`, timestamp, `INTERVAL`, `STRING` and `INTERNAL_ID`; three-valued `AND`, `OR`, `NOT`; `IS_NULL`, `IS_NOT_NULL`; `CONTAINS`, `STARTS_WITH`, `ENDS_WITH`; `+ - * / %`, `NEGATE` over integer, `SERIAL`, 128-bit and floating types, decimal `+ - * %`, `NEGATE`, `^` over `DOUBLE`, and the casts and operators of function/numeric and function/temporal. `XOR` and others MUST fail.
+The registry SHALL implement the six comparisons over `BOOL`, integer, `SERIAL`, 128-bit, `DECIMAL`, floating, `DATE`, timestamp, `INTERVAL`, `STRING` and `INTERNAL_ID`; three-valued `AND`, `OR`, `NOT`; `XOR` over `BOOL`, null when either operand is null; `IS_NULL`, `IS_NOT_NULL`; `CONTAINS`, `STARTS_WITH`, `ENDS_WITH`; `+ - * / %`, `NEGATE` over integer, `SERIAL`, 128-bit and floating types, decimal `+ - * %`, `NEGATE`, `^` over `DOUBLE`, and the casts, functions and operators of function/numeric and function/temporal. Other operators MUST fail.
 
 #### Scenario: Aggregate result comparison
 - **WHEN** `COUNT(p.ID) > 0` is bound
@@ -70,9 +70,9 @@ The registry SHALL implement the six comparisons over `BOOL`, integer, `SERIAL`,
 - **WHEN** `RETURN 2 ^ 3, n.f ^ 2` is bound with a `FLOAT` property `f`
 - **THEN** each item binds the `DOUBLE` overload of `^` over operands cast to `DOUBLE` and is typed `DOUBLE`
 
-#### Scenario: Unsupported operator
-- **WHEN** a parsed query uses `XOR`
-- **THEN** binding fails with the stable unsupported-feature diagnostic naming the operator
+#### Scenario: XOR
+- **WHEN** `MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID` is bound, `RETURN true XOR false, true XOR true, null XOR true` is folded, and `p.id > 1 XOR p.id % 2 = 1` filters ids 0 to 3
+- **THEN** the predicate is the `XOR` function over two `BOOL` operands, the folded values are true, false and null, and the filter keeps ids 1 and 2
 
 ### Requirement: Implemented aggregate overloads
 The registry SHALL bind, with and without `DISTINCT`: `SUM` and `AVG` over every integer type `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`; `MIN` and `MAX` over those plus `BOOL`, `DATE`, each timestamp type, `INTERVAL`, `STRING`. Result types: `SUM` `INT128` over signed, `UINT128` over unsigned, `DOUBLE` over floating; `AVG` `DOUBLE`; `MIN`/`MAX` the argument type; all nullable. `COUNT` also binds over `DECIMAL`; `COUNT`, `COUNT_STAR` are non-nullable `INT64`.

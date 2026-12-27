@@ -112,20 +112,9 @@ def test_every_capture_is_compared():
     assert len(CAPTURE_LABELS) == len(set(CAPTURE_LABELS)) == len(INDEX["captures"])
 
 
-# The subquery correlated through a property: native returns its rows, while Ladybug4j fails at
-# mapping, because value-keyed joins are not supported yet.
-VALUE_KEYED_SUBQUERY = "subquery-property-correlated"
-
-
 @pytest.mark.parametrize("label", CAPTURE_LABELS)
 def test_grid_cells_equal_the_native_shell_text(graph, label):
     query, rows = captured(label)
-    if label == VALUE_KEYED_SUBQUERY:
-        # The hash-join support entry is PARTIAL, so its diagnostic is a plain Ladybug4jError.
-        with pytest.raises(ladybug4j.Ladybug4jError) as raised:
-            ladybug4j.Connection(graph).execute(query).get_as_arrow()
-        assert raised.value.code == "LBJ-processor-hash-join"
-        return
     table = ladybug4j.Connection(graph).execute(query).get_as_arrow()
     if label == "path-likes-acyclic":
         # Native v0.22.1 ACYCLIC never compares a path's end nodes, so it also returns paths that
@@ -166,14 +155,14 @@ def test_optional_captures_agree_with_one_and_three_workers(jvm, threads):
 
 
 SUBQUERY_LABELS = [
-    label for label in CAPTURE_LABELS if label.startswith("subquery-") and label != VALUE_KEYED_SUBQUERY
+    label for label in CAPTURE_LABELS if label.startswith("subquery-")
 ]
 
 
 @pytest.mark.parametrize("threads", [1, 3])
 def test_subquery_captures_agree_with_one_and_three_workers(jvm, threads):
     # Captured subquery queries, compared as multisets.
-    assert len(SUBQUERY_LABELS) == 12, SUBQUERY_LABELS
+    assert len(SUBQUERY_LABELS) == 13, SUBQUERY_LABELS
     with ladybug4j.Database(GRAPH_DB, threads=threads) as database, ladybug4j.Connection(database) as connection:
         for label in SUBQUERY_LABELS:
             query, rows = captured(label)

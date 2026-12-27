@@ -2817,3 +2817,13 @@ Scope: AWS c7i.4xlarge host A, C1E/C6 off, interpreted, warm, head session `head
 | 8 | 0.29 ms | 2.43 ms | 0.12 |
 
 List entries per execution (exact): 21,518 one-sided, 330 bidirectional.
+
+### 316 — heap share of the process memory limit (2026-12-27)
+Scope: maintainer laptop, dev container, JDK 25 G1, Python package, LSQB SF1 native v49 (`sf1.lbdb`), interpreted, default rules, one run per query after one open, heap peaks after a forced GC per query; a correctness probe, not a benchmark. Queries LSQB q1, q2, q4, q5, q6, q7 and an ORDER BY ... LIMIT 100,000 over `Message`.
+
+| Process limit | Heap (-Xmx) | Data budget | Old gen peak | Eden peak | Execution high water |
+|---|---|---|---|---|---|
+| 1 GiB | 256 MiB | 640 MiB | 11-22 MiB | 4-90 MiB | 66-632 MiB (q6 denied) |
+| 4 GiB | 1 GiB | 2,944 MiB | 7-22 MiB | 5-170 MiB | 66-1,650 MiB |
+
+The split (a quarter within 256 MiB..8 GiB) was kept: the run covers neither code generation, nor many connections, nor large string results, nor the TUI. Re-open with a run that covers those at the target scales.

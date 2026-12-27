@@ -789,24 +789,26 @@ public final class ProcessorContracts {
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
-          "inner, left, mark and count equi-joins on node internal-ID keys over the shared hash"
-              + " table: a"
+          "inner, left, mark and count equi-joins on node internal-ID keys, and left, mark and"
+              + " count equi-joins on scalar value keys of one type from optional legs and"
+              + " subqueries correlated through a property, over the shared hash table: a"
               + " hash-partitioned build merged per partition without copies, 64-bit entry"
-              + " references, a direct-address or per-partition tag-filtered chained table"
-              + " chosen once from exact build facts, first-match unflat and one-match-per-batch"
-              + " flat probes, list payload groups restored unflat, and a flat left probe that"
+              + " references, a direct-address or per-partition tag-filtered chained table chosen"
+              + " once from exact build facts, first-match unflat and one-match-per-batch flat"
+              + " probes, list payload groups restored unflat, and a flat left probe that"
               + " null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe"
               + " writing a non-null BOOL mark per flat tuple or per selected unflat position"
-              + " (false for a null key), and a flat count probe writing 0 for an unmatched"
-              + " tuple; with a spill directory each build worker's partitions are a spillable"
-              + " consumer whose sealed runs (list payload groups included, chain links rebuilt)"
-              + " spill as Arrow IPC, and the probe plans passes from measured run bytes: below a"
-              + " sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline"
-              + " runs once per group of partitions or sub-partition, each probe tuple decided in"
-              + " one pass and null keys in the first; any other probe, including one"
-              + " in the root pipeline, reads its whole table back and fails with"
-              + " LBJ-processor-memory-limit when it does not fit; joins on other keys, including"
-              + " optional legs and subqueries correlated through a property, are not mapped");
+              + " (false for a null key), and a flat count probe writing 0 for an unmatched tuple;"
+              + " with a spill directory each build worker's partitions are a spillable consumer"
+              + " whose sealed runs (list payload groups included, chain links rebuilt) spill as"
+              + " Arrow IPC, and the probe plans passes from measured run bytes: below a sink over"
+              + " a repeatable source with no LIMIT or SKIP under the probe the pipeline runs once"
+              + " per group of partitions or sub-partition, each probe tuple decided in one pass"
+              + " and null keys in the first; any other probe, including one in the root pipeline,"
+              + " reads its whole table back and fails with LBJ-processor-memory-limit when it does"
+              + " not fit; value keys are hashed and compared one probe tuple at a time, without"
+              + " generated key hash stages or run heads; inner joins on value keys, nested or"
+              + " mismatched value keys, and node IDs typed as values are not mapped");
 
   /** HashTable: the one off-heap, hash-partitioned hash table of the processor. */
   public static final SupportEntry HASH_TABLE =

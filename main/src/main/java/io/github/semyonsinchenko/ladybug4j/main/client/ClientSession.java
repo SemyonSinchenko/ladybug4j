@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SharedMemoryBudget;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.model.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
@@ -77,6 +78,13 @@ public final class ClientSession implements AutoCloseable {
    */
   private static final AtomicLong SESSION_IDS = new AtomicLong();
 
+  /**
+   * The memory budget every session opened with {@code shareProcessBudget} shares; set once, by the
+   * first such open, and guarded by the class lock. One process embeds one client (the Python
+   * package), whose databases all share its process memory limit.
+   */
+  private static SharedMemoryBudget processBudget;
+
   private final long sessionId;
   private final Database database;
   private final boolean ownsDatabase;
@@ -132,12 +140,15 @@ public final class ClientSession implements AutoCloseable {
    *     keeps the rules of {@link #defaultOptimizerRules()} on
    * @param spillDirectory the spill directory; empty for spilling off
    * @param maxSpillBytes the spill quota in bytes; 0 for no quota; requires a spill directory
+   * @param shareProcessBudget whether the database also draws from the process budget that every
+   *     session opened with it shares; the first such open sizes that budget at {@code
+   *     memoryBudgetBytes}, and every later one must pass the same size
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
    *     budget below the minimum, a negative worker count, another mode name, a null, unknown or
    *     repeated rule name, a rule both switched on and off, a spill directory that is a file or
-   *     cannot be created, a negative quota, or a quota without a directory; {@link
-   *     ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or an unsupported or malformed
-   *     file. Nothing stays open
+   *     cannot be created, a negative quota, a quota without a directory, or a shared budget size
+   *     other than the process budget's; {@link ClientErrorCodes#OPEN} for a pending WAL or shadow
+   *     artifact or an unsupported or malformed file. Nothing stays open
    */
   public static ClientSession open(
       String databasePath,
@@ -147,7 +158,8 @@ public final class ClientSession implements AutoCloseable {
       String[] optimizerRules,
       String[] disabledOptimizerRules,
       String spillDirectory,
-      long maxSpillBytes) {
+      long maxSpillBytes,
+      boolean shareProcessBudget) {
     if (databasePath == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database path is null");
     }
@@ -166,6 +178,9 @@ public final class ClientSession implements AutoCloseable {
             disabledOptimizerRules,
             spillDirectory,
             maxSpillBytes);
+    if (shareProcessBudget) {
+      options = options.withSharedBudget(processBudget(memoryBudgetBytes));
+    }
     Database database = OpenOptions.open(path.toString(), options);
     try {
       return new ClientSession(nextSessionId(), database, true);
@@ -198,6 +213,29 @@ public final class ClientSession implements AutoCloseable {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database is null");
     }
     return new ClientSession(nextSessionId(), database, false);
+  }
+
+  /**
+   * The process budget of sessions opened with {@code shareProcessBudget}, created by the first of
+   * them at {@code bytes}.
+   */
+  private static SharedMemoryBudget processBudget(long bytes) {
+    SharedMemoryBudget budget;
+    synchronized (ClientSession.class) {
+      if (processBudget == null) {
+        processBudget = new SharedMemoryBudget(bytes);
+      }
+      budget = processBudget;
+    }
+    if (budget.budgetBytes() != bytes) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          "the process memory budget is "
+              + budget.budgetBytes()
+              + " bytes; a database sharing it cannot ask for "
+              + bytes);
+    }
+    return budget;
   }
 
   private static long nextSessionId() {

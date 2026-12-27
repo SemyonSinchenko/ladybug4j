@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
@@ -129,9 +128,7 @@ class ListTransformTest {
 
   @Test
   void bracketComprehensionIsAListOfABitwiseOr() {
-    UnsupportedSyntaxException failure =
-        assertThrows(
-            UnsupportedSyntaxException.class, () -> Parser.parseQuery("RETURN [x IN [1,2] | x]"));
-    assertEquals(UnsupportedSyntax.BITWISE_OPERATOR, failure.feature());
+    // Native parses [x IN [1,2] | x] as a one-element list of (x IN [1,2]) | x.
+    assertEquals("x IN [1,2] | x", Parsed.returned("[x IN [1,2] | x]").children().get(0).rawName());
   }
 }

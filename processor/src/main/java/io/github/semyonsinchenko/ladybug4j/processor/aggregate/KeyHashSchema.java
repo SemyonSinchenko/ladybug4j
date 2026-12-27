@@ -97,7 +97,8 @@ public record KeyHashSchema(
           steps(simple.aggregates()),
           simple.fusableArguments());
     }
-    if (operator instanceof HashJoinBuild build) {
+    // A build keyed on values hashes through the interpreted key shapes.
+    if (operator instanceof HashJoinBuild build && build.idKeys()) {
       return new KeyHashSchema(
           build.id(),
           Kind.JOIN_BUILD,

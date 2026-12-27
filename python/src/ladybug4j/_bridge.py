@@ -185,11 +185,13 @@ def open_session(
     disabled_optimizer_rules: list[str] | None = None,
     spill_dir: str = "",
     max_spill: int = 0,
+    share_process_budget: bool = True,
 ) -> Session:
     """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
     default), a Java codegen mode name such as ``EAGER``, the built-in optimizer rule names to
     switch on and to switch off, the spill directory (empty for spilling off), and the spill quota in bytes (0
-    for none)."""
+    for none). With ``share_process_budget`` the database also draws from the one budget all
+    such databases of the process share, sized by the first of them."""
     import jpype
 
     rules = jpype.JArray(jpype.JString)(optimizer_rules)
@@ -197,7 +199,15 @@ def open_session(
     return Session(
         call(
             lambda: _client_session().open(
-                path, memory_budget, threads, codegen, rules, disabled, spill_dir, jpype.JLong(max_spill)
+                path,
+                memory_budget,
+                threads,
+                codegen,
+                rules,
+                disabled,
+                spill_dir,
+                jpype.JLong(max_spill),
+                share_process_budget,
             )
         )
     )

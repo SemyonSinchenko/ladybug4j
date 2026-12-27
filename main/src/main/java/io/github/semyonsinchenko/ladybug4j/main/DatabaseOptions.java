@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SharedMemoryBudget;
 import io.github.semyonsinchenko.ladybug4j.common.memory.accounting.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
@@ -47,6 +48,9 @@ import java.time.Duration;
  * @param maxQueuedQueries how many executions may wait for a running slot at once; one more fails
  *     at once with {@code LBJ-processor-admission-rejected}. {@code 0}, the default, bounds no
  *     queue
+ * @param sharedBudget the process-level budget the database budget also draws from, or {@code
+ *     null}, the default, for a budget of its own; with one, the database budget is the smaller of
+ *     {@code memoryBudgetBytes} and the shared budget
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -63,7 +67,8 @@ public record DatabaseOptions(
     ByteSources byteSources,
     FunctionLibraries functionLibraries,
     int maxRunningQueries,
-    int maxQueuedQueries) {
+    int maxQueuedQueries,
+    SharedMemoryBudget sharedBudget) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -134,7 +139,8 @@ public record DatabaseOptions(
         ByteSources.builtIn(),
         FunctionLibraries.builtIn(),
         0,
-        0);
+        0,
+        null);
   }
 
   /**
@@ -196,7 +202,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -216,7 +223,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -236,7 +244,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -256,7 +265,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code codegen}. */
@@ -276,7 +286,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -296,7 +307,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
@@ -316,7 +328,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code optimizerRules}; see {@link OptimizerRules}. */
@@ -336,7 +349,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code resultFormats}; see {@link ResultFormats}. */
@@ -356,7 +370,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code storageProviders}; see {@link StorageProviders}. */
@@ -376,7 +391,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code spill}. */
@@ -396,7 +412,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code byteSources}; see {@link ByteSources}. */
@@ -416,7 +433,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with {@code functionLibraries}; see {@link FunctionLibraries}. */
@@ -436,7 +454,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with at most {@code maxRunningQueries} executions running at once. */
@@ -456,7 +475,8 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
   }
 
   /** These options with at most {@code maxQueuedQueries} executions waiting for a slot. */
@@ -476,6 +496,31 @@ public record DatabaseOptions(
         byteSources,
         functionLibraries,
         maxRunningQueries,
-        maxQueuedQueries);
+        maxQueuedQueries,
+        sharedBudget);
+  }
+
+  /**
+   * These options drawing the database budget also from {@code sharedBudget}; {@code null} for a
+   * budget of its own.
+   */
+  public DatabaseOptions withSharedBudget(SharedMemoryBudget sharedBudget) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries,
+        maxRunningQueries,
+        maxQueuedQueries,
+        sharedBudget);
   }
 }

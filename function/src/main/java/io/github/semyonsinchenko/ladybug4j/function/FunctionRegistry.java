@@ -71,7 +71,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change018";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change320";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -730,6 +730,7 @@ public final class FunctionRegistry {
       register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, List.of(toInterval)));
     }
     arithmetic(descriptors);
+    mathFunctions(descriptors);
     integerCasts(descriptors);
     List<FunctionOverload> count = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
@@ -884,6 +885,170 @@ public final class FunctionRegistry {
    * types and the floating types, and the decimal overloads of {@code + - * % NEGATE}, are
    * implemented; the binder gives a decimal overload its result type.
    */
+  /**
+   * Native's numeric functions of {@code vector_arithmetic_functions.cpp}. {@code ABS}, {@code
+   * FLOOR} and {@code CEIL} keep the operand type; their 128-bit and {@code DECIMAL} overloads are
+   * registered unimplemented. {@code LOG} and {@code LOG10}, {@code CEIL} and {@code CEILING},
+   * {@code ^} and {@code POW} are aliases, as in native: an alias binds to its function's overloads
+   * and carries that function's name.
+   */
+  private static void mathFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId dbl = LogicalTypeId.DOUBLE;
+    LogicalTypeId i64 = LogicalTypeId.INT64;
+    record Same(
+        String name, String bound, ScalarImplementation implementation, boolean checksSigned) {}
+    for (Same function :
+        List.of(
+            new Same("ABS", "ABS", ScalarImplementation.ABS, true),
+            new Same("FLOOR", "FLOOR", ScalarImplementation.FLOOR, false),
+            new Same("CEIL", "CEIL", ScalarImplementation.CEIL, false),
+            new Same("CEILING", "CEIL", ScalarImplementation.CEIL, false))) {
+      List<FunctionOverload> overloads = new ArrayList<>();
+      for (LogicalTypeId type : NUMERICAL) {
+        boolean signed =
+            type == LogicalTypeId.INT64
+                || type == LogicalTypeId.INT32
+                || type == LogicalTypeId.INT16
+                || type == LogicalTypeId.INT8
+                || type == LogicalTypeId.SERIAL;
+        if (KERNEL_INTEGERS.contains(type) || type == dbl || type == LogicalTypeId.FLOAT) {
+          overloads.add(
+              scalar(
+                  function.bound(),
+                  List.of(type),
+                  type,
+                  NullRule.PROPAGATE,
+                  function.checksSigned() && signed ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+                  function.implementation(),
+                  VectorCapability.SCALAR_ONLY));
+        } else {
+          overloads.add(unimplemented(function.bound(), List.of(type)));
+        }
+      }
+      overloads.add(unimplemented(function.bound(), List.of(LogicalTypeId.DECIMAL)));
+      register(
+          descriptors, new FunctionDescriptor(function.name(), FunctionKind.SCALAR, overloads));
+    }
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "SIGN",
+            FunctionKind.SCALAR,
+            List.of(
+                math("SIGN", List.of(i64), i64, ScalarImplementation.SIGN),
+                math("SIGN", List.of(dbl), i64, ScalarImplementation.SIGN),
+                math("SIGN", List.of(LogicalTypeId.FLOAT), i64, ScalarImplementation.SIGN))));
+    record Unary(String name, String bound, ScalarImplementation implementation) {}
+    for (Unary function :
+        List.of(
+            new Unary("SQRT", "SQRT", ScalarImplementation.SQRT),
+            new Unary("CBRT", "CBRT", ScalarImplementation.CBRT),
+            new Unary("LN", "LN", ScalarImplementation.LN),
+            new Unary("LOG", "LOG", ScalarImplementation.LOG10),
+            new Unary("LOG10", "LOG", ScalarImplementation.LOG10),
+            new Unary("LOG2", "LOG2", ScalarImplementation.LOG2),
+            new Unary("SIN", "SIN", ScalarImplementation.SIN),
+            new Unary("COS", "COS", ScalarImplementation.COS),
+            new Unary("TAN", "TAN", ScalarImplementation.TAN),
+            new Unary("COT", "COT", ScalarImplementation.COT),
+            new Unary("ASIN", "ASIN", ScalarImplementation.ASIN),
+            new Unary("ACOS", "ACOS", ScalarImplementation.ACOS),
+            new Unary("ATAN", "ATAN", ScalarImplementation.ATAN),
+            new Unary("DEGREES", "DEGREES", ScalarImplementation.DEGREES),
+            new Unary("RADIANS", "RADIANS", ScalarImplementation.RADIANS),
+            new Unary("EVEN", "EVEN", ScalarImplementation.EVEN))) {
+      register(
+          descriptors,
+          new FunctionDescriptor(
+              function.name(),
+              FunctionKind.SCALAR,
+              List.of(math(function.bound(), List.of(dbl), dbl, function.implementation()))));
+    }
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "ATAN2",
+            FunctionKind.SCALAR,
+            List.of(math("ATAN2", List.of(dbl, dbl), dbl, ScalarImplementation.ATAN2))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "ROUND",
+            FunctionKind.SCALAR,
+            List.of(math("ROUND", List.of(dbl, i64), dbl, ScalarImplementation.ROUND))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "FACTORIAL",
+            FunctionKind.SCALAR,
+            List.of(
+                scalar(
+                    "FACTORIAL",
+                    List.of(i64),
+                    i64,
+                    NullRule.PROPAGATE,
+                    ErrorBehavior.OVERFLOW,
+                    ScalarImplementation.FACTORIAL,
+                    VectorCapability.SCALAR_ONLY))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "PI",
+            FunctionKind.SCALAR,
+            List.of(math("PI", List.of(), dbl, ScalarImplementation.PI))));
+    // Native POW is an alias of the ^ operator: it binds to the operator's overload.
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "POW",
+            FunctionKind.SCALAR,
+            List.of(math("^", List.of(dbl, dbl), dbl, ScalarImplementation.POWER))));
+    for (Unary function :
+        List.of(
+            new Unary("BITWISE_AND", "BITWISE_AND", ScalarImplementation.BITWISE_AND),
+            new Unary("BITWISE_OR", "BITWISE_OR", ScalarImplementation.BITWISE_OR),
+            new Unary("BITWISE_XOR", "BITWISE_XOR", ScalarImplementation.BITWISE_XOR),
+            new Unary("BITSHIFT_LEFT", "BITSHIFT_LEFT", ScalarImplementation.BITSHIFT_LEFT),
+            new Unary("BITSHIFT_RIGHT", "BITSHIFT_RIGHT", ScalarImplementation.BITSHIFT_RIGHT))) {
+      register(
+          descriptors,
+          new FunctionDescriptor(
+              function.name(),
+              FunctionKind.SCALAR,
+              List.of(math(function.name(), List.of(i64, i64), i64, function.implementation()))));
+    }
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "XOR",
+            FunctionKind.SCALAR,
+            List.of(
+                scalar(
+                    "XOR",
+                    List.of(LogicalTypeId.BOOL, LogicalTypeId.BOOL),
+                    LogicalTypeId.BOOL,
+                    NullRule.PROPAGATE,
+                    ErrorBehavior.NEVER,
+                    ScalarImplementation.XOR,
+                    VectorCapability.PRIMITIVE_LANES))));
+  }
+
+  /** An infallible, null-propagating numeric function overload. */
+  private static FunctionOverload math(
+      String name,
+      List<LogicalTypeId> parameters,
+      LogicalTypeId returnType,
+      ScalarImplementation implementation) {
+    return scalar(
+        name,
+        parameters,
+        returnType,
+        NullRule.PROPAGATE,
+        ErrorBehavior.NEVER,
+        implementation,
+        VectorCapability.SCALAR_ONLY);
+  }
+
   private static void arithmetic(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId int64 = LogicalTypeId.INT64;
     LogicalTypeId date = LogicalTypeId.DATE;

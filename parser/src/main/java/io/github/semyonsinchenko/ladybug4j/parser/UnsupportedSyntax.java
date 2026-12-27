@@ -47,7 +47,7 @@ public enum UnsupportedSyntax implements StableCode {
 
   /** Factorial; a unary minus is transformed into {@code NEGATE}. */
   UNARY_OPERATOR(81, Category.EXPRESSION),
-  BITWISE_OPERATOR(82, Category.EXPRESSION),
+  // Code 82 (BITWISE_OPERATOR) is retired: the bitwise operators transform to functions.
   // Codes 83 (REGEX_MATCH) and 88 (CAST) are retired: they transform.
   STAR_PROPERTY_LOOKUP(95, Category.EXPRESSION),
   /**

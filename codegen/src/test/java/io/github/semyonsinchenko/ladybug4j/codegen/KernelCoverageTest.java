@@ -360,9 +360,9 @@ class KernelCoverageTest {
    * The fusable scalar descriptors outside the decimal kernels: 246 base kernels, 68 INT128 and
    * UINT128 comparison, arithmetic, negation and cast kernels, 26 casts among {@code DATE} and the
    * timestamp types, 12 exact comparisons between {@code INT128} and {@code UINT128}, 19 interval
-   * kernels, and {@code STARTS_WITH} and {@code ENDS_WITH}.
+   * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, and 57 numeric function kernels.
    */
-  static final int NON_DECIMAL_FUSABLE = 403;
+  static final int NON_DECIMAL_FUSABLE = 460;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -1028,6 +1028,17 @@ class KernelCoverageTest {
         }
       }
     }
+    // FACTORIAL fails above 20: read -2..20.
+    if (descriptor.implementation() == ScalarImplementation.FACTORIAL) {
+      for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+        Object[] longs = chunk.values()[0];
+        for (int row = 0; row < longs.length; row++) {
+          if (longs[row] != null) {
+            longs[row] = (long) (row % 23) - 2;
+          }
+        }
+      }
+    }
     // The other integer widths' arithmetic and casts read small positive values, which fit every
     // width, so this coverage run never fails; the failure paths have their own tests.
     if (descriptor.implementation() != ScalarImplementation.TO_DATE
@@ -1176,7 +1187,36 @@ class KernelCoverageTest {
           NEGATE,
           CONTAINS,
           STARTS_WITH,
-          ENDS_WITH ->
+          ENDS_WITH,
+          ABS,
+          FLOOR,
+          CEIL,
+          ROUND,
+          SIGN,
+          SQRT,
+          CBRT,
+          LN,
+          LOG10,
+          LOG2,
+          SIN,
+          COS,
+          TAN,
+          COT,
+          ASIN,
+          ACOS,
+          ATAN,
+          ATAN2,
+          DEGREES,
+          RADIANS,
+          EVEN,
+          FACTORIAL,
+          PI,
+          BITWISE_AND,
+          BITWISE_OR,
+          BITWISE_XOR,
+          BITSHIFT_LEFT,
+          BITSHIFT_RIGHT,
+          XOR ->
           implementation.name();
       case UNIMPLEMENTED,
           PLUGIN,

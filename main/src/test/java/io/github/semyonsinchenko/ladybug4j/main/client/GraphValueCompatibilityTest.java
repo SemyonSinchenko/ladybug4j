@@ -159,9 +159,7 @@ class GraphValueCompatibilityTest {
     List<String> compared = new ArrayList<>();
     for (Object entry : captures) {
       String label = (String) ((Map<?, ?>) entry).get("label");
-      if (label.equals(NATIVE_DIVERGENCE)
-          || label.equals(VALUE_KEYED_SUBQUERY)
-          || label.equals(GQL_ACYCLIC)) {
+      if (label.equals(NATIVE_DIVERGENCE) || label.equals(GQL_ACYCLIC)) {
         continue;
       }
       try {
@@ -171,7 +169,7 @@ class GraphValueCompatibilityTest {
       }
       compared.add(label);
     }
-    assertEquals(captures.size() - 3, compared.size());
+    assertEquals(captures.size() - 2, compared.size());
     // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
     assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
     assertTrue(
@@ -199,13 +197,6 @@ class GraphValueCompatibilityTest {
         || label.equals("return-star");
   }
 
-  /**
-   * The capture whose subquery is correlated through a property: native returns its rows, while
-   * Ladybug4j fails at mapping, because value-keyed joins have no owning change yet (a maintainer
-   * decision).
-   */
-  private static final String VALUE_KEYED_SUBQUERY = "subquery-property-correlated";
-
   private static final List<String> SUBQUERY_CAPTURES =
       List.of(
           "subquery-exists-where",
@@ -213,6 +204,7 @@ class GraphValueCompatibilityTest {
           "subquery-count-projection",
           "subquery-count-with-where",
           "subquery-correlated",
+          "subquery-property-correlated",
           "subquery-nested",
           "subquery-empty",
           "subquery-negated-pattern",
@@ -230,7 +222,7 @@ class GraphValueCompatibilityTest {
     List<String> labels = new ArrayList<>();
     for (Object entry : (List<?>) manifest().get("captures")) {
       String label = (String) ((Map<?, ?>) entry).get("label");
-      if (label.startsWith("subquery-") && !label.equals(VALUE_KEYED_SUBQUERY)) {
+      if (label.startsWith("subquery-")) {
         labels.add(label);
       }
     }
@@ -270,17 +262,6 @@ class GraphValueCompatibilityTest {
       }
     }
     assertEquals(2, nullExtended, rows.toString());
-  }
-
-  /** The value-keyed subquery capture fails at mapping before any side effect. */
-  @Test
-  void aPropertyCorrelatedSubqueryFailsAtMapping() {
-    String statement = (String) capture(VALUE_KEYED_SUBQUERY).get("statement");
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> rows(statement.substring(0, statement.length() - 1), new int[] {0}));
-    assertEquals("LBJ-processor-hash-join", failure.diagnosticId());
   }
 
   /**

@@ -223,11 +223,15 @@ The TUI SHALL execute every query with its profile kept, and the Profile tab SHA
 - **THEN** the Profile tab says there is no profile because the result was not read to its end, and then no longer shows the previous profile and says that the last query failed
 
 ### Requirement: Memory pane
-The Memory tab SHALL show, from `Database.memory_status()`, the budget, the per-query limit, and the reserved bytes, each memory pool's current, high-water, and share bytes, and every holder of the `CLIENT_RESULTS` pool with its bytes. It SHALL refresh whenever the status bar's memory summary refreshes and when the tab is opened.
+The Memory tab SHALL show, from `Database.memory_status()`, the budget, the per-query limit, and the reserved bytes, the bytes all databases of the process reserve from the memory they share with the number of those databases, each memory pool's current, high-water, and share bytes, and every holder of the `CLIENT_RESULTS` pool with its bytes. The status bar's memory summary SHALL show the database's own reserved bytes and budget, not the shared ones. It SHALL refresh whenever the status bar's memory summary refreshes and when the tab is opened.
 
 #### Scenario: Pools and holders
 - **WHEN** a multi-batch query finished with its rows shown and the Memory tab is opened
 - **THEN** it shows a row for every pool of the memory-status table with current and high-water bytes, and lists the shown result's `CLIENT_RESULTS` holder with its bytes
+
+#### Scenario: Shared memory
+- **WHEN** the memory-status table has `BUDGET` rows named `shared` for two databases
+- **THEN** the tab shows a line `shared by 2 databases: <reserved> / <shared budget>` under the budget line, and the status bar's summary still shows the database's own budget
 
 ### Requirement: Context help line
 The help line SHALL show the most common keys of the region that has focus, or of the completion menu while it is open, as `<description>: <key>` entries in a fixed order. It SHALL always end with the entry that opens the key map. When the entries do not fit the width, the help line SHALL drop entries from the end of the region's list and keep the key-map entry.

@@ -42,6 +42,10 @@ public final class MemoryManager {
 
   private final long budgetBytes;
   private final long queryLimitBytes;
+
+  /** The process-level budget this budget also draws from, or {@code null}. */
+  private final SharedMemoryBudget shared;
+
   private final long waitTimeoutNanos;
 
   /** The clock of memory waits; read only on the waiting path. */
@@ -73,7 +77,21 @@ public final class MemoryManager {
    *     non-positive wait timeout
    */
   public MemoryManager(long budgetBytes, long queryMemoryLimitBytes, Duration waitTimeout) {
-    this(budgetBytes, queryMemoryLimitBytes, waitTimeout, System::nanoTime);
+    this(budgetBytes, queryMemoryLimitBytes, waitTimeout, System::nanoTime, null);
+  }
+
+  /**
+   * {@link #MemoryManager(long, long, Duration)} that also draws every reservation from {@code
+   * shared}, when not {@code null}: the budget is the smaller of {@code budgetBytes} and the shared
+   * budget, and a reservation fits only when it fits both. The manager joins {@code shared} now and
+   * leaves it on {@link #close()}.
+   */
+  public MemoryManager(
+      long budgetBytes,
+      long queryMemoryLimitBytes,
+      Duration waitTimeout,
+      SharedMemoryBudget shared) {
+    this(budgetBytes, queryMemoryLimitBytes, waitTimeout, System::nanoTime, shared);
   }
 
   /**
@@ -84,6 +102,15 @@ public final class MemoryManager {
    */
   MemoryManager(
       long budgetBytes, long queryMemoryLimitBytes, Duration waitTimeout, LongSupplier nanoClock) {
+    this(budgetBytes, queryMemoryLimitBytes, waitTimeout, nanoClock, null);
+  }
+
+  private MemoryManager(
+      long budgetBytes,
+      long queryMemoryLimitBytes,
+      Duration waitTimeout,
+      LongSupplier nanoClock,
+      SharedMemoryBudget shared) {
     if (nanoClock == null) {
       throw new IllegalArgumentException("nanoClock");
     }
@@ -96,7 +123,11 @@ public final class MemoryManager {
     if (waitTimeout == null || waitTimeout.isNegative() || waitTimeout.isZero()) {
       throw new IllegalArgumentException("memory wait timeout must be positive: " + waitTimeout);
     }
+    if (shared != null) {
+      budgetBytes = Math.min(budgetBytes, shared.budgetBytes());
+    }
     this.budgetBytes = budgetBytes;
+    this.shared = shared;
     this.queryLimitBytes = Math.min(queryMemoryLimitBytes, budgetBytes);
     this.waitTimeoutNanos = waitTimeout.toNanos();
     this.nanoClock = nanoClock;
@@ -104,6 +135,9 @@ public final class MemoryManager {
     this.pools = new PoolState[values.length];
     for (MemoryPool pool : values) {
       pools[pool.ordinal()] = new PoolState(pool, shareOf(budgetBytes, pool.sharePercent()));
+    }
+    if (shared != null) {
+      shared.join(this);
     }
   }
 
@@ -264,6 +298,9 @@ public final class MemoryManager {
     holder.bytes.addAndGet(-bytes);
     pools[holder.pool.ordinal()].current.addAndGet(-bytes);
     total.addAndGet(-bytes);
+    if (shared != null) {
+      shared.subtract(bytes);
+    }
   }
 
   /**
@@ -339,7 +376,8 @@ public final class MemoryManager {
         arenaCensus.snapshot(),
         MemoryStatus.JvmMemory.read(),
         MemoryStatus.SpillStatus.OFF,
-        List.of());
+        List.of(),
+        shared == null ? MemoryStatus.SharedBudgetStatus.NONE : shared.status());
   }
 
   /**
@@ -351,6 +389,9 @@ public final class MemoryManager {
    */
   public List<MemoryStatus.HolderStatus> close() {
     closed = true;
+    if (shared != null) {
+      shared.leave(this);
+    }
     List<MemoryStatus.HolderStatus> leaked = new ArrayList<>();
     for (Holder holder : holders.keySet()) {
       long held = holder.bytes.get();
@@ -401,8 +442,17 @@ public final class MemoryManager {
         pool.current.addAndGet(-bytes);
         return false;
       }
+      if (shared != null && !shared.tryAdd(bytes)) {
+        total.addAndGet(-bytes);
+        pool.current.addAndGet(-bytes);
+        return false;
+      }
     } else {
       if (addWithin(total, bytes, budgetBytes) < 0) {
+        return false;
+      }
+      if (shared != null && !shared.tryAdd(bytes)) {
+        total.addAndGet(-bytes);
         return false;
       }
       poolBytes = pool.current.addAndGet(bytes);
@@ -426,23 +476,46 @@ public final class MemoryManager {
     }
   }
 
-  /** Asks the evictable pools, in order, to release the shortfall of a {@code bytes} request. */
+  /**
+   * Asks this budget's evictable pools, in order, to release the shortfall of a {@code bytes}
+   * request; with a shared budget, then the other members' evictable pools for what the shared
+   * budget still lacks.
+   */
   private void evict(long bytes) {
     long shortfall = bytes - (budgetBytes - total.get());
+    if (shared != null) {
+      shortfall = Math.max(shortfall, shared.shortfall(bytes));
+    }
+    evictLocal(shortfall);
+    if (shared != null) {
+      long sharedShortfall = shared.shortfall(bytes);
+      if (sharedShortfall > 0) {
+        shared.evictOthers(this, sharedShortfall);
+      }
+    }
+  }
+
+  /**
+   * Asks this budget's evictable pools, in order, to release {@code shortfall} bytes; returns the
+   * bytes released. Never waits.
+   */
+  long evictLocal(long shortfall) {
+    long released = 0;
     for (MemoryPool evictable : EVICTION_ORDER) {
       PoolState pool = pools[evictable.ordinal()];
       for (MemoryEvictor evictor : pool.evictors) {
-        if (shortfall <= 0) {
-          return;
+        if (released >= shortfall) {
+          return released;
         }
-        long released = evictor.evict(evictable, shortfall);
-        if (released > 0) {
+        long evicted = evictor.evict(evictable, shortfall - released);
+        if (evicted > 0) {
           pool.evictions.incrementAndGet();
-          pool.evictedBytes.addAndGet(released);
-          shortfall -= released;
+          pool.evictedBytes.addAndGet(evicted);
+          released += evicted;
         }
       }
     }
+    return released;
   }
 
   /** Waits for {@code bytes}; returns the bytes reserved from the budget, the rest is local. */
@@ -506,10 +579,18 @@ public final class MemoryManager {
             .append(", free ")
             .append(Math.max(0, budgetBytes - reserved))
             .append(", pool share ")
-            .append(pools[holder.pool.ordinal()].shareBytes)
-            .append(", waited ")
-            .append(TimeUnit.NANOSECONDS.toMillis(waitedNanos))
-            .append(" ms; holders:");
+            .append(pools[holder.pool.ordinal()].shareBytes);
+    if (shared != null) {
+      message
+          .append(", shared budget ")
+          .append(shared.budgetBytes())
+          .append(", shared free ")
+          .append(Math.max(0, shared.budgetBytes() - shared.totalBytes()));
+    }
+    message
+        .append(", waited ")
+        .append(TimeUnit.NANOSECONDS.toMillis(waitedNanos))
+        .append(" ms; holders:");
     for (Holder other : holders.keySet()) {
       long held = other.bytes.get();
       if (held != 0) {

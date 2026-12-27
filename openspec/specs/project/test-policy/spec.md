@@ -48,7 +48,7 @@ The query execution oracle area SHALL hold native-captured results of whole quer
 
 #### Scenario: Beyond-native captures
 - **WHEN** the acyclic recursive count, the `path-likes-acyclic` capture, and the property-correlated and null-correlated subquery captures run
-- **THEN** the acyclic results are exactly the captured walks whose `is_acyclic(p)` is true, per graph/recursive-runtime "GQL path semantics at enumeration"; the property-correlated capture fails with `LBJ-processor-hash-join`; and each null-extended row of the null-correlated capture gets `false` and `0`
+- **THEN** the acyclic results are exactly the captured walks whose `is_acyclic(p)` is true, per graph/recursive-runtime "GQL path semantics at enumeration"; the property-correlated capture returns native's rows through a value-keyed mark join; and each null-extended row of the null-correlated capture gets `false` and `0`
 
 #### Scenario: Mapped fragments equal the reference interpreter
 - **WHEN** every maximal fragment of the optimized LDBC regression plans that contains no unmapped operator, hash-join and semi-masker fragments included, runs through mapped pipelines with scalar evaluators with one and with four workers

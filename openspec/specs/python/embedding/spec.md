@@ -108,11 +108,15 @@ A start SHALL be described by its configuration: log directory, log level, proce
 - **THEN** the start fails with `LBJ-python-invalid-argument` naming the option, pointing to the process memory limit for the sizing options, and no JVM starts
 
 ### Requirement: Process memory limit is split by the package
-A start SHALL derive memory sizing from one process memory limit, by default 80 % of the container-aware physical memory: a heap of a quarter of it within 256 MiB..8 GiB, 128 MiB of JVM overhead, and the rest as data budget, started as `-Xmx` and `-XX:MaxDirectMemorySize`. A limit above the container-aware physical memory, or whose data budget is below the jar-published minimum, SHALL fail with `LBJ-python-invalid-argument` before the JVM starts.
+A start SHALL derive memory sizing from one process memory limit, by default 80 % of the container-aware physical memory: a heap of a quarter of it within 256 MiB..8 GiB, 128 MiB of JVM overhead, and the rest as data budget, started as `-Xmx` and `-XX:MaxDirectMemorySize`. Every database the package opens in the process SHALL share the data budget as its process budget, so together they never reserve more than it. A limit above the container-aware physical memory, or whose data budget is below the jar-published minimum, SHALL fail with `LBJ-python-invalid-argument` before the JVM starts.
 
 #### Scenario: Split of 4 GiB
 - **WHEN** the JVM is started with a process memory limit of 4 GiB
 - **THEN** its input arguments contain `-Xmx1073741824` and `-XX:MaxDirectMemorySize=3087007744`, and a database opened in that process has a memory budget of 3,087,007,744 bytes (4,096 − 1,024 − 128 MiB)
+
+#### Scenario: Databases share the data budget
+- **WHEN** two databases are open in one process and one runs a query
+- **THEN** the memory status of each has `BUDGET` rows named `shared` with the data budget, both databases counted, and reserved bytes no larger than the data budget; after the second closes the count drops by one
 
 #### Scenario: Heap bounds
 - **WHEN** the JVM is started with a process memory limit of 512 MiB, and in another process with 64 GiB

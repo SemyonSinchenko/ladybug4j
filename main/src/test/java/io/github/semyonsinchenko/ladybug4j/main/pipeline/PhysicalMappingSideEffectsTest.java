@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
@@ -112,8 +113,8 @@ class PhysicalMappingSideEffectsTest {
 
   @Test
   void deferredOperatorsFailAtMappingBeforeAnySideEffect() {
-    // A subquery correlated through a property keys its mark or count join on that property;
-    // mapping names the key, not the join type.
+    // A subquery correlated through a property keys its mark or count join on that property, and
+    // maps; a nested value key does not.
     for (String query :
         List.of(
             "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = a.ID }"
@@ -130,11 +131,46 @@ class PhysicalMappingSideEffectsTest {
       assertNotNull(keyed, query);
       assertEquals(
           query.contains("EXISTS") ? JoinType.MARK : JoinType.COUNT, keyed.joinType(), query);
-      UnsupportedFeatureException failure =
-          assertRejectedWithoutSideEffects(root, "LBJ-processor-hash-join");
-      assertTrue(
-          failure.getMessage().contains("a.ID is not a node internal ID"), failure.getMessage());
-      assertFalse(failure.getMessage().contains(keyed.joinType().name()), failure.getMessage());
+      assertNotNull(fixture.mapFragment(root), query);
+      // A value key whose build side has another type, or a nested type, does not map.
+      JoinCondition condition = keyed.valueConditions().getFirst();
+      BoundExpression.PropertyExpression buildKey =
+          (BoundExpression.PropertyExpression) condition.buildKey();
+      // A correlated INTERVAL key (the same expression on both sides) does not map either.
+      for (LogicalType retyped :
+          List.of(
+              LogicalType.STRING,
+              LogicalType.list(LogicalType.INT64),
+              LogicalType.of(LogicalTypeId.INTERVAL))) {
+        BoundExpression.PropertyExpression other =
+            new BoundExpression.PropertyExpression(
+                buildKey.propertyName(),
+                buildKey.variableUniqueName(),
+                buildKey.rawVariableName(),
+                retyped,
+                buildKey.infos(),
+                buildKey.alias(),
+                buildKey.span());
+        BoundExpression probeKey =
+            retyped.equals(LogicalType.STRING) ? condition.probeKey() : other;
+        boolean interval = retyped.id() == LogicalTypeId.INTERVAL;
+        LogicalOperator.HashJoin mismatched =
+            new LogicalOperator.HashJoin(
+                keyed.joinNodeIds(),
+                List.of(new JoinCondition(probeKey, other)),
+                keyed.joinType(),
+                keyed.mark(),
+                keyed.sipInfo(),
+                keyed.probe(),
+                keyed.build(),
+                keyed.alternatives(),
+                null);
+        UnsupportedFeatureException failure =
+            assertRejectedWithoutSideEffects(mismatched, "LBJ-processor-hash-join");
+        assertTrue(
+            failure.getMessage().contains(interval ? "correlated INTERVAL key" : "HASH_JOIN key"),
+            failure.getMessage());
+      }
     }
     // A masker mapped without its join cannot resolve its targets.
     UnsupportedFeatureException masker =

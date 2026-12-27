@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
@@ -38,6 +39,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.CountChainHop;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.FactorizationGroup;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
@@ -295,13 +297,40 @@ public final class PhysicalMapper {
   }
 
   private static void rejectHashJoin(LogicalOperator.HashJoin join) {
-    // An optional leg or a subquery correlated through a non-ID expression
-    // (a maintainer decision).
-    if (!join.valueConditions().isEmpty()) {
-      throw HashJoin.reject(
-          "HASH_JOIN key "
-              + join.valueConditions().getFirst().probeKey().render()
-              + " is not a node internal ID");
+    // An optional leg or a subquery correlated through a value: both sides of each condition share
+    // one scalar key type of the shared hash table.
+    for (JoinCondition condition : join.valueConditions()) {
+      LogicalType probeType = condition.probeKey().type();
+      LogicalType buildType = condition.buildKey().type();
+      KeyShape shape = KeyShape.ofOrNull(buildType);
+      if (!probeType.equals(buildType)) {
+        throw HashJoin.reject(
+            "HASH_JOIN key "
+                + condition.probeKey().render()
+                + " of type "
+                + probeType
+                + " cannot match "
+                + condition.buildKey().render()
+                + " of type "
+                + buildType);
+      }
+      if (shape == null
+          || shape.nested()
+          || buildType.id() == LogicalTypeId.NODE
+          || buildType.id() == LogicalTypeId.REL
+          || buildType.id() == LogicalTypeId.RECURSIVE_REL) {
+        throw HashJoin.reject(
+            "HASH_JOIN key " + condition.probeKey().render() + " of type " + buildType);
+      }
+      // A correlated key is re-read from the build side, so its match must be the same value:
+      // INTERVAL keys compare normalized, and "1 month" would answer for "30 days".
+      if (condition.probeKey().equals(condition.buildKey())
+          && buildType.id() == LogicalTypeId.INTERVAL) {
+        throw HashJoin.reject(
+            "HASH_JOIN correlated INTERVAL key "
+                + condition.probeKey().render()
+                + " needs field-wise key equality");
+      }
     }
     for (PropertyExpression key : join.joinNodeIds()) {
       if (!key.isInternalId() || key.type().id() != LogicalTypeId.INTERNAL_ID) {
@@ -523,9 +552,11 @@ public final class PhysicalMapper {
       boolean mark = join.joinType() == JoinType.MARK;
       Set<String> keyNames = new java.util.HashSet<>();
       Set<Integer> keyGroups = new TreeSet<>();
-      for (PropertyExpression key : join.joinNodeIds()) {
-        keyNames.add(key.uniqueName());
-        keyGroups.add(build.groupPos(key));
+      // Native excludes the probe keys; an unnested condition's build key (b.x of a.x = b.x) is
+      // still a payload, since the join's schema carries it.
+      for (JoinCondition condition : join.conditions()) {
+        keyNames.add(condition.probeKey().uniqueName());
+        keyGroups.add(build.groupPos(condition.buildKey()));
       }
       List<BoundExpression> flat = new ArrayList<>();
       List<BoundExpression> other = new ArrayList<>();
@@ -552,7 +583,8 @@ public final class PhysicalMapper {
         }
       }
       boolean unflatKey = false;
-      if (join.joinNodeIds().size() == 1) {
+      // A join keyed on values always has flat probe keys (planner buildKeysMayRepeat).
+      if (join.joinNodeIds().size() == 1 && join.valueConditions().isEmpty()) {
         FactorizationGroup keyGroup = probe.group(probe.groupPos(join.joinNodeIds().getFirst()));
         unflatKey = !keyGroup.flat() && !keyGroup.singleState();
       }
@@ -2369,16 +2401,21 @@ public final class PhysicalMapper {
     List<String> keyNames = new ArrayList<>();
     List<DataPos> buildKeys = new ArrayList<>();
     List<DataPos> probeKeys = new ArrayList<>();
-    for (PropertyExpression key : join.joinNodeIds()) {
+    List<LogicalType> keyTypes = new ArrayList<>();
+    // Native order: value conditions, then node IDs; the first key's group holds a mark.
+    for (JoinCondition condition : join.conditions()) {
+      BoundExpression key = condition.probeKey();
       keyNames.add(key.render());
-      buildKeys.add(buildLayout.position(key));
+      buildKeys.add(buildLayout.position(condition.buildKey()));
       probeKeys.add(layout.position(key));
+      keyTypes.add(key.type());
       FactorizationGroup group = output.group(output.groupPos(key));
       if (!shape.unflatKey() && !group.flat() && !group.singleState()) {
         throw new PlannerInvariantException(
             "HASH_JOIN key " + key.render() + " must be flat on the probe side");
       }
     }
+    boolean valueKeys = !join.valueConditions().isEmpty();
     List<String> payloadNames = new ArrayList<>();
     List<DataPos> buildPayloads = new ArrayList<>();
     List<VectorLayout> payloadLayouts = new ArrayList<>();
@@ -2439,7 +2476,8 @@ public final class PhysicalMapper {
                 HashTable.NO_ROW_LIMIT,
                 false,
                 -1,
-                join.weightedBuild() && !shape.unflatKey()));
+                join.weightedBuild() && !shape.unflatKey() && !valueKeys,
+                keyTypes));
     sinkLayouts.put(buildSink, buildLayout);
     boolean singleState = flatGroupChunk >= 0 && output.group(flatGroupChunk).singleState();
     if (nextId() != buildId + 1) {

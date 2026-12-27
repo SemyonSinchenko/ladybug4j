@@ -291,6 +291,7 @@ public final class KernelDescriptors {
     }
     arithmeticDescriptors(table);
     integerArithmeticDescriptors(table);
+    mathDescriptors(table);
     castDescriptors(table);
     listDescriptors(table, comparisons);
     nestedDescriptors(table, comparisons);
@@ -2774,6 +2775,169 @@ public final class KernelDescriptors {
    * {@code + - * / %} and {@code NEGATE}. Out-of-range results fail as {@code OVERFLOW}; division
    * and modulo also fail on a zero divisor, a native {@code RuntimeException}.
    */
+  /**
+   * The numeric functions, all in {@code MathDefinitions}: {@code ABS}, {@code FLOOR} and {@code
+   * CEIL} over every integer width and floating type, {@code SIGN}, the {@code DOUBLE} functions,
+   * {@code FACTORIAL}, and the {@code INT64} bitwise operators. Signed {@code ABS} and {@code
+   * FACTORIAL} are fallible; the rest never fail.
+   */
+  private static void mathDescriptors(List<KernelDescriptor> table) {
+    String source = "src/include/function/arithmetic/arithmetic_functions.h";
+    List<PhysicalTypeId> numeric = new ArrayList<>(INTEGER_WIDTHS);
+    numeric.addAll(FLOATING);
+    for (PhysicalTypeId type : numeric) {
+      String suffix = numericSuffix(type);
+      boolean signedInteger =
+          type == PhysicalTypeId.INT64
+              || type == PhysicalTypeId.INT32
+              || type == PhysicalTypeId.INT16
+              || type == PhysicalTypeId.INT8;
+      table.add(
+          math(
+              ScalarImplementation.ABS,
+              "abs" + suffix,
+              List.of(type),
+              type,
+              signedInteger ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+              "src/function/arithmetic/abs.cpp"));
+      table.add(math(ScalarImplementation.FLOOR, "floor" + suffix, List.of(type), type, source));
+      table.add(math(ScalarImplementation.CEIL, "ceil" + suffix, List.of(type), type, source));
+    }
+    for (PhysicalTypeId type :
+        List.of(PhysicalTypeId.INT64, PhysicalTypeId.DOUBLE, PhysicalTypeId.FLOAT)) {
+      table.add(
+          math(
+              ScalarImplementation.SIGN,
+              "sign" + numericSuffix(type),
+              List.of(type),
+              PhysicalTypeId.INT64,
+              source));
+    }
+    record Unary(ScalarImplementation implementation, String method) {}
+    List<Unary> unary =
+        List.of(
+            new Unary(ScalarImplementation.SQRT, "sqrtDouble"),
+            new Unary(ScalarImplementation.CBRT, "cbrtDouble"),
+            new Unary(ScalarImplementation.LN, "lnDouble"),
+            new Unary(ScalarImplementation.LOG10, "log10Double"),
+            new Unary(ScalarImplementation.LOG2, "log2Double"),
+            new Unary(ScalarImplementation.SIN, "sinDouble"),
+            new Unary(ScalarImplementation.COS, "cosDouble"),
+            new Unary(ScalarImplementation.TAN, "tanDouble"),
+            new Unary(ScalarImplementation.COT, "cotDouble"),
+            new Unary(ScalarImplementation.ASIN, "asinDouble"),
+            new Unary(ScalarImplementation.ACOS, "acosDouble"),
+            new Unary(ScalarImplementation.ATAN, "atanDouble"),
+            new Unary(ScalarImplementation.DEGREES, "degreesDouble"),
+            new Unary(ScalarImplementation.RADIANS, "radiansDouble"),
+            new Unary(ScalarImplementation.EVEN, "evenDouble"));
+    for (Unary function : unary) {
+      table.add(
+          math(
+              function.implementation(),
+              function.method(),
+              List.of(PhysicalTypeId.DOUBLE),
+              PhysicalTypeId.DOUBLE,
+              source));
+    }
+    // PI() has no operand: the binder folds every call, and a fused node needs a row domain.
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.PI,
+            new KernelMethod("MathDefinitions", "piDouble"),
+            List.of(),
+            PhysicalTypeId.DOUBLE,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            VectorCapability.SCALAR_ONLY,
+            1,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            "has no operand, so no row domain; the binder folds every call to a constant",
+            source,
+            List.of()));
+    table.add(
+        math(
+            ScalarImplementation.ATAN2,
+            "atan2Double",
+            List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.DOUBLE),
+            PhysicalTypeId.DOUBLE,
+            source));
+    table.add(
+        math(
+            ScalarImplementation.ROUND,
+            "roundDouble",
+            List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.INT64),
+            PhysicalTypeId.DOUBLE,
+            source));
+    table.add(
+        math(
+            ScalarImplementation.FACTORIAL,
+            "factorialInt64",
+            List.of(PhysicalTypeId.INT64),
+            PhysicalTypeId.INT64,
+            ErrorBehavior.OVERFLOW,
+            source));
+    record Bitwise(ScalarImplementation implementation, String method) {}
+    for (Bitwise bitwise :
+        List.of(
+            new Bitwise(ScalarImplementation.BITWISE_AND, "bitwiseAndInt64"),
+            new Bitwise(ScalarImplementation.BITWISE_OR, "bitwiseOrInt64"),
+            new Bitwise(ScalarImplementation.BITWISE_XOR, "bitwiseXorInt64"),
+            new Bitwise(ScalarImplementation.BITSHIFT_LEFT, "bitshiftLeftInt64"),
+            new Bitwise(ScalarImplementation.BITSHIFT_RIGHT, "bitshiftRightInt64"))) {
+      table.add(
+          math(
+              bitwise.implementation(),
+              bitwise.method(),
+              List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64),
+              PhysicalTypeId.INT64,
+              source));
+    }
+    // Boolean XOR under propagation is BOOL inequality: it reuses that comparison definition.
+    table.add(
+        descriptor(
+            ScalarImplementation.XOR,
+            new KernelMethod("ComparisonDefinitions", "notEqualsBool"),
+            List.of(PhysicalTypeId.BOOL, PhysicalTypeId.BOOL),
+            PhysicalTypeId.BOOL,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/function/boolean/vector_boolean_functions.cpp"));
+  }
+
+  /** An infallible {@code MathDefinitions} kernel. */
+  private static KernelDescriptor math(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      String source) {
+    return math(implementation, method, inputs, output, ErrorBehavior.NEVER, source);
+  }
+
+  private static KernelDescriptor math(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      ErrorBehavior errors,
+      String source) {
+    return descriptor(
+        implementation,
+        new KernelMethod("MathDefinitions", method),
+        inputs,
+        output,
+        NullRule.PROPAGATE,
+        errors,
+        VectorCapability.SCALAR_ONLY,
+        errors == ErrorBehavior.NEVER ? 2 : 3,
+        source);
+  }
+
   private static void arithmeticDescriptors(List<KernelDescriptor> table) {
     record Arithmetic(ScalarImplementation implementation, String method, String source) {}
     for (Arithmetic arithmetic :
@@ -3006,6 +3170,35 @@ public final class KernelDescriptors {
           CAST_TO_UINT16,
           CAST_TO_UINT8,
           POWER,
+          ABS,
+          FLOOR,
+          CEIL,
+          ROUND,
+          SIGN,
+          SQRT,
+          CBRT,
+          LN,
+          LOG10,
+          LOG2,
+          SIN,
+          COS,
+          TAN,
+          COT,
+          ASIN,
+          ACOS,
+          ATAN,
+          ATAN2,
+          DEGREES,
+          RADIANS,
+          EVEN,
+          FACTORIAL,
+          PI,
+          BITWISE_AND,
+          BITWISE_OR,
+          BITWISE_XOR,
+          BITSHIFT_LEFT,
+          BITSHIFT_RIGHT,
+          XOR,
           CAST_TO_DOUBLE,
           CAST_TO_FLOAT,
           CAST_TO_INT128,

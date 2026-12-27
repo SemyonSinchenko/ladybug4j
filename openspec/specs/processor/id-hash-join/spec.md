@@ -2,20 +2,28 @@
 
 ## Purpose
 
-Executes inner, left, mark and count equi-joins on node internal IDs as a blocking build and a streaming probe over the shared hash table (processor/hash-table), and produces and consumes semi masks for sideways information passing. Memory, cleanup, steady-state allocation, generated-path equivalence and generic spill rules are those of processor/pipeline-runtime "Operator resource contract" and "Operator spill contract".
+Executes inner, left, mark and count equi-joins on node internal IDs, and left, mark and count equi-joins on scalar value keys, as a blocking build and a streaming probe over the shared hash table (processor/hash-table), and produces and consumes semi masks for sideways information passing. Memory, cleanup, steady-state allocation, generated-path equivalence and generic spill rules are those of processor/pipeline-runtime "Operator resource contract" and "Operator spill contract".
 
 ## Requirements
 
 ### Requirement: Supported hash join shape
-The physical mapper SHALL map a logical hash join of any join type (`INNER`, `LEFT`, `MARK`, `COUNT`) whose keys are all node internal IDs to a build sink and a probe operator. A hash join with a key that is not a node internal ID SHALL fail at mapping with the stable hash-join unsupported-feature diagnostic naming the key, whatever the join type, before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
+The physical mapper SHALL map a logical hash join of any join type (`INNER`, `LEFT`, `MARK`, `COUNT`) whose keys are all node internal IDs to a build sink and a probe operator. It SHALL also map a `LEFT`, `MARK` or `COUNT` join whose value conditions (from optional legs and subqueries correlated through a value) each have one scalar key type on both sides, next to any node-ID keys: the build stores and the probe compares value keys through the shared hash table's key shapes under join equality, one probe tuple at a time, and only a build whose keys are all node internal IDs gets a generated key hash stage, the direct-address variant, run heads, a weight or an intersect. A hash join whose value condition has a nested key, probe and build keys of different types, a node, relationship or recursive relationship value, or a correlated INTERVAL key (the same expression on both sides) SHALL fail at mapping with the stable hash-join unsupported-feature diagnostic naming the key, whatever the join type, before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
 
 #### Scenario: ID-keyed joins map
 - **WHEN** plans whose inner join is keyed on `nbr._ID` with a node-table scan of `nbr` as build side, whose join has two internal-ID keys, and whose left (flat probe keys), mark and count joins are keyed on internal IDs are mapped
 - **THEN** each maps with the build side ending in a hash-join build sink holding every key, and an inner, left, mark or count probe operator in the pipeline that consumes the probe side
 
-#### Scenario: Non-ID key rejected
-- **WHEN** a plan containing a hash join on a property value key, including a left join of an optional leg or a mark or count join of a subquery correlated through a property, is mapped
-- **THEN** mapping fails with `LBJ-processor-hash-join` naming the key, not the join type, and the memory governor and snapshot registry are unchanged
+#### Scenario: Value-keyed joins run
+- **WHEN** `MATCH (a:P) WHERE a.id < 8 OPTIONAL MATCH (b:P) WHERE b.grp = a.grp AND b.id < 8 RETURN a.id, b.id`, the same leg with `b.grp > a.grp`, an optional leg on a STRING key with and without a matching build value, and EXISTS, NOT EXISTS and COUNT subqueries correlated through `b.grp = a.grp` and `b.id < 12` run with 1 and 3 workers in every execution mode
+- **THEN** each returns the rows a plain-Java reference computes, null-extended, `false` or `0` where no build tuple matches
+
+#### Scenario: Unsupported value key rejected
+- **WHEN** a value-keyed mark or count join is mapped with its build key retyped to STRING against an INT64 probe key, with a LIST key on both sides, or with one INTERVAL expression as both keys
+- **THEN** mapping fails with `LBJ-processor-hash-join` naming the key, and the memory governor and snapshot registry are unchanged
+
+#### Scenario: Value-keyed probe allocation
+- **WHEN** a warmed value-keyed LEFT and MARK join on an INT64 and on a STRING key runs over 2,000 and 10,000 probe tuples with one worker
+- **THEN** the worker heap grows by at most the shared allocation helper's tolerance per extra probe tuple
 
 ### Requirement: Join result semantics by join type
 A build tuple SHALL match a probe tuple when all keys are equal under join equality (processor/hash-table). Per probe tuple, keeping its columns, selection and multiplicity: `INNER` SHALL emit one tuple per match with the build payload; `LEFT` likewise, or one null-extended tuple without a match; `MARK` the tuple once with a non-null `BOOL` mark of whether a match exists, adding no payload; `COUNT` the tuple once with a non-null `INT64`, its one matching aggregated build tuple's count or 0.

@@ -181,7 +181,15 @@ public final class ModulePathSmoke {
     try (BufferAllocator consumer = new RootAllocator();
         ClientSession session =
             ClientSession.open(
-                fixture.toString(), 1L << 30, 2, mode, new String[0], new String[0], "", 0)) {
+                fixture.toString(),
+                1L << 30,
+                2,
+                mode,
+                new String[0],
+                new String[0],
+                "",
+                0,
+                false)) {
       long handle = session.prepare(FILTER_QUERY, 0);
       session.run(handle);
       try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {

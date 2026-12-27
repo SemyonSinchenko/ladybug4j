@@ -57,8 +57,9 @@ import java.util.Map;
  * #withResultFormat} a result format, {@link #withStorageProvider} a storage provider, {@link
  * #withByteSource} a byte source, which serves locations such as {@code s3://bucket/db}, and {@link
  * #withFunctionLibrary} a library of scalar and aggregate functions, and {@link #withTableFunction}
- * a table function. They are registered in the order they are added, and plugins found by {@code
- * discover_plugins} after them.
+ * a table function. {@link #withSharedMemoryBudget} lets several databases share one memory budget.
+ * They are registered in the order they are added, and plugins found by {@code discover_plugins}
+ * after them.
  *
  * <p>Immutable; safe to share between threads.
  */
@@ -110,7 +111,7 @@ public final class DatabaseOptions {
 
   private static final DatabaseOptions DEFAULTS =
       new DatabaseOptions(
-          Map.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+          Map.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null);
 
   private final Map<String, String> settings;
   private final List<OptimizerRule> optimizerRules;
@@ -119,6 +120,7 @@ public final class DatabaseOptions {
   private final List<ByteSourceProvider> byteSources;
   private final List<FunctionLibrary> functionLibraries;
   private final List<TableFunction> tableFunctions;
+  private final SharedMemoryBudget sharedBudget;
 
   private DatabaseOptions(
       Map<String, String> settings,
@@ -127,7 +129,8 @@ public final class DatabaseOptions {
       List<StorageProvider> storageProviders,
       List<ByteSourceProvider> byteSources,
       List<FunctionLibrary> functionLibraries,
-      List<TableFunction> tableFunctions) {
+      List<TableFunction> tableFunctions,
+      SharedMemoryBudget sharedBudget) {
     this.settings = settings;
     this.optimizerRules = optimizerRules;
     this.resultFormats = resultFormats;
@@ -135,6 +138,7 @@ public final class DatabaseOptions {
     this.byteSources = byteSources;
     this.functionLibraries = functionLibraries;
     this.tableFunctions = tableFunctions;
+    this.sharedBudget = sharedBudget;
   }
 
   /** No settings: every key has its default. */
@@ -162,7 +166,8 @@ public final class DatabaseOptions {
         storageProviders,
         byteSources,
         functionLibraries,
-        tableFunctions);
+        tableFunctions,
+        sharedBudget);
   }
 
   /**
@@ -184,7 +189,8 @@ public final class DatabaseOptions {
         storageProviders,
         byteSources,
         functionLibraries,
-        tableFunctions);
+        tableFunctions,
+        sharedBudget);
   }
 
   /**
@@ -206,7 +212,8 @@ public final class DatabaseOptions {
         storageProviders,
         byteSources,
         functionLibraries,
-        tableFunctions);
+        tableFunctions,
+        sharedBudget);
   }
 
   /**
@@ -228,7 +235,8 @@ public final class DatabaseOptions {
         List.copyOf(copy),
         byteSources,
         functionLibraries,
-        tableFunctions);
+        tableFunctions,
+        sharedBudget);
   }
 
   /**
@@ -251,7 +259,8 @@ public final class DatabaseOptions {
         storageProviders,
         List.copyOf(copy),
         functionLibraries,
-        tableFunctions);
+        tableFunctions,
+        sharedBudget);
   }
 
   /**
@@ -274,7 +283,8 @@ public final class DatabaseOptions {
         storageProviders,
         byteSources,
         List.copyOf(copy),
-        tableFunctions);
+        tableFunctions,
+        sharedBudget);
   }
 
   /**
@@ -296,12 +306,35 @@ public final class DatabaseOptions {
         storageProviders,
         byteSources,
         functionLibraries,
-        List.copyOf(copy));
+        List.copyOf(copy),
+        sharedBudget);
   }
 
   /** A copy with the database memory budget set to {@code bytes}. */
   public DatabaseOptions withMemoryBudgetBytes(long bytes) {
     return with(Key.MEMORY_BUDGET_BYTES.text(), Long.toString(bytes));
+  }
+
+  /**
+   * A copy whose database shares {@code budget} with every other database opened with it: together
+   * they never use more memory than the shared budget. The database's own budget is the smaller of
+   * {@code memory_budget_bytes} and the shared budget.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null budget
+   */
+  public DatabaseOptions withSharedMemoryBudget(SharedMemoryBudget budget) {
+    if (budget == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "shared memory budget is null");
+    }
+    return new DatabaseOptions(
+        settings,
+        optimizerRules,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries,
+        tableFunctions,
+        budget);
   }
 
   /** A copy with {@code threads} worker threads; {@code 0} for one per processor. */
@@ -384,6 +417,9 @@ public final class DatabaseOptions {
       }
       if (settings.containsKey(Key.MAX_QUEUED_QUERIES.text())) {
         engine = engine.withMaxQueuedQueries((int) longOr(Key.MAX_QUEUED_QUERIES, 0));
+      }
+      if (sharedBudget != null) {
+        engine = engine.withSharedBudget(sharedBudget.engineBudget());
       }
       if (settings.containsKey(Key.EXCLUSIVE_READS.text())) {
         engine =

@@ -216,7 +216,7 @@ class ListBindingTest {
   void bodiesKeepTheirOwnUnsupportedDiagnostics() {
     assertEquals(
         "LBJ-binder-unsupported-expressions",
-        unsupported("RETURN list_filter([1, 2], x -> x > 1 XOR x < 0)"));
+        unsupported("RETURN list_filter([1, 2], x -> all(y IN [1] WHERE x > 1))"));
     assertTrue(
         binderError("RETURN list_filter([1, 2], x -> x)")
             .endsWith("LIST_FILTER requires the result type of lambda expression be BOOL."));
