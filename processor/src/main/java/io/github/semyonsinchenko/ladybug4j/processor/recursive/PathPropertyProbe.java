@@ -56,6 +56,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
   private final PhysicalOperator input;
   private final HashJoinBuild nodeBuild;
   private final HashJoinBuild relBuild;
+  private final PhysicalOperator pathMask;
   private final DataPos bound;
   private final DataPos nbr;
   private final DataPos nodeIds;
@@ -83,12 +84,15 @@ public final class PathPropertyProbe implements PhysicalOperator {
    * @param nodes the node element facts: field indices, payload column per field ({@code -1} for a
    *     base field), and the label of each node table ID
    * @param rels the relationship element facts, labels by relationship table ID
+   * @param pathMask the semi masker ending the pipeline that fills the build scans' path mask from
+   *     a second scan of the extend's result, or {@code null} without a path mask
    */
   public PathPropertyProbe(
       int id,
       PhysicalOperator input,
       HashJoinBuild nodeBuild,
       HashJoinBuild relBuild,
+      PhysicalOperator pathMask,
       DataPos bound,
       DataPos nbr,
       DataPos nodeIds,
@@ -110,6 +114,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
     this.input = input;
     this.nodeBuild = nodeBuild;
     this.relBuild = relBuild;
+    this.pathMask = pathMask;
     this.bound = bound;
     this.nbr = nbr;
     this.nodeIds = nodeIds;
@@ -159,16 +164,24 @@ public final class PathPropertyProbe implements PhysicalOperator {
     return builds;
   }
 
-  /** The input first, then each build sink, whose pipelines are dependencies. */
+  /**
+   * The input first, then each build sink, then the path masker, whose pipelines are dependencies;
+   * the build pipelines also depend on the path masker's through their masked scans.
+   */
   @Override
   public List<PhysicalOperator> children() {
-    if (nodeBuild != null && relBuild != null) {
-      return List.of(input, nodeBuild, relBuild);
-    }
+    List<PhysicalOperator> children = new ArrayList<>(4);
+    children.add(input);
     if (nodeBuild != null) {
-      return List.of(input, nodeBuild);
+      children.add(nodeBuild);
     }
-    return relBuild != null ? List.of(input, relBuild) : List.of(input);
+    if (relBuild != null) {
+      children.add(relBuild);
+    }
+    if (pathMask != null) {
+      children.add(pathMask);
+    }
+    return List.copyOf(children);
   }
 
   @Override

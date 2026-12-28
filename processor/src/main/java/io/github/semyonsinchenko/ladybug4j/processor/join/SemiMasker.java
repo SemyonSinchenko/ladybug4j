@@ -34,6 +34,10 @@ import java.util.List;
  * extensions resolved from the plan, read the merged masks only in pipelines that depend on this
  * operator's pipeline.
  *
+ * <p>With node-ID-list keys (native {@code NodeIDsSingleTableSemiMasker} and {@code
+ * NodeIDsMultipleTableSemiMasker}), the key is a list of internal IDs, the intermediate nodes of a
+ * path-tracking recursive extend's rows, and each selected row also marks its two endpoint IDs.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); worker masks are worker-local until
  * merged; the merged masks live in the execution's shared state until it closes.
  */
@@ -43,6 +47,8 @@ public final class SemiMasker implements PhysicalOperator {
   private final PhysicalOperator child;
   private final String keyName;
   private final DataPos key;
+  private final DataPos firstEndpoint;
+  private final DataPos secondEndpoint;
   private final long[] tableIds;
   private final long[] cardinalities;
   private final List<Integer> targetIds;
@@ -62,10 +68,40 @@ public final class SemiMasker implements PhysicalOperator {
       String direction,
       SemiMaskTargetType targetType,
       int[] outputScope) {
+    this(
+        id,
+        child,
+        keyName,
+        key,
+        null,
+        null,
+        tableIds,
+        cardinalities,
+        targetIds,
+        direction,
+        targetType,
+        outputScope);
+  }
+
+  private SemiMasker(
+      int id,
+      PhysicalOperator child,
+      String keyName,
+      DataPos key,
+      DataPos firstEndpoint,
+      DataPos secondEndpoint,
+      long[] tableIds,
+      long[] cardinalities,
+      List<Integer> targetIds,
+      String direction,
+      SemiMaskTargetType targetType,
+      int[] outputScope) {
     this.id = id;
     this.child = child;
     this.keyName = keyName;
     this.key = key;
+    this.firstEndpoint = firstEndpoint;
+    this.secondEndpoint = secondEndpoint;
     this.tableIds = tableIds.clone();
     this.cardinalities = cardinalities.clone();
     this.targetIds = List.copyOf(targetIds);
@@ -73,6 +109,42 @@ public final class SemiMasker implements PhysicalOperator {
     this.targetType = targetType;
     this.outputScope = outputScope.clone();
     this.hash = 31 * id + PhysicalOperatorType.SEMI_MASKER.stableCode();
+  }
+
+  /**
+   * A node-ID-list masker of {@code SCAN_NODE} targets: each selected row marks every entry of its
+   * {@code list} of internal IDs and its {@code first} and {@code second} endpoint IDs. The list,
+   * the endpoints and the selection share one chunk.
+   */
+  public static SemiMasker nodeIdList(
+      int id,
+      PhysicalOperator child,
+      String keyName,
+      DataPos list,
+      DataPos first,
+      DataPos second,
+      long[] tableIds,
+      long[] cardinalities,
+      List<Integer> targetIds,
+      String direction,
+      int[] outputScope) {
+    if (first.chunkPosition() != list.chunkPosition()
+        || second.chunkPosition() != list.chunkPosition()) {
+      throw new IllegalArgumentException("node-ID-list key and endpoints must share one chunk");
+    }
+    return new SemiMasker(
+        id,
+        child,
+        keyName,
+        list,
+        first,
+        second,
+        tableIds,
+        cardinalities,
+        targetIds,
+        direction,
+        SemiMaskTargetType.SCAN_NODE,
+        outputScope);
   }
 
   /**
@@ -121,6 +193,26 @@ public final class SemiMasker implements PhysicalOperator {
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     SemiMask[] local = masks.register();
     SelectionCursor cursor = new SelectionCursor();
+    if (firstEndpoint != null) {
+      ValueVector first = keyChunk.vector(firstEndpoint.vectorPosition());
+      ValueVector second = keyChunk.vector(secondEndpoint.vectorPosition());
+      return new StreamingState(id, worker) {
+        @Override
+        public boolean next() {
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          cursor.reset(keyChunk.state().selection());
+          long selected = markLists(cursor, keyVector.view(), first.view(), second.view(), local);
+          profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, selected);
+          profile.add(
+              QueryProfile.Metric.OUTPUT_ROWS,
+              operatorId,
+              SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+          return true;
+        }
+      };
+    }
     return new StreamingState(id, worker) {
       @Override
       public boolean next() {
@@ -154,9 +246,56 @@ public final class SemiMasker implements PhysicalOperator {
     };
   }
 
+  /**
+   * Marks, for each selected row, its two endpoint IDs and every ID of its list; returns the number
+   * of selected rows. A null list or endpoint marks nothing.
+   */
+  private long markLists(
+      SelectionCursor cursor,
+      VectorView lists,
+      VectorView first,
+      VectorView second,
+      SemiMask[] local) {
+    VectorView ids = lists.child(0);
+    boolean nullableLists = lists.mayHaveNulls();
+    boolean nullableIds = ids.mayHaveNulls();
+    long selected = 0;
+    for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+      selected++;
+      markId(first, position, local);
+      markId(second, position, local);
+      if (nullableLists && !lists.isValid(position)) {
+        continue;
+      }
+      int end = lists.listEnd(position);
+      for (int entry = lists.listStart(position); entry < end; entry++) {
+        if (!nullableIds || ids.isValid(entry)) {
+          markOffset(ids.tableIdAt(entry), ids.offsetAt(entry), local);
+        }
+      }
+    }
+    return selected;
+  }
+
+  private void markId(VectorView view, int position, SemiMask[] local) {
+    if (view.isValid(position)) {
+      markOffset(view.tableIdAt(position), view.offsetAt(position), local);
+    }
+  }
+
+  private void markOffset(long tableId, long offset, SemiMask[] local) {
+    for (int t = 0; t < tableIds.length; t++) {
+      if (tableIds[t] == tableId) {
+        local[t].mask(offset);
+        return;
+      }
+    }
+  }
+
   @Override
   public String describe() {
-    return "key="
+    return (firstEndpoint == null ? "" : "nodeIdList ")
+        + "key="
         + keyName
         + " at "
         + key.chunkPosition()

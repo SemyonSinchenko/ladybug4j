@@ -2503,7 +2503,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
       "ownership": [],
-      "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins, probe-to-build masks of left, mark and count joins (none for a correlated optional leg or subquery), and probe-to-build node-scan masks of intersections; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant, path masks"
+      "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins, probe-to-build masks of left, mark and count joins (none for a correlated optional leg or subquery), probe-to-build node-scan masks of intersections, and path masks of path-property build scans from the nodes on the emitted paths; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant"
     },
     {
       "area": "optimizer",
@@ -4087,7 +4087,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-semi-masker",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "node-key maskers of node-scan, extension, and recursive-extend targets: per-worker bitmaps merged by union at finalize, mask edges ordering every producer pipeline before its consumers; path and node-ID-list keys and GDS targets are not mapped"
+      "supportedScope": "node-key maskers of node-scan, extension, and recursive-extend targets, and node-ID-list maskers of path-property build scans (path node IDs plus bound and neighbour IDs): per-worker bitmaps merged by union at finalize, mask edges ordering every producer pipeline before its consumers; path keys and GDS targets are not mapped"
     },
     {
       "area": "processor",

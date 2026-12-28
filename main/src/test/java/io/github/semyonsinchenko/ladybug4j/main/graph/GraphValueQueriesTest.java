@@ -35,7 +35,10 @@ import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
@@ -709,6 +712,12 @@ class GraphValueQueriesTest {
    * {@code view}, so a test can interpose on the tables an execution reads.
    */
   private static PhysicalPlan mapOver(InMemoryStorage on, StorageView view, String query) {
+    return mapOver(on, view, query, true);
+  }
+
+  /** {@link #mapOver}, with the path-property probes' path masks removed unless {@code masks}. */
+  private static PhysicalPlan mapOver(
+      InMemoryStorage on, StorageView view, String query, boolean masks) {
     BoundStatement bound =
         Binder.bind(
             Parser.parseQuery(query).getFirst(),
@@ -716,11 +725,22 @@ class GraphValueQueriesTest {
             FunctionRegistry.builtIn(),
             TestConstants.evaluator());
     PlannerStatistics statistics = InMemoryStatistics.of(on);
-    return PhysicalMapper.map(
+    LogicalPlan optimized =
         Optimizer.optimize(
                 bound, Planner.plan(bound), Optional.of(statistics), statistics.snapshotId())
-            .plan(),
-        view);
+            .plan();
+    if (!masks) {
+      optimized =
+          new LogicalPlan(
+              PlanRewrites.transformUp(
+                  optimized.root(),
+                  operator ->
+                      operator instanceof LogicalOperator.PathPropertyProbe probe
+                          ? probe.withPathMaskTables(List.of())
+                          : operator),
+              optimized.result());
+    }
+    return PhysicalMapper.map(optimized, view);
   }
 
   /** {@code storage}'s view with every node table scan reporting each batch to {@code onBatch}. */
@@ -890,23 +910,28 @@ class GraphValueQueriesTest {
       assertEquals(2, builds.size(), "node and relationship build sides");
       assertEquals(builds, buildCancels, threads + " threads: cancelled in each build side");
     }
-    for (int threads : new int[] {1, 3}) {
-      int deniedInBuild = 0;
-      for (long limit = 1L << 16; limit <= 1L << 23; limit <<= 1) {
-        MemoryGovernor governor = new MemoryGovernor(limit, new MemoryMetrics());
-        PhysicalPlan plan = mapOver(storage, storage.view(), query);
-        try {
-          executeUnder(plan, governor, threads, new AtomicReference<>());
-        } catch (QueryExecutionException failure) {
-          assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId(), limit + "");
-          if (pathBuildPipelines(plan).contains(failure.pipelineId())) {
-            deniedInBuild++;
+    // Path masks run the extend first and shrink the builds, so no limit of the sweep lands in a
+    // masked build; the unmasked plan's full builds keep the denial inside a build side covered.
+    for (boolean masks : new boolean[] {true, false}) {
+      for (int threads : new int[] {1, 3}) {
+        int deniedInBuild = 0;
+        for (long limit = 1L << 16; limit <= 1L << 23; limit <<= 1) {
+          MemoryGovernor governor = new MemoryGovernor(limit, new MemoryMetrics());
+          PhysicalPlan plan = mapOver(storage, storage.view(), query, masks);
+          try {
+            executeUnder(plan, governor, threads, new AtomicReference<>());
+          } catch (QueryExecutionException failure) {
+            assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId(), limit + "");
+            if (pathBuildPipelines(plan).contains(failure.pipelineId())) {
+              deniedInBuild++;
+            }
+          } finally {
+            assertReleased(governor, threads + " threads, limit " + limit + ", masks " + masks);
           }
-        } finally {
-          assertReleased(governor, threads + " threads, limit " + limit);
         }
+        assertTrue(
+            masks || deniedInBuild > 0, threads + " threads: no limit denied a path build side");
       }
-      assertTrue(deniedInBuild > 0, threads + " threads: no limit denied a path build side");
     }
   }
 

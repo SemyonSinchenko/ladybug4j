@@ -630,6 +630,7 @@ public sealed interface LogicalOperator {
       LogicalOperator child,
       Optional<LogicalOperator> nodeBuild,
       Optional<LogicalOperator> relBuild,
+      List<Long> pathMaskTables,
       Schema schema)
       implements LogicalOperator {
 
@@ -639,6 +640,7 @@ public sealed interface LogicalOperator {
       Objects.requireNonNull(child, "child");
       Objects.requireNonNull(nodeBuild, "nodeBuild");
       Objects.requireNonNull(relBuild, "relBuild");
+      pathMaskTables = List.copyOf(pathMaskTables);
       if (!rel.isRecursive()) {
         throw new PlannerInvariantException(
             "PATH_PROPERTY_PROBE over non-recursive " + rel.uniqueName());
@@ -657,7 +659,42 @@ public sealed interface LogicalOperator {
         LogicalOperator child,
         Optional<LogicalOperator> nodeBuild,
         Optional<LogicalOperator> relBuild) {
-      this(rel, direction, extendFromLeft, child, nodeBuild, relBuild, null);
+      this(rel, direction, extendFromLeft, child, nodeBuild, relBuild, List.of(), null);
+    }
+
+    /**
+     * This probe with a path mask over {@code tables}: native {@code visitPathPropertyProbe}'s
+     * {@code NODE_ID_LIST} semi masker, which marks every emitted path's node IDs and its bound and
+     * neighbour IDs, and whose targets are {@link #pathMaskTargets()}. Empty removes the mask.
+     */
+    public PathPropertyProbe withPathMaskTables(List<Long> tables) {
+      return new PathPropertyProbe(
+          rel, direction, extendFromLeft, child, nodeBuild, relBuild, tables, schema);
+    }
+
+    /**
+     * The scans a path mask filters: the plain scans of the recursive node in the build sides, in
+     * node-build then relationship-build order.
+     */
+    public List<ScanNodeTable> pathMaskTargets() {
+      PropertyExpression node = recursive().node().internalId();
+      List<ScanNodeTable> targets = new ArrayList<>();
+      for (LogicalOperator build : children().subList(1, children().size())) {
+        collectPlainScans(build, node, targets);
+      }
+      return List.copyOf(targets);
+    }
+
+    private static void collectPlainScans(
+        LogicalOperator operator, PropertyExpression node, List<ScanNodeTable> out) {
+      if (operator instanceof ScanNodeTable scan
+          && scan.scanType() == ScanNodeTableType.SCAN
+          && scan.node().internalId().equals(node)) {
+        out.add(scan);
+      }
+      for (LogicalOperator child : operator.children()) {
+        collectPlainScans(child, node, out);
+      }
     }
 
     @Override
@@ -686,7 +723,7 @@ public sealed interface LogicalOperator {
       Optional<LogicalOperator> rels =
           relBuild.isPresent() ? Optional.of(children.get(next)) : Optional.empty();
       return new PathPropertyProbe(
-          rel, direction, extendFromLeft, children.getFirst(), nodes, rels, null);
+          rel, direction, extendFromLeft, children.getFirst(), nodes, rels, pathMaskTables, null);
     }
 
     /**
@@ -726,7 +763,8 @@ public sealed interface LogicalOperator {
     public String printExpressions() {
       return rel.render()
           + (nodeBuild.isPresent() ? " NODE_PROPERTIES" : "")
-          + (relBuild.isPresent() ? " REL_PROPERTIES" : "");
+          + (relBuild.isPresent() ? " REL_PROPERTIES" : "")
+          + (pathMaskTables.isEmpty() ? "" : " PATH_MASK" + pathMaskTables);
     }
   }
 

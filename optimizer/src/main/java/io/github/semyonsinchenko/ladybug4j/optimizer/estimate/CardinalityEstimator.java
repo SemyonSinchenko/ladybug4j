@@ -1505,15 +1505,17 @@ public final class CardinalityEstimator {
   /**
    * An intersect's output when the closure ratios of its cycles are known: the probe times each
    * build's rate from its key, each build after the first meeting the intersect node with
-   * probability one over its domain times the ratio, at most the probe times the smallest rate. Not
-   * native.
+   * probability one over its domain times the ratio, at most the probe times the smallest rate. A
+   * build's rows are its flat cardinality times the multiplier of the intersect node's group: in
+   * planning an extension keeps its input cardinality and carries its rate in that multiplier,
+   * while the ratio's independence base counts every relationship. Not native.
    */
   private long closedIntersect(Intersect intersect, long probe, double ratio) {
     double rows = probe;
     double smallestRate = Double.POSITIVE_INFINITY;
     for (int i = 0; i < intersect.builds().size(); i++) {
       double rate =
-          (double) estimate(intersect.builds().get(i)).cardinality()
+          buildRows(intersect.builds().get(i), intersect.intersectNodeId())
               / atLeastOne(domain(intersect.keyNodeIds().get(i)));
       rows *= rate;
       smallestRate = Math.min(smallestRate, rate);
@@ -1522,6 +1524,16 @@ public final class CardinalityEstimator {
         Math.pow(atLeastOne(domain(intersect.intersectNodeId())), intersect.builds().size() - 1);
     rows = Math.min(rows * ratio, probe * smallestRate);
     return truncate(Math.min(rows, Long.MAX_VALUE));
+  }
+
+  /** A build's rows: its cardinality times the multiplier of {@code nodeId}'s group. */
+  private double buildRows(LogicalOperator build, PropertyExpression nodeId) {
+    Estimate estimate = estimate(build);
+    Schema schema = build.schema();
+    int pos = schema.groupPos(nodeId);
+    return pos < 0
+        ? estimate.cardinality()
+        : estimate.cardinality() * multiplier(estimate, schema, pos);
   }
 
   /** Native {@code estimateCrossProduct}; the cost is probe plus build cardinality. */

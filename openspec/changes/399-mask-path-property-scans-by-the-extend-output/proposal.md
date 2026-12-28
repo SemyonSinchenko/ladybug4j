@@ -1,8 +1,9 @@
 # Proposal: Mask path-property scans by the recursive extend's output
 
 Status: draft stub from the FinBench gap analysis after change 378 (2026-12-27); scope to be
-designed. Beyond native: native v0.22.1 plans the same full scans (`append_extend.cpp`,
-`createPathNodePropertyScanPlan` / `createPathRelPropertyScanPlan`).
+designed. Narrowed on 2026-12-28. Native v0.22.1 does mask these scans: `visitPathPropertyProbe`
+puts a node-ID-list semi masker on the recursive extend's output, which masks the build sides'
+scans of the recursive node. Change 408 ports that mask. What stays here goes beyond native.
 
 ## Why
 
@@ -15,15 +16,17 @@ of each run phase. The waste grows with scale while the anchored work does not.
 
 ## What Changes
 
-- Order the recursive extend's pipeline before the path-property build pipelines, and let the
-  extend publish semi masks of the node and relationship IDs on the paths it emitted; the build
-  scans take those masks (node scan masks exist; a relationship-ID mask on a relationship scan, or a
-  bound-node mask on the extension's source scan, is to be designed).
-- Choose between masked builds and the current full builds from the extend's emitted path count
-  against the table sizes, decided at run time, since the planner's estimate for an anchored extend
-  is poor; or always mask when the extend's input is a primary-key lookup.
+After change 408 the build scans read only nodes on emitted paths. The relationship build still
+extends every relationship of those nodes, not only the relationships on paths, and the mask pipeline
+runs even when the extend emitted every node.
+
+- Mask the relationship build's extension by the relationship IDs on the paths (a relationship-ID
+  mask on a relationship scan, to be designed), or probe relationship properties by ID without a
+  build.
+- Skip the mask, or the build, by run-time facts: the extend's emitted path count and masked-node
+  count against the table sizes, decided before the build starts.
 - Measure it on SF0.1 and SF1 FinBench with the official bindings and with data-derived wide
-  windows (draft 318), and on LDBC queries with named paths, against the current plan.
+  windows (draft 318), and on LDBC queries with named paths, against change 408's plan.
 
 ## Capabilities
 

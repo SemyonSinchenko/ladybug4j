@@ -842,9 +842,11 @@ public final class ProcessorContracts {
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
-          "node-key maskers of node-scan, extension, and recursive-extend targets: per-worker"
-              + " bitmaps merged by union at finalize, mask edges ordering every producer pipeline"
-              + " before its consumers; path and node-ID-list keys and GDS targets are not mapped");
+          "node-key maskers of node-scan, extension, and recursive-extend targets, and"
+              + " node-ID-list maskers of path-property build scans (path node IDs plus bound and"
+              + " neighbour IDs): per-worker bitmaps merged by union at finalize, mask edges"
+              + " ordering every producer pipeline before its consumers; path keys and GDS targets"
+              + " are not mapped");
 
   /** Worst-case optimal intersection over sorted neighbour lists. */
   public static final SupportEntry INTERSECT =

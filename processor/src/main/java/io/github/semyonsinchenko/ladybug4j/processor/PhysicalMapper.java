@@ -51,6 +51,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.WalkRows;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedAccumulate;
 import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTable;
@@ -2341,7 +2342,9 @@ public final class PhysicalMapper {
         probe.relBuild().map(b -> new PipelineLayout(b.schema())).orElse(null);
     PhysicalOperator relTop =
         probe.relBuild().isPresent() ? build(probe.relBuild().get(), relLayout) : null;
-    int probeId = nextId() + (nodeTop == null ? 0 : 1) + (relTop == null ? 0 : 1);
+    boolean masked = !probe.pathMaskTables().isEmpty();
+    int probeId =
+        nextId() + (nodeTop == null ? 0 : 1) + (relTop == null ? 0 : 1) + (masked ? 2 : 0);
     HashJoinBuild nodeSink =
         nodeTop == null
             ? null
@@ -2354,6 +2357,7 @@ public final class PhysicalMapper {
         relTop == null
             ? null
             : pathBuildSink(probeId, relTop, relLayout, info.rel().internalId(), relPayloads);
+    SemiMasker pathMask = masked ? pathMask(probe, extend, layout) : null;
     if (nextId() != probeId) {
       throw new IllegalStateException("PATH_PROPERTY_PROBE would not take ID " + probeId);
     }
@@ -2367,6 +2371,7 @@ public final class PhysicalMapper {
             input,
             nodeSink,
             relSink,
+            pathMask,
             layout.position(extend.boundNode().internalId()),
             layout.position(extend.nbrNode().internalId()),
             layout.position(extend.pathNodeIds()),
@@ -2380,6 +2385,62 @@ public final class PhysicalMapper {
             rels,
             probe.rel().render(),
             PipelineLayout.groupsInScope(probe.schema())));
+  }
+
+  /**
+   * Native {@code mapPathPropertyProbe}'s mask pipeline: a second scan of the extend's result
+   * feeding a node-ID-list masker, which marks each row's path node IDs and its bound and neighbour
+   * IDs in the masks of the build sides' scans of the recursive node. The scans are mapped already;
+   * the masker ends its pipeline.
+   */
+  private SemiMasker pathMask(
+      LogicalOperator.PathPropertyProbe probe,
+      LogicalOperator.RecursiveExtend extend,
+      PipelineLayout layout) {
+    if (extend.walkRows() == WalkRows.WEIGHTED) {
+      throw new PlannerInvariantException(
+          "PATH_PROPERTY_PROBE path mask over a weighted-walk extend " + extend.printExpressions());
+    }
+    List<Integer> targetIds = new ArrayList<>();
+    for (LogicalOperator.ScanNodeTable target : probe.pathMaskTargets()) {
+      PhysicalOperator scan = mappedTargets.get(target);
+      if (scan == null) {
+        throw new PlannerInvariantException(
+            "PATH_PROPERTY_PROBE path mask target " + target.printExpressions() + " is not mapped");
+      }
+      targetIds.add(scan.id());
+    }
+    DataPos bound = layout.position(extend.boundNode().internalId());
+    RowBufferSource extendSink = (RowBufferSource) mappedTargets.get(extend);
+    FactorizedTableScan scan =
+        register(
+            new FactorizedTableScan(
+                nextId(),
+                extendSink,
+                bound.chunkPosition(),
+                PipelineLayout.groupsInScope(extend.schema())));
+    long[] tableIds = new long[probe.pathMaskTables().size()];
+    long[] cardinalities = new long[tableIds.length];
+    for (int t = 0; t < tableIds.length; t++) {
+      tableIds[t] = probe.pathMaskTables().get(t);
+      cardinalities[t] = storage.nodeTable(tableIds[t]).cardinality();
+    }
+    SemiMasker masker =
+        register(
+            SemiMasker.nodeIdList(
+                nextId(),
+                scan,
+                extend.pathNodeIds().render(),
+                layout.position(extend.pathNodeIds()),
+                bound,
+                layout.position(extend.nbrNode().internalId()),
+                tableIds,
+                cardinalities,
+                targetIds,
+                SipDirection.PROBE_TO_BUILD.name(),
+                PipelineLayout.groupsInScope(extend.schema())));
+    sinkLayouts.put(masker, layout);
+    return masker;
   }
 
   /** An ID-keyed build sink over {@code top} with {@code properties} as flat payloads. */

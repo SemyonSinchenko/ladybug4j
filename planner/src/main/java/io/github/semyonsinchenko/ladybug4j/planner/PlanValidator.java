@@ -744,6 +744,20 @@ public final class PlanValidator {
     }
     probe.nodeBuild().ifPresent(build -> requireInScope(build.schema(), info.node().internalId()));
     probe.relBuild().ifPresent(build -> requireInScope(build.schema(), info.rel().internalId()));
+    if (!probe.pathMaskTables().isEmpty()) {
+      Set<Long> targetTables = new TreeSet<>();
+      for (ScanNodeTable scan : probe.pathMaskTargets()) {
+        targetTables.addAll(scan.tableIds());
+      }
+      if (!new ArrayList<>(targetTables).equals(probe.pathMaskTables())) {
+        throw new PlannerInvariantException(
+            "PATH_PROPERTY_PROBE's path mask tables "
+                + probe.pathMaskTables()
+                + " are not the sorted tables "
+                + targetTables
+                + " of its build sides' scans of the recursive node");
+      }
+    }
   }
 
   /**

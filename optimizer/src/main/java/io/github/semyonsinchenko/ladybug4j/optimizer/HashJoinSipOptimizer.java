@@ -94,11 +94,11 @@ final class HashJoinSipOptimizer implements OptimizerRule {
             switch (operator) {
               case HashJoin join -> hashJoin(join, context);
               case Intersect intersect -> intersect(intersect, context);
+              case PathPropertyProbe probe -> pathPropertyProbe(probe, context);
               case ScanNodeTable _,
                   Extend _,
                   LogicalOperator.Unwind _,
                   RecursiveExtend _,
-                  PathPropertyProbe _,
                   NodeLabelFilter _,
                   Flatten _,
                   Filter _,
@@ -122,6 +122,25 @@ final class HashJoinSipOptimizer implements OptimizerRule {
                   EmptyResult _ ->
                   operator;
             });
+  }
+
+  /**
+   * Native {@code visitPathPropertyProbe}: a path mask over the build sides' plain scans of the
+   * recursive node, filled from the nodes on the emitted paths, without a cost check.
+   */
+  private static LogicalOperator pathPropertyProbe(PathPropertyProbe probe, RuleContext context) {
+    String what = Describe.operator(probe);
+    List<ScanNodeTable> targets = probe.pathMaskTargets();
+    if (targets.isEmpty()) {
+      context.reason(what + ": path mask declined, no build side scans the recursive node");
+      return probe;
+    }
+    TreeSet<Long> tables = new TreeSet<>();
+    for (ScanNodeTable scan : targets) {
+      tables.addAll(scan.tableIds());
+    }
+    context.reason(what + ": path mask over " + tables + ", " + targets.size() + " build scans");
+    return probe.withPathMaskTables(List.copyOf(tables));
   }
 
   private static LogicalOperator hashJoin(HashJoin join, RuleContext context) {

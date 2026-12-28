@@ -17,10 +17,14 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator.Mode;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DegreeMoments;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DegreeSlot;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
@@ -108,6 +112,53 @@ class ClosureSampleEstimatesTest {
     assertEquals(
         new TreeSet<>(List.of(5000L, 1_000_000L)),
         rows(REPLY_TO_OWN_POST, Optional.of(1_000_000.0), true));
+  }
+
+  /**
+   * The statistics above with uniform {@code knows} moments for persons: every person has five
+   * forward and five backward {@code knows}, so every slot correlation is one and degree moments
+   * change no rate.
+   */
+  private static PlannerStatistics withUniformKnowsMoments(PlannerStatistics statistics) {
+    StatisticsBuilder builder =
+        new StatisticsBuilder().node("Person", 1000).rel("knows", 5000, 1000, 40, 1000, 30);
+    long person = builder.tableId("Person");
+    long knows = builder.tableId("knows");
+    return statistics.withDegreeMoments(
+        Map.of(
+            person,
+            new DegreeMoments(
+                person,
+                1000,
+                List.of(
+                    new DegreeSlot(knows, ExtendDirection.FWD),
+                    new DegreeSlot(knows, ExtendDirection.BWD)),
+                new double[] {5000, 5000},
+                // (F,F) (F,B) (B,B): 1,000 persons times 5 * 5
+                new double[] {25000, 25000, 25000})));
+  }
+
+  @Test
+  void aClosedIntersectCountsItsBuildsRatesInPlanning() {
+    // Join order costs with planning estimates, where an extension keeps its input cardinality
+    // and carries its rate in the neighbour group's multiplier. The closed intersect must count
+    // that multiplier, or each build's rate reads one and the triangle falls from 2,000 to
+    // 5,000 * 1 * 1 / 1,000 * 16 = 80.
+    BoundStatement statement = PlannerFixtures.bind(TRIANGLE);
+    PlannerStatistics counted = statistics().withCycleCounts(Map.of(key(statement), 2000.0));
+    for (PlannerStatistics statistics : List.of(counted, withUniformKnowsMoments(counted))) {
+      TreeSet<Long> intersects = new TreeSet<>();
+      for (LogicalOperator plan :
+          JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+        if (plan instanceof Intersect) {
+          intersects.add(
+              CardinalityEstimator.of(statement, statistics, Mode.PLANNING)
+                  .withCorrections(false, false, true, true)
+                  .cardinality(plan));
+        }
+      }
+      assertEquals(new TreeSet<>(List.of(2000L)), intersects);
+    }
   }
 
   @Test

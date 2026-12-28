@@ -2918,3 +2918,28 @@ Scope: maintainer laptop, dev container, JDK 25, SF0.1 databases of the benchmar
 | bi16 | 25.798 | 0.994 | 15.984 | 0.620 |
 
 Geomeans: SNB (18 queries) 0.822, noise 0.990; FinBench (10) 0.954, noise 1.038; LSQB q7 1.139. Re-open on AWS at SF1 and above before any default change.
+
+### 322 — closed-intersect multipliers, LSQB SF1 (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, LSQB SF1 database, 1 worker, warm, plan cache off, mean of 2 runs per pass, two passes. The host was under heavy outside load: the same cell differed between passes by up to 4.45x, so only lsqb-q3, whose plan the fix changes, is read; the rest needs the AWS gate.
+
+| lsqb-q3 rule set | pass 1 ms | pass 2 ms |
+|---|---|---|
+| default | 1,931 | 1,892 |
+| closure | 1,177 | 1,176 |
+| moments | 3,548 | 2,820 |
+| moments + closure | 997 | 965 |
+| bb | 1,960 | 1,943 |
+| bb + closure | 1,314 | 1,219 |
+
+Before the fix, `moments + closure` / `moments` was 1.22 on the laptop and 1.24 on AWS.
+
+### 408 — path-property build masks, FinBench and SNB SF0.1 (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, SF0.1 databases, 12 workers, warm, plan cache off, outside load average 14-17. One JVM with three databases: unmasked, unmasked again (the noise cell), and masked, switched by a temporary property. 15 and 21 interleaved rounds of 5 executions (prepare plus run); median of the round means. Ratios are masked / unmasked.
+
+| Query | Pass 1 | Noise | Pass 2 | Noise |
+|---|---|---|---|---|
+| tcr8 | 0.777 | 1.007 | 0.730 | 0.999 |
+| tcr8b | 0.881 | 1.004 | 0.796 | 0.957 |
+| tcr8w | 0.997 | 0.993 | 1.145 | 1.160 |
+| tcr5 | 0.850 | 1.094 | 0.928 | 0.871 |
+| ic14 | 0.847 | 0.849 | | |

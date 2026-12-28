@@ -281,6 +281,21 @@ The semi-mask pass MUST NOT place a mask on a scan or extension below a limit, a
 - **WHEN** `MATCH (a:P) WITH a ORDER BY a.id SKIP 5 LIMIT 10 MATCH (a)-[:L]->(o:O) RETURN a.id` runs over an in-memory graph where only every fifth person has an `L` edge, with statistics that choose a build-to-probe semi mask
 - **THEN** the result is the persons 5 and 10, with 1 and 3 workers
 
+### Requirement: Path-property build masks
+The SIP pass SHALL give a path-property probe a path mask when one of its build sides holds a plain scan of the recursive node, as native `visitPathPropertyProbe` does, without a cost check. The mask holds every intermediate node ID of every path the recursive extend emits, plus each path's bound and neighbour node IDs, and it is complete before any build pipeline of the probe starts. Its targets are the build sides' plain scans of the recursive node, and it covers their node tables only. A probe without such a scan gets no mask, and the trace names the reason.
+
+#### Scenario: Build scans read the path nodes only
+- **WHEN** a query returns a named variable-length path with node and relationship properties, anchored on one node, over a graph where most nodes are on no path
+- **THEN** the probe has a path mask over the recursive node's tables, both build scans read only nodes on emitted paths or their endpoints, and the result equals the plan without the mask for 1 and 4 workers in every execution tier
+
+#### Scenario: Every path shape keeps its values
+- **WHEN** undirected, zero-length, empty-result and multi-table-node path queries run with and without the mask
+- **THEN** the results are equal for 1 and 4 workers in every execution tier
+
+#### Scenario: No build scan, no mask
+- **WHEN** a path value has no node or relationship property, so the probe has no build side
+- **THEN** the probe has no path mask and the trace says why
+
 ### Requirement: Redundant work removal
 The optimizer SHALL drop the side of an inner hash join that is a bare node scan with no properties, unless the kept side's join key may be null, and SHALL remove an order-by under a keyless aggregate of only `COUNT(*)` aggregates with no filter between them, keeping any top-k limit as a limit above a multiplicity reducer.
 
@@ -844,7 +859,7 @@ The built-in opt-in rule `DegreeMomentEstimates`, placed before `JoinOrder` and 
 - **THEN** the rows are equal
 
 ### Requirement: Closure-sample join-order estimates
-The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add a sampled count for every cycle shape of a statement (a simple cycle of at most six directed, non-recursive relationships of one relationship group each over nodes of one table each, keyed by its node tables, relationship groups and directions up to rotation and reflection), and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics and differs only as follows, where a cycle's closure ratio is its count over its independence estimate (the product of its relationship row counts over the product of its node cardinalities). A hash join on several node keys SHALL multiply native's output, and its candidate cost, by the closure ratio of each cycle it closes, the cycle of key `j` being the shortest path from the first key to key `j` through the probe side's extensions and back through the build side's; a cycle without a count contributes one. An intersect whose closing cycles all have counts SHALL estimate the probe times the product of its build rates over the domains of their keys, over the intersected node's domain to the power of the build count less one, times their closure ratios, at most the probe times its smallest build rate; otherwise it SHALL keep native's estimate. The cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
+The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add a sampled count for every cycle shape of a statement (a simple cycle of at most six directed, non-recursive relationships of one relationship group each over nodes of one table each, keyed by its node tables, relationship groups and directions up to rotation and reflection), and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics and differs only as follows, where a cycle's closure ratio is its count over its independence estimate (the product of its relationship row counts over the product of its node cardinalities). A hash join on several node keys SHALL multiply native's output, and its candidate cost, by the closure ratio of each cycle it closes, the cycle of key `j` being the shortest path from the first key to key `j` through the probe side's extensions and back through the build side's; a cycle without a count contributes one. An intersect whose closing cycles all have counts SHALL estimate the probe times the product of its build rates, a build's rate being its rows over the domain of its key, where under planning estimates a build's rows are its cardinality times the multiplier of the intersected node's group (an extension keeps its input cardinality there and carries its rate in that multiplier), over the intersected node's domain to the power of the build count less one, times their closure ratios, at most the probe times its smallest build rate; otherwise it SHALL keep native's estimate. The cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
 
 #### Scenario: One key per cycle
 - **WHEN** the own-post reply cycle `(c:Comment)-[:commentHasCreator]->(p:Person), (c)-[:replyOfPost]->(m:Post)-[:postHasCreator]->(p)` is written from three nodes, and the `knows` triangle forwards, backwards and with one relationship reversed
@@ -857,6 +872,10 @@ The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and
 #### Scenario: Hand-checked closure estimates
 - **WHEN** every enumerated plan of the own-post reply cycle and of the `knows` triangle is estimated with fixed statistics (5,000 comments with one creator and one post each, 2,000 posts with one creator, 5,000 `knows` over 1,000 persons) and a sampled count of 2,000, natively and corrected
 - **THEN** the reply cycle's plans are 5 and 500 natively and 2,000 corrected, the triangle's 125 and 500 natively and 2,000 corrected, and with a count of 1,000,000 the reply cycle's plans are 5,000 (the intersect's cap) and 1,000,000
+
+#### Scenario: Planning estimates count the builds' multipliers
+- **WHEN** the intersect plans of the `knows` triangle are estimated with planning estimates, the fixed statistics and a sampled count of 2,000, corrected with degree moments on, once without moment statistics and once with uniform `knows` moments (five forward and five backward per person)
+- **THEN** every intersect plan is 2,000, not the 80 that rates of one per build would give
 
 #### Scenario: Native estimates without a count
 - **WHEN** the plans of a cycle are estimated by a corrected estimator over statistics without its count, and by an estimator with the count and the correction off

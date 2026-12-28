@@ -46,8 +46,9 @@ with a HEAD-vs-HEAD noise cell.
   exact, so it is tighter than the ℓ2 bound.
 - **Worst-case optimal intersections** ([DHJ] section 3.5 Expand3, [LC] section 2): `processor/
   intersect` and the cost-model requirement "Intersection candidates".
-- **Skewed single-key join estimates**: draft `322-estimate-skewed-single-key-join-sizes`. Items 4
-  and 5 below are candidate methods for it.
+- **Skewed single-key join estimates**: none. Change 322 traced the lsqb-q3 skew it was opened for
+  to a closed-intersect estimate defect and built no skew estimate. Items 4 and 5 below are
+  candidate methods, should a skewed join turn up again.
 
 ## Why, and what changes
 
@@ -92,8 +93,9 @@ restricts every larger input it reaches, in a predicate-transfer order. Ladybug4
 two sides of one join (`Semi-mask SIP selection`, `Semi-mask targets`).
 
 - Audit: count the scans and extensions left unmasked even though a mask on an equal node key
-  exists elsewhere in the plan, reachable through a chain of join keys. Draft 408 is one such case.
-- If found, propose transitive mask targets with their ordering. Measure against 408's result.
+  exists elsewhere in the plan, reachable through a chain of join keys. The path-property builds
+  were one such case until change 408.
+- If found, propose transitive mask targets with their ordering.
 
 ### 4. Pessimistic bounds from ℓp norms of degree sequences ([LP])
 
@@ -103,8 +105,9 @@ Berge-acyclic patterns (`LP_Berge`, under 2 ms in [LP]) and its flow form for cy
 under 70 ms) bound a join's size from above. Its predicate handling via most-common values and
 histograms needs per-value statistics that Ladybug4j does not collect.
 
-- Audit: record the true intermediate sizes of the LSQB and SNB plans (including draft 322's
-  lsqb-q3 country join) and compare three q-errors: native's estimate, `DegreeMomentEstimates`, and
+- Audit: record the true intermediate sizes of the LSQB and SNB plans (including the lsqb-q3
+  country join of change 322) and compare three q-errors: native's estimate,
+  `DegreeMomentEstimates`, and
   the ℓp bound.
 - If the bound wins on chains longer than two hops, on cycles or on skewed single keys, cap
   estimates at it as an opt-in estimator. [LP] reports that upper bounds can hurt cheap queries, so
@@ -144,7 +147,8 @@ the next. Its heuristics choose which endpoint to free (h1) and order closures b
 (h2).
 
 - Audit: find corpus queries with two or more recursive extensions over related seeds, and check
-  whether the second is masked by the first's result. Overlaps 407 item 8 and draft 408.
+  whether the second is masked by the first's result. Overlaps 407 item 8; change 408 already
+  masks path-property builds by the paths.
 
 ### Out of planner scope, recorded for a processor change
 

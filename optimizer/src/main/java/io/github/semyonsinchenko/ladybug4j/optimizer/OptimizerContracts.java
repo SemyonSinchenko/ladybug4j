@@ -270,12 +270,12 @@ public final class OptimizerContracts {
                 + "outer skip + limit"),
         partialPass(
             "HashJoinSIPOptimizer",
-            "build-to-probe and probe-to-build semi masks on node scans and neighbour "
-                + "extensions of inner hash joins, probe-to-build masks of left, mark and count "
-                + "joins (none for a correlated optional leg or subquery), and probe-to-build "
-                + "node-scan masks of "
-                + "intersections; no mask below a limit, skip, limited order-by or capped "
-                + "distinct, where native v0.22.1 masks and changes the kept rows"),
+            "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of"
+                + " inner hash joins, probe-to-build masks of left, mark and count joins (none for"
+                + " a correlated optional leg or subquery), probe-to-build node-scan masks of"
+                + " intersections, and path masks of path-property build scans from the nodes on"
+                + " the emitted paths; no mask below a limit, skip, limited order-by or capped"
+                + " distinct, where native v0.22.1 masks and changes the kept rows"),
         pass(
             "TopKOptimizer",
             "folds a literal LIMIT over MULTIPLICITY_REDUCER [-> PROJECTION] -> ORDER_BY into the "
@@ -539,7 +539,7 @@ public final class OptimizerContracts {
           List.of("cross-product-to-hash-join conversion", "primary-key range scan");
       case "ProjectionPushDownOptimizer" ->
           List.of("accumulate pruning", "order-by pruning", "intersect-build pruning");
-      case "HashJoinSIPOptimizer" -> List.of("probe-to-build limit variant", "path masks");
+      case "HashJoinSIPOptimizer" -> List.of("probe-to-build limit variant");
       default -> List.of();
     };
   }
