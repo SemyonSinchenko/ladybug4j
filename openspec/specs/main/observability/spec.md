@@ -6,11 +6,15 @@ Defines the JFR events the engine emits so that query time can be attributed to 
 ## Requirements
 
 ### Requirement: Prepare phase events
-Every statement preparation SHALL emit one JFR event per prepare phase (parse, bind, statistics, plan, optimize, physical mapping, and code generation preparation) with its duration and a statement ID. A failed phase SHALL be marked failed, and no later phase or query event SHALL exist for that statement.
+Every statement preparation SHALL emit one JFR event per prepare phase (parse, bind, statistics, plan, optimize, physical mapping, and code generation preparation) with its duration and a statement ID. A preparation whose plan comes from the plan cache SHALL emit only its parse and statistics events. A failed phase SHALL be marked failed, and no later phase or query event SHALL exist for that statement.
 
 #### Scenario: Prepare phases are attributed
 - **WHEN** a query is prepared and executed once while a recording with Ladybug4j events is active
 - **THEN** the recording holds exactly one event for each of the seven prepare phases with the same statement ID, and one query event whose statement ID matches them
+
+#### Scenario: Cached preparation
+- **WHEN** a query is prepared twice on one database while a recording is active
+- **THEN** the second preparation's statement ID has exactly one parse and one statistics event and no other phase event
 
 #### Scenario: Failed preparation
 - **WHEN** binding fails for a query while a recording is active
@@ -24,7 +28,7 @@ Every execution SHALL emit one query event with an execution ID, the statement I
 - **THEN** its query event's row count equals the result's row count
 
 #### Scenario: Cache miss then hit
-- **WHEN** the same query is prepared twice in eager mode on one database while a recording is active
+- **WHEN** the same query is prepared twice in eager mode on one database with the plan cache off while a recording is active
 - **THEN** each eligible region has a miss event for the first preparation and a hit event for the second, and only the miss events report a nonzero compile time
 
 ### Requirement: Pipeline, worker, and morsel events

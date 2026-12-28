@@ -2,7 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterSignature;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
@@ -20,10 +22,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>A planned form is the physical plan and the code generation state of its expression-stage
  * regions for one parameter signature: the parameter names with the types of their values. An
  * execution whose values have the planned signature reuses the form without binding or planning; an
- * execution with another signature, or of a statement whose {@code SKIP}/{@code LIMIT} reads a
- * parameter value, binds and plans again and stores its form as the newest (the last writer wins
- * when executions with different signatures run concurrently). A statement prepared without a value
- * for every parameter has no planned form until its first execution with complete values.
+ * execution with another signature takes the database plan cache's form for it or binds and plans
+ * again, an execution of a statement whose {@code SKIP}/{@code LIMIT} reads a parameter value
+ * always binds and plans again, and either stores its form as the newest (the last writer wins when
+ * executions with different signatures run concurrently). A statement prepared without a value for
+ * every parameter has no planned form until its first execution with complete values.
  *
  * <p>Native counterpart: {@code src/include/main/prepared_statement.h}. Unlike native, a value an
  * execution omits falls back to the prepare-time value, never to the previous execution's.
@@ -34,13 +37,19 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class PreparedStatement {
 
-  /** One physical plan with its code generation state, for one parameter signature and zone. */
+  /**
+   * One physical plan with its code generation state, for one parameter signature and zone, with
+   * the bound statement and the planner statistics it was optimized with, which a plan cache hit
+   * re-collects and compares; both {@code null} for a statement over an already mapped plan.
+   */
   record Planned(
       ParameterSignature signature,
       boolean valueDependent,
       PhysicalPlan plan,
       StageBackend.Prepared stages,
-      String timeZone) {}
+      String timeZone,
+      BoundStatement bound,
+      PlannerStatistics statistics) {}
 
   private final long statementId;
   private final String query;

@@ -1,8 +1,9 @@
-# Proposal
+# Proposal: Cut cold start and planner time
 
-Depends on: 016-add-optimizer-rule-spi-v2, 005-add-continuous-benchmark-matrix.
-
-Status: draft stub from the 2026-12-11 reset; scope to be designed. Replaces draft 143.
+Status: draft stub, split from change 323 (2026-12-27) when 323 was narrowed to a plan cache by
+query text. It keeps the rest of 323's original scope (itself the 2026-12-11 successor of draft
+143). A plan cache serves repeated query text only; first preparations, distinct texts, cold
+processes and parameter types the cache has not seen still pay the costs below.
 
 ## Why
 
@@ -33,7 +34,6 @@ cold first-execution regression (q01 83 to 117 ms) dropped in change 132.
 - A phase table (parse, bind, plan, optimize, map, codegen) in the profile and the client session.
 - Fix measured planner hot spots under the plan-time hot-path rules; an enumeration-work budget
   (subplans enumerated and costed) pinned per regression shape, not time.
-- Prepared re-execution skips planning; a test checks it.
 - Measure single-worker cold compile contention and parser warm-up; fix what the profile shows.
 
 ## Non-goals
@@ -62,9 +62,8 @@ answered queries (two lookups) score 0.15x of Neo4j mostly for this reason. The 
 query text every time, and Neo4j caches plans by query text. On the maintainer's laptop (SF0.1, CPU
 capped at 400 MHz, so only proportions count) is1 splits into prepare 50%, run 30% and export plus
 Arrow import 20%; a JFR sample of e4 puts 45% of samples in `Connection.prepare` (optimizer 22%,
-join ordering 14%, binder 7%, parser 6%). A plan cache keyed by query text, parameter types and
-catalog version would serve this harness without a client change; decide it next to prepared
-re-execution.
+join ordering 14%, binder 7%, parser 6%). Change 323 added the plan cache by query text that serves this harness; its measurement is in
+`openspec/history/measurements.md`.
 
 ## FinBench evidence after change 378 (2026-12-27)
 

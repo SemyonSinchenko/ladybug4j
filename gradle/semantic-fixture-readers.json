@@ -475,6 +475,11 @@
       "reason": "planner statistics collected from native columns and CSR degrees against the optimizer manifest"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.PlanCacheTest",
+      "storage": "api-over-file",
+      "reason": "the plan cache through the Java Connection API, including an index mode change on the index fixture"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.PointLookupArenaClosesTest",
       "storage": "measured-native-decode",
       "reason": "point-lookup arenas over native mid-scale index reads"

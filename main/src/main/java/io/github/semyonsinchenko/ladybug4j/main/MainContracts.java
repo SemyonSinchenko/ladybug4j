@@ -107,6 +107,20 @@ public final class MainContracts {
               + " interrupt or close and the database close cancel a waiter; 0 admits every"
               + " execution");
 
+  /** The database's plans by query text, shared by its connections. */
+  public static final SupportEntry PLAN_CACHE =
+      implemented(
+          "main",
+          "PlanCache",
+          "LBJ-main-plan-cache",
+          Set.of(),
+          "plans of at most plan_cache_entries query texts (256 by default, least recently used"
+              + " evicted, 0 off), one per parameter signature and session time zone, shared by"
+              + " all connections; a hit is used only when planner statistics re-collected for"
+              + " its bound statement equal those it was optimized with, so a changed index"
+              + " access mode plans again; plans whose SKIP or LIMIT read a parameter and failed"
+              + " preparations are not cached; emptied when the database closes");
+
   /** Whether a database builds temporal adjacencies. */
   public static final SupportEntry TEMPORAL_ADJACENCY_OPTIONS =
       implemented(
@@ -538,6 +552,7 @@ public final class MainContracts {
         DATABASE_OPTIONS,
         RESULT_FORMATS,
         QUERY_ADMISSION,
+        PLAN_CACHE,
         NATIVE_STORAGE_PROVIDER,
         STORAGE_PROVIDERS,
         BYTE_SOURCES,

@@ -2827,3 +2827,17 @@ Scope: maintainer laptop, dev container, JDK 25 G1, Python package, LSQB SF1 nat
 | 4 GiB | 1 GiB | 2,944 MiB | 7-22 MiB | 5-170 MiB | 66-1,650 MiB |
 
 The split (a quarter within 256 MiB..8 GiB) was kept: the run covers neither code generation, nor many connections, nor large string results, nor the TUI. Re-open with a run that covers those at the target scales.
+
+### 323 — plan cache by query text, repeated query text (2026-12-27)
+Scope: maintainer laptop, dev container, Python package (`execute` with the query text every call, as the benchmark harness does), FinBench SF0.1, 12 workers, interpreted, default rules, one session, 60 warm-up + 40 measured executions cycling the five official bindings, CPU frequency not pinned; smoke, laptop, proportions only. "Before" is the same setup earlier the same day, after change 378, without the cache. Times in ms (prepare / total).
+
+| Query | Before | With the plan cache |
+|---|---|---|
+| tcr1 | 14.0 / 35.2 | 0.32 / 17.2 |
+| tcr2 | 18.5 / 35.7 | 0.27 / 15.3 |
+| tcr3 | 6.4 / 20.0 | 0.22 / 13.6 |
+| tcr5 | 12.3 / 27.8 | 0.21 / 13.7 |
+| tcr8 | 17.8 / 45.1 | 0.21 / 23.4 |
+| tsr1 | n/a / 1.85 | 0.05 / 0.72 |
+
+A hit costs the text lookup and one statistics collection. The run phase is unchanged (drafts 398-401). Re-open with the AWS matrix (`aws-all-main` setup) for absolute numbers.

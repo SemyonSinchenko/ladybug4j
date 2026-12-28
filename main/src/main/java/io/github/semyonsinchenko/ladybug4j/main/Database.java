@@ -93,6 +93,7 @@ public final class Database implements AutoCloseable {
   private final StorageView storage;
   private final TaskScheduler scheduler;
   private final StageBackend stageBackend;
+  private final PlanCache planCache;
   private final PassSequence optimizerSequence;
   private final FunctionRegistry functions;
   private final TableFunctionRegistry tableFunctions;
@@ -139,6 +140,7 @@ public final class Database implements AutoCloseable {
     this.spill = spill;
     this.planner = new MemoryPlanner(memory, spill, MemoryPlanner.Settings.defaults());
     this.stageBackend = CodegenSupport.backend(options.codegen());
+    this.planCache = new PlanCache(options.planCacheEntries());
     this.retainedChunks = new RetainedChunkRegistry(memory);
     memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
   }
@@ -492,6 +494,11 @@ public final class Database implements AutoCloseable {
     return storageHandle.indexDescriptors(tableId);
   }
 
+  /** The plans of this database by query text, shared by its connections. */
+  PlanCache planCache() {
+    return planCache;
+  }
+
   /** The planner statistics of this database's storage. */
   StatisticsProvider statistics() {
     return statistics;
@@ -616,6 +623,7 @@ public final class Database implements AutoCloseable {
     }
     closed = true;
     admission.close();
+    planCache.clear();
     for (ExecutionContext context : running) {
       context.cancel();
     }

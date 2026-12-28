@@ -153,15 +153,20 @@ public final class Connection implements AutoCloseable {
     requireOpen();
     long statementId = database.nextStatementId();
     PreparePhaseEvent.Recorder phases = new PreparePhaseEvent.Recorder(statementId);
+    PlanCache cache = database.planCache();
     RegularQuery parsed;
     try {
       phases.begin(PreparePhaseEvent.Phase.PARSE);
-      List<Statement> statements = Parser.parseQuery(query);
-      if (statements.size() != 1) {
-        throw new IllegalArgumentException(
-            "prepare takes exactly one statement, got " + statements.size());
+      parsed = cache.parsed(query);
+      if (parsed == null) {
+        List<Statement> statements = Parser.parseQuery(query);
+        if (statements.size() != 1) {
+          throw new IllegalArgumentException(
+              "prepare takes exactly one statement, got " + statements.size());
+        }
+        parsed = (RegularQuery) statements.getFirst();
+        cache.putParsed(query, parsed);
       }
-      parsed = (RegularQuery) statements.getFirst();
     } catch (RuntimeException | Error failure) {
       phases.end(true);
       throw failure;
@@ -173,21 +178,39 @@ public final class Connection implements AutoCloseable {
         return new PreparedStatement(statementId, query, parsed, values, null);
       }
     }
-    PreparedStatement.Planned planned = plan(statementId, parsed, bound, phases);
+    PreparedStatement.Planned planned = plan(statementId, query, parsed, bound, phases);
     return new PreparedStatement(statementId, query, parsed, values, planned);
   }
 
   /**
-   * Binds, plans, optimizes, maps and prepares code generation for {@code parsed} with {@code
-   * values}, each phase timed on {@code phases}, which this ends.
+   * The planned form of {@code query}, parsed as {@code parsed}, for {@code values} under the
+   * session zone: the plan cache's form when planner statistics collected for its bound statement
+   * equal those it was optimized with, otherwise a new one bound, planned, optimized, mapped and
+   * prepared for code generation, and cached. Each phase is timed on {@code phases}, which this
+   * ends.
    */
   private PreparedStatement.Planned plan(
       long statementId,
+      String query,
       RegularQuery parsed,
       ParameterValues values,
       PreparePhaseEvent.Recorder phases) {
     String zone = timeZone;
+    PlanCache cache = database.planCache();
     try {
+      PreparedStatement.Planned cached =
+          cache.planned(query, ParameterSignature.of(parsed.parameterNames(), values), zone);
+      PlannerStatistics collected = null;
+      if (cached != null) {
+        phases.begin(PreparePhaseEvent.Phase.STATISTICS);
+        collected = database.statistics().collect(cached.bound());
+        if (collected.equals(cached.statistics())) {
+          resultFormat.check(cached.plan().columnNames(), cached.plan().columnLogicalTypes());
+          phases.end(false);
+          cache.countHit();
+          return cached;
+        }
+      }
       phases.begin(PreparePhaseEvent.Phase.BIND);
       BoundStatement bound;
       // List constants fold through the execution engine under a child of the database budget.
@@ -211,8 +234,12 @@ public final class Connection implements AutoCloseable {
                 values,
                 zone);
       }
-      phases.begin(PreparePhaseEvent.Phase.STATISTICS);
-      PlannerStatistics statistics = database.statistics().collect(bound);
+      // Statistics a failed cache validation collected are those of this text and signature.
+      PlannerStatistics statistics = collected;
+      if (statistics == null) {
+        phases.begin(PreparePhaseEvent.Phase.STATISTICS);
+        statistics = database.statistics().collect(bound);
+      }
       phases.begin(PreparePhaseEvent.Phase.PLAN);
       LogicalPlan reference = Planner.plan(bound);
       phases.begin(PreparePhaseEvent.Phase.OPTIMIZE);
@@ -230,8 +257,18 @@ public final class Connection implements AutoCloseable {
       phases.begin(PreparePhaseEvent.Phase.CODEGEN);
       StageBackend.Prepared stages = database.stageBackend().prepare(physical);
       phases.end(false);
-      return new PreparedStatement.Planned(
-          bound.parameterSignature(), bound.valueDependent(), physical, stages, zone);
+      PreparedStatement.Planned planned =
+          new PreparedStatement.Planned(
+              bound.parameterSignature(),
+              bound.valueDependent(),
+              physical,
+              stages,
+              zone,
+              bound,
+              statistics);
+      cache.countPlanning();
+      cache.putPlanned(query, parsed, planned);
+      return planned;
     } catch (CancellationException cancelled) {
       phases.end(true);
       // A caller interrupted while preparation reads pages, such as planner statistics, fails
@@ -262,7 +299,9 @@ public final class Connection implements AutoCloseable {
             false,
             physical,
             database.stageBackend().prepare(physical),
-            timeZone));
+            timeZone,
+            null,
+            null));
   }
 
   /** Prepares and executes {@code query}. */
@@ -282,8 +321,8 @@ public final class Connection implements AutoCloseable {
 
   /**
    * The planned form an execution with {@code values} runs: the statement's newest form when its
-   * parameter signature equals the values' types and it does not depend on values, otherwise a new
-   * form, bound and planned with the values and published as the newest.
+   * parameter signature equals the values' types and it does not depend on values, otherwise the
+   * plan cache's form or a new one bound and planned with the values, published as the newest.
    *
    * @throws BinderException with native's missing-parameter message for the first parameter in
    *     source order with neither a value nor a default, and any binding or planning failure a
@@ -307,6 +346,7 @@ public final class Connection implements AutoCloseable {
     PreparedStatement.Planned planned =
         plan(
             statement.statementId(),
+            statement.query(),
             parsed,
             values,
             new PreparePhaseEvent.Recorder(statement.statementId()));

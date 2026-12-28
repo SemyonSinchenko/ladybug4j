@@ -122,9 +122,12 @@ public final class QueryProfiler {
     Map<String, String> settings =
         new HashMap<>(Configuration.getConfiguration("default").getSettings());
     settings.putAll(Configuration.create(arguments.settings()).getSettings());
+    // No plan cache: the warm-ups would otherwise serve the profiled preparation, and the profile
+    // attributes every prepare phase.
     DatabaseOptions options =
         DatabaseOptions.defaults()
-            .withCodegen(CodegenOptions.defaults().withMode(arguments.codegen()));
+            .withCodegen(CodegenOptions.defaults().withMode(arguments.codegen()))
+            .withPlanCacheEntries(0);
     Path dump = Files.createTempFile("ladybug4j-profile", ".jfr");
     long allocatedBytes;
     try (Database database = Database.open(arguments.database(), options);

@@ -51,8 +51,13 @@ class CodegenModesTest {
             .withCodegen(codegen));
   }
 
+  /**
+   * A database with {@code codegen} and no plan cache, so every preparation prepares its regions
+   * and the class cache, not the plan cache, serves a repeated query.
+   */
   static Database open(Path path, CodegenOptions codegen) {
-    return Database.open(path, DatabaseOptions.defaults().withCodegen(codegen));
+    return Database.open(
+        path, DatabaseOptions.defaults().withCodegen(codegen).withPlanCacheEntries(0));
   }
 
   /** The result rows rendered and sorted, with the profile. */

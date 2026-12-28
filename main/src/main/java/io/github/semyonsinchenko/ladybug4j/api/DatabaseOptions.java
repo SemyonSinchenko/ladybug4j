@@ -33,6 +33,9 @@ import java.util.Map;
  *       limit</td><td>{@code 0}</td></tr>
  *   <tr><td>{@code max_queued_queries}</td><td>how many queries may wait for their turn at once;
  *       one more fails at once. {@code 0} for no limit</td><td>{@code 0}</td></tr>
+ *   <tr><td>{@code plan_cache_entries}</td><td>how many distinct query texts keep their plans,
+ *       so running the same text again skips planning. {@code 0} to plan every time</td>
+ *       <td>{@code 256}</td></tr>
  *   <tr><td>{@code threads}</td><td>worker threads; {@code 0} for one per processor</td>
  *       <td>{@code 0}</td></tr>
  *   <tr><td>{@code codegen}</td><td>{@code INTERPRETED}, {@code EAGER}, {@code TIERED},
@@ -80,7 +83,8 @@ public final class DatabaseOptions {
     DISCOVER_PLUGINS(Kind.BOOLEAN),
     STORAGE_PROVIDER(Kind.TEXT),
     MAX_RUNNING_QUERIES(Kind.INT),
-    MAX_QUEUED_QUERIES(Kind.INT);
+    MAX_QUEUED_QUERIES(Kind.INT),
+    PLAN_CACHE_ENTRIES(Kind.INT);
 
     private final Kind kind;
 
@@ -417,6 +421,9 @@ public final class DatabaseOptions {
       }
       if (settings.containsKey(Key.MAX_QUEUED_QUERIES.text())) {
         engine = engine.withMaxQueuedQueries((int) longOr(Key.MAX_QUEUED_QUERIES, 0));
+      }
+      if (settings.containsKey(Key.PLAN_CACHE_ENTRIES.text())) {
+        engine = engine.withPlanCacheEntries((int) longOr(Key.PLAN_CACHE_ENTRIES, 0));
       }
       if (sharedBudget != null) {
         engine = engine.withSharedBudget(sharedBudget.engineBudget());

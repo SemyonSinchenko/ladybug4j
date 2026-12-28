@@ -408,6 +408,7 @@ native counterpart to claim.
 | `LBJ-main-database-options` | `main.DatabaseOptions` | `src/include/main/db_config.h` | execution limits and per-query memory limit |
 | `LBJ-main-result-formats` | `main.ResultFormats` | JVM-specific | a database's registered result formats, `arrow` first |
 | `LBJ-main-query-admission` | `main.QueryAdmission` | JVM-specific | the bound on executions running at once across connections, with a first-come queue and a finite wait |
+| `LBJ-main-plan-cache` | `main.PlanCache` | JVM-specific (native keeps no plans across `prepare` calls) | a database's plans by query text, shared by its connections, validated against re-collected planner statistics |
 | `LBJ-main-native-storage-provider` | `main.NativeStorageProvider` | `src/main/database.cpp` storage open | the built-in native provider; `main.NativeStorage` is its handle |
 | `LBJ-main-storage-providers` | `main.StorageProviders` | JVM-specific | a database's registered storage providers, `native` first and selected by default |
 | `LBJ-main-byte-sources` | `main.ByteSources` | JVM-specific | a database's registered byte sources, `file` first; resolves a location to the source of its scheme |

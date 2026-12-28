@@ -330,7 +330,7 @@ A `BigDecimal` SHALL take scale `max(scale, 0)` and precision `max(digits, scale
 - **THEN** it is rejected with the invalid-parameter error naming the parameter, before anything is prepared
 
 ### Requirement: Plans follow parameter types
-A prepared statement SHALL reuse its plan for every execution whose parameter types equal those it was planned for. An execution with other types SHALL bind and plan again, with the same errors a fresh prepare would raise, and the statement SHALL keep the newest plan. A statement with a parameter `SKIP` or `LIMIT` SHALL bind and plan for every execution.
+A prepared statement SHALL reuse its plan for every execution whose parameter types equal those it was planned for. An execution with other types SHALL take the plan for its types from the plan cache or bind and plan again, with the same errors a fresh prepare would raise, and the statement SHALL keep the newest plan. A statement with a parameter `SKIP` or `LIMIT` SHALL bind and plan for every execution.
 
 #### Scenario: Type change plans again
 - **WHEN** `RETURN $x` prepared with an `INT64` `x` is executed with a `STRING` `x`, a statement is executed with `id` as `INT64` and then `INT8`, and `MATCH (a:Person) WHERE a.ID = $x RETURN a.ID` with `x` as `INT64` and then `DOUBLE`
@@ -468,3 +468,22 @@ The public `Database` SHALL report, without waiting, its query admission counter
 #### Scenario: Admission counters grow with queries
 - **WHEN** a database without a running limit runs a query and then another
 - **THEN** its admission status shows limit 0, no running execution once the first result was read to its end, and more admitted executions after the second query than before
+
+### Requirement: Plan cache by query text
+A database SHALL keep, for at most `plan_cache_entries` query texts (256 by default, the least recently used evicted), the parsed statement and the planned forms of its successful preparations, one per parameter signature and session time zone, shared by all its connections. A preparation, or an execution whose parameter types differ from its statement's plan, SHALL take a cached form with the same text, signature and zone instead of binding and planning, but only after planner statistics collected for that form's statement equal those it was optimized with; otherwise it SHALL plan again. A plan whose `SKIP` or `LIMIT` reads a parameter value, and a failed preparation, SHALL NOT be cached. `plan_cache_entries` `0` SHALL switch the cache off, and a negative value MUST fail the open with `LBJ-client-invalid-argument`. Closing the database SHALL empty the cache.
+
+#### Scenario: Another connection reuses the plan
+- **WHEN** one connection prepares `MATCH (p:Person) WHERE p.ID = $id RETURN p.firstName` with an `INT64` `id` and runs it, and a second connection of the same database prepares the same text with another `INT64` value
+- **THEN** the second preparation binds and plans nothing and returns that person's name
+
+#### Scenario: Different types, zone, or value-dependent plans miss
+- **WHEN** the same text is prepared with a `STRING` value after an `INT64` one, under another session time zone, or with `LIMIT $n`
+- **THEN** each of these preparations plans, and the next preparation with the same types and zone plans nothing, except the `LIMIT $n` text, which plans every time
+
+#### Scenario: A changed index mode plans again
+- **WHEN** a primary-key lookup text is prepared while the `DERIVED` pool is full, so the index rebuild is denied and the key is read by a scan, prepared again before the back-off ends, and prepared after the back-off once the pool has room
+- **THEN** the preparation before the back-off ends and the one after it each plan again (the access mode changed to a scan, then back to the rebuilt index), and a further preparation plans nothing
+
+#### Scenario: Cache off and bounded
+- **WHEN** a database opens with `plan_cache_entries` `0` and prepares one text twice, and another with `plan_cache_entries` `2` prepares texts A, B, C and then A again
+- **THEN** both preparations of the first database plan, and the second database plans A twice and B and C once

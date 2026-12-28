@@ -72,12 +72,17 @@ class JfrEventsTest {
   @TempDir Path scratch;
 
   private static Database open(int threads) {
+    return open(threads, DatabaseOptions.DEFAULT_PLAN_CACHE_ENTRIES);
+  }
+
+  private static Database open(int threads, int planCacheEntries) {
     return Database.open(
         NativeFixtures.benchmarkDatabase(),
         DatabaseOptions.defaults()
             // One morsel per worker, so the small fixture's scans fan out to every thread.
             .withExecution(ExecutionOptions.withThreads(threads).withRowsPerWorker(1))
-            .withCodegen(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER)));
+            .withCodegen(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER))
+            .withPlanCacheEntries(planCacheEntries));
   }
 
   /** The ladybug4j events {@code body} emitted, in commit order per thread. */
@@ -160,9 +165,38 @@ class JfrEventsTest {
   }
 
   @Test
+  void aCachedPreparationEmitsParseAndStatisticsOnly() throws Exception {
+    List<RecordedEvent> events;
+    long[] ids = new long[2];
+    try (Database database = open(1);
+        Connection connection = database.connect()) {
+      events =
+          record(
+              () -> {
+                ids[0] = connection.prepare(SCAN_EXTEND).statementId();
+                ids[1] = connection.prepare(SCAN_EXTEND).statementId();
+              });
+    }
+    List<RecordedEvent> phases = named(events, "ladybug4j.PreparePhase");
+    assertEquals(
+        List.of("PARSE", "BIND", "STATISTICS", "PLAN", "OPTIMIZE", "MAP", "CODEGEN"),
+        phases.stream()
+            .filter(e -> e.getLong("statementId") == ids[0])
+            .map(e -> e.getString("phase"))
+            .toList());
+    assertEquals(
+        List.of("PARSE", "STATISTICS"),
+        phases.stream()
+            .filter(e -> e.getLong("statementId") == ids[1])
+            .map(e -> e.getString("phase"))
+            .toList());
+  }
+
+  @Test
   void eagerRegionCompilationMissesThenHits() throws Exception {
     List<RecordedEvent> events;
-    try (Database database = open(1);
+    // With the plan cache on, the second preparation would reuse the first one's stages.
+    try (Database database = open(1, 0);
         Connection connection = database.connect()) {
       events =
           record(

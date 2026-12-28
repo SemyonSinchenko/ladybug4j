@@ -157,6 +157,18 @@ class DatabaseApiTest {
         () ->
             Database.open(
                 NativeFixtures.benchmarkDatabase(), options.with("max_running_queries", "-1")));
+    fails(
+        ClientErrorCodes.INVALID_ARGUMENT,
+        () ->
+            Database.open(
+                NativeFixtures.benchmarkDatabase(), options.with("plan_cache_entries", "-1")));
+    try (Database uncached =
+            Database.open(
+                NativeFixtures.benchmarkDatabase(), options.with("plan_cache_entries", "0"));
+        Connection connection = uncached.connect();
+        QueryResult result = connection.query("MATCH (p:Person) RETURN count(*)")) {
+      assertEquals(1, result.columnCount());
+    }
     try (Database limited =
             Database.open(
                 NativeFixtures.benchmarkDatabase(), options.with("max_running_queries", "2"));
