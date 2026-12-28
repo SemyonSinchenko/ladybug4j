@@ -61,7 +61,8 @@ public sealed interface ExpressionDescription {
     return switch (description) {
       case Literal _, Parameter _, Reference _, LambdaVariable _ -> false;
       case Function function ->
-          function.kernel().errorBehavior() != ErrorBehavior.NEVER
+          (function.kernel().errorBehavior() != ErrorBehavior.NEVER
+                  && !ConstantDivisors.cannotFail(function))
               || anyMayRaise(function.children());
       case Case caseExpression -> anyMayRaise(caseExpression.children());
       case ListLambda lambda ->

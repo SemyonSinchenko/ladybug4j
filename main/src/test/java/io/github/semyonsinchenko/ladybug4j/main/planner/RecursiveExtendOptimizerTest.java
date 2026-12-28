@@ -271,6 +271,32 @@ class RecursiveExtendOptimizerTest {
         plan.explain());
   }
 
+  /**
+   * The SIP scenario "Probe-to-build masks a recursive extend's sources": a recursive extend on the
+   * build side that starts from the key node takes the probe side's masker as its input mask, as
+   * native {@code tryApplySemiMask} gives recursive targets priority in both directions.
+   */
+  @Test
+  void probeToBuildMasksTheSourcesOfARecursiveBuild() {
+    OptimizedPlan optimized =
+        optimize(
+            "MATCH (a:Person) WHERE a.ID = 1 WITH a, a.firstName AS name"
+                + " MATCH (a)-[:knows*1..2]->(b:Person) RETURN name, b.ID",
+            statistics(100, 50));
+    LogicalPlan plan = optimized.plan();
+    RecursiveExtend extend = recursive(plan);
+    assertTrue(extend.inputNodeMasked(), plan.explain());
+    SemiMasker masker =
+        all(plan.root(), SemiMasker.class).stream()
+            .filter(m -> m.targetType() == SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE)
+            .findFirst()
+            .orElseThrow(() -> new AssertionError(plan.explain()));
+    SemiMaskTargets.Resolution resolution =
+        SemiMaskTargets.resolution(plan.root(), idOf(plan, masker));
+    assertEquals(SipInfo.PROBE_TO_BUILD, resolution.sipInfo(), plan.explain());
+    assertEquals(List.of(extend), resolution.targetIds().stream().map(plan::operator).toList());
+  }
+
   // 5.2 Limit pushdown.
 
   @Test

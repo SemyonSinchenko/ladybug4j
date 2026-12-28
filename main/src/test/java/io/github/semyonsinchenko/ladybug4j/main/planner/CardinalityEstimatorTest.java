@@ -348,8 +348,13 @@ class CardinalityEstimatorTest {
     Aggregate aggregate = first(root, Aggregate.class);
     assertEquals(2, last.cardinality(aggregate), "min(NDV(gender), input)");
     assertEquals(7, last.cardinality(first(root, Limit.class)));
-    // Native LogicalLimit copies its child's cardinality when planned.
+    // Planning caps the child's cardinality at the limit; a limit above it keeps the child's.
     assertEquals(2, estimator(statement, Mode.PLANNING).cardinality(first(root, Limit.class)));
+    BoundStatement topK =
+        PlannerFixtures.bind("MATCH (p:Person), (t:Tag) RETURN p.id ORDER BY p.id SKIP 3 LIMIT 7");
+    LogicalOperator topKRoot = Planner.plan(topK).root();
+    assertEquals(7, estimator(topK, Mode.PLANNING).cardinality(first(topKRoot, Limit.class)));
+    assertEquals(7, estimator(topK, Mode.FINAL).cardinality(first(topKRoot, Limit.class)));
     BoundStatement keyless = PlannerFixtures.bind("MATCH (p:Person) RETURN COUNT(*)");
     assertEquals(
         1,

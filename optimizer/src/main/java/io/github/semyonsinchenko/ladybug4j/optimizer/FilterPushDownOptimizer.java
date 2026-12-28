@@ -87,8 +87,9 @@ final class FilterPushDownOptimizer implements OptimizerRule {
 
   /**
    * The value-keyed condition of an inner hash join replacing {@code crossProduct}, when {@code
-   * predicate} equates a property of the probe side with a property of the build side of one scalar
-   * key type, or null. Properties never raise errors, so applying the equality as the join keeps
+   * predicate} equates a key of the probe side with a key of the build side of one scalar key type,
+   * or null. A key is a property, or a value its side already computed (a carried {@code WITH}
+   * column such as an aggregate). Neither raises errors, so applying the equality as the join keeps
    * the error order of the conjuncts left above it; a null key never matches, as the equality's
    * null drops the row.
    */
@@ -99,21 +100,23 @@ final class FilterPushDownOptimizer implements OptimizerRule {
     }
     BoundExpression left = predicate.children().get(0);
     BoundExpression right = predicate.children().get(1);
-    if (!(left instanceof PropertyExpression) || !(right instanceof PropertyExpression)) {
-      return null;
-    }
     if (!left.type().equals(right.type()) || !scalarJoinKey(left.type())) {
       return null;
     }
     Schema probe = crossProduct.probe().schema();
     Schema build = crossProduct.build().schema();
-    if (probe.evaluable(left) && build.evaluable(right) && !build.evaluable(left)) {
+    if (joinKey(left, probe) && joinKey(right, build) && !build.evaluable(left)) {
       return new JoinCondition(left, right);
     }
-    if (probe.evaluable(right) && build.evaluable(left) && !build.evaluable(right)) {
+    if (joinKey(right, probe) && joinKey(left, build) && !build.evaluable(right)) {
       return new JoinCondition(right, left);
     }
     return null;
+  }
+
+  /** Whether {@code side} reads {@code key} without evaluating anything that may raise. */
+  private static boolean joinKey(BoundExpression key, Schema side) {
+    return key instanceof PropertyExpression ? side.evaluable(key) : side.inScope(key);
   }
 
   /**
@@ -200,14 +203,21 @@ final class FilterPushDownOptimizer implements OptimizerRule {
             remaining.add(predicate);
           }
         }
+        // Build keys of several factorization groups would flatten the build side into their
+        // product, so only conditions keyed in the first condition's build group join; the others
+        // stay filters above the join.
         List<JoinCondition> conditions = new ArrayList<>();
         List<BoundExpression> above = new ArrayList<>();
+        Schema buildSchema = crossProduct.build().schema();
+        int buildGroup = -1;
         for (BoundExpression predicate : remaining) {
           JoinCondition condition = valueCondition(predicate, crossProduct);
-          if (condition == null) {
-            above.add(predicate);
-          } else {
+          int group = condition == null ? -1 : buildSchema.groupPos(condition.buildKey());
+          if (condition != null && (conditions.isEmpty() || group == buildGroup)) {
             conditions.add(condition);
+            buildGroup = group;
+          } else {
+            above.add(predicate);
           }
         }
         LogicalOperator probeChild = push(crossProduct.probe(), probe, context);

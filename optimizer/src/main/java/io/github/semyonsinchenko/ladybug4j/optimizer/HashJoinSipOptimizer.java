@@ -54,13 +54,13 @@ import java.util.TreeSet;
  * exceeds the build's, semi maskers on the build root mask the probe side's plain scans of each key
  * node and the extensions whose neighbour is that node. Otherwise, unless the join is {@code
  * PROHIBIT_PROBE_TO_BUILD}, it tries probe-to-build: when the probe is not accumulated and holds a
- * filter, an index scan, or an extension, or is a node scan, and its cardinality is below the
- * build's, maskers on an accumulated probe mask the build side's scans and the extensions whose
- * cardinality reaches {@code MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP}. An intersection gets only
- * probe-to-build node-scan masks; one marked {@code PROHIBIT_PROBE_TO_BUILD} gets build-to-probe
- * masks after every other SIP decision. Cardinalities are planner estimates of the current plan's
- * factorization reconstruction; without usable statistics only the structural build-to-probe rule
- * applies. The probe-to-build limit variant is not implemented.
+ * filter, an index scan, an extension or a constant limit, or is a node scan, and its cardinality
+ * is below the build's, maskers on an accumulated probe mask the build side's scans and the
+ * extensions whose cardinality reaches {@code MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP}. An
+ * intersection gets only probe-to-build node-scan masks; one marked {@code PROHIBIT_PROBE_TO_BUILD}
+ * gets build-to-probe masks after every other SIP decision. Cardinalities are planner estimates of
+ * the current plan's factorization reconstruction; without usable statistics only the structural
+ * build-to-probe rule applies. The probe-to-build limit variant is not implemented.
  *
  * <p>Mask targets are derived from plan structure ({@link
  * io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets}): every plain scan of the key node
@@ -68,8 +68,8 @@ import java.util.TreeSet;
  * native {@code tryApplySemiMask}, recursive extends whose bound node is the key node are targeted
  * first as {@code RECURSIVE_EXTEND_INPUT_NODE}, then recursive extends whose neighbour is the key
  * node as {@code RECURSIVE_EXTEND_OUTPUT_NODE}; each kind is exclusive, and the extend's matching
- * mask flag is set. A recursive extend is never a probe-to-build target, but a probe side may hold
- * one: the mask only drops build rows no probe row matches, so it keeps a pushed limit's rows.
+ * mask flag is set, in both directions. A probe side may hold a recursive extend too: the mask only
+ * drops build rows no probe row matches, so it keeps a pushed limit's rows.
  */
 final class HashJoinSipOptimizer implements OptimizerRule {
 
@@ -203,8 +203,11 @@ final class HashJoinSipOptimizer implements OptimizerRule {
       return join;
     }
     LogicalOperator probe = join.probe();
+    LogicalOperator build = join.build();
     for (PropertyExpression key : join.joinNodeIds()) {
-      probe = masked(key, probe, join.build(), true, estimator).from();
+      Masked masked = masked(key, probe, build, true, estimator);
+      probe = masked.from();
+      build = masked.to();
     }
     if (probe == join.probe()) {
       context.reason(what + ": probe-to-build SIP declined, no target on the build side");
@@ -213,7 +216,7 @@ final class HashJoinSipOptimizer implements OptimizerRule {
     context.reason(
         what + ": PROBE_TO_BUILD, probe " + probeCardinality + " < build " + buildCardinality);
     return join.withSides(
-        SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, probe), join.build());
+        SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, probe), build);
   }
 
   /** Whether the build-to-probe rule applies, ignoring the target side. */
@@ -436,33 +439,31 @@ final class HashJoinSipOptimizer implements OptimizerRule {
       LogicalOperator to,
       boolean probeToBuild,
       CardinalityEstimator estimator) {
-    if (!probeToBuild) {
-      List<RecursiveExtend> inputs = new ArrayList<>();
-      collectRecursiveExtends(key, to, true, inputs);
-      List<Long> inputTables = recursiveTables(inputs, true);
-      if (inputTables != null) {
-        return new Masked(
-            new SemiMasker(
-                SemiMaskKeyType.NODE,
-                SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE,
-                key,
-                inputTables,
-                from),
-            markRecursive(to, key, true));
-      }
-      List<RecursiveExtend> outputs = new ArrayList<>();
-      collectRecursiveExtends(key, to, false, outputs);
-      List<Long> outputTables = recursiveTables(outputs, false);
-      if (outputTables != null) {
-        return new Masked(
-            new SemiMasker(
-                SemiMaskKeyType.NODE,
-                SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE,
-                key,
-                outputTables,
-                from),
-            markRecursive(to, key, false));
-      }
+    List<RecursiveExtend> inputs = new ArrayList<>();
+    collectRecursiveExtends(key, to, true, inputs);
+    List<Long> inputTables = recursiveTables(inputs, true);
+    if (inputTables != null) {
+      return new Masked(
+          new SemiMasker(
+              SemiMaskKeyType.NODE,
+              SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE,
+              key,
+              inputTables,
+              from),
+          markRecursive(to, key, true));
+    }
+    List<RecursiveExtend> outputs = new ArrayList<>();
+    collectRecursiveExtends(key, to, false, outputs);
+    List<Long> outputTables = recursiveTables(outputs, false);
+    if (outputTables != null) {
+      return new Masked(
+          new SemiMasker(
+              SemiMaskKeyType.NODE,
+              SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE,
+              key,
+              outputTables,
+              from),
+          markRecursive(to, key, false));
     }
     LogicalOperator result = from;
     List<Long> scanTables = scanTables(key, to);
@@ -687,13 +688,30 @@ final class HashJoinSipOptimizer implements OptimizerRule {
     return false;
   }
 
-  /** Native {@code isProbeSideQualified}. */
+  /** Whether a constant {@code LIMIT}, plain or top-k, lies under {@code root}. */
+  private static boolean containsConstantLimit(LogicalOperator root) {
+    if (root instanceof Limit limit && limit.limit().isPresent()) {
+      return true;
+    }
+    for (LogicalOperator child : root.children()) {
+      if (containsConstantLimit(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Native {@code isProbeSideQualified}, which also takes a probe side under a constant limit: the
+   * limit selects as a filter does, and the cardinality check still decides.
+   */
   private static boolean probeQualified(LogicalOperator probe) {
     if (probe instanceof Accumulate) {
       return false;
     }
     return containsFilterOrIndexScan(probe)
         || containsExtend(probe)
+        || containsConstantLimit(probe)
         || probe instanceof ScanNodeTable;
   }
 }

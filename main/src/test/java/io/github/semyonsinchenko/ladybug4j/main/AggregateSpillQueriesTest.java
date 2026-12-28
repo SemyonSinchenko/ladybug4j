@@ -165,6 +165,27 @@ class AggregateSpillQueriesTest {
   }
 
   @Test
+  void dependentKeyPayloadsSpillAndMatch() {
+    // a.name and a.grp ride as payloads of the primary key a.id; ids as a payload of g.
+    String[] queries = {
+      "MATCH (a:P) RETURN a.id, a.name, a.grp, count(*)",
+      "MATCH (a:P) WITH a.grp % 40000 AS g, collect(a.id) AS ids"
+          + " WITH g, ids, count(*) AS c RETURN g, list_sort(ids), c",
+    };
+    for (String query : queries) {
+      String explain = InMemoryQueries.map(STORAGE, STATISTICS, query).explain();
+      assertTrue(explain.contains(" payloads at "), explain);
+      for (int threads : new int[] {1, 3}) {
+        assertSameRowsSpilling(
+            query,
+            ExecutionOptions.withThreads(threads),
+            mode(CodegenOptions.Mode.INTERPRETED),
+            12 * MIB);
+      }
+    }
+  }
+
+  @Test
   void generatedStagesSpillAndMatch() {
     String query = "MATCH (a:P) RETURN a.grp, count(*), sum(a.id), min(a.id)";
     for (CodegenOptions.Mode mode :

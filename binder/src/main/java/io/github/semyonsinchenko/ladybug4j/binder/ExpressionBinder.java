@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
+import io.github.semyonsinchenko.ladybug4j.function.ConstantListMembership;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -1531,14 +1532,78 @@ final class ExpressionBinder {
       UnsupportedTypes.reject(
           overload.name() + " returning " + binding.result() + ": " + parsed.rawName());
     }
+    ScalarFunctionExpression call =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            casted,
+            binding.result(),
+            listNullable(overload, casted),
+            null,
+            parsed.span());
+    return overload.scalarImplementation() == ScalarImplementation.LIST_CONTAINS
+            && isShortConstantList(casted.get(0), casted.get(1))
+        ? equalityChain(call)
+        : call;
+  }
+
+  /**
+   * Whether {@code LIST_CONTAINS(list, value)} is a property, or a cast of one, compared with a
+   * list literal of at most {@link ConstantListMembership#SHORT_LIST_ELEMENTS} non-null constants
+   * of the value's type. Null elements are left out because {@code LIST_CONTAINS} skips them, while
+   * {@code value = NULL} is null.
+   */
+  private static boolean isShortConstantList(BoundExpression list, BoundExpression value) {
+    if (!(list instanceof ScalarFunctionExpression creation)
+        || creation.overload().scalarImplementation() != ScalarImplementation.LIST_CREATION
+        || creation.children().isEmpty()
+        || creation.children().size() > ConstantListMembership.SHORT_LIST_ELEMENTS
+        || !ConstantListMembership.comparesByEquality(value.type().id())
+        || !isPropertyOperand(value)) {
+      return false;
+    }
+    for (BoundExpression element : creation.children()) {
+      if (!(element instanceof LiteralExpression literal)
+          || literal.value() instanceof BoundValue.NullValue
+          || !literal.type().equals(value.type())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isPropertyOperand(BoundExpression value) {
+    return value instanceof PropertyExpression
+        || value instanceof ScalarFunctionExpression cast
+            && cast.isCast()
+            && cast.children().size() == 1
+            && cast.children().get(0) instanceof PropertyExpression;
+  }
+
+  /** {@code value IN [c1, ..., cn]} as an equality chain under the call's name and rendering. */
+  private BoundExpression equalityChain(ScalarFunctionExpression call) {
+    BoundExpression value = call.children().get(1);
+    BoundExpression chain = null;
+    for (BoundExpression element : call.children().get(0).children()) {
+      BoundExpression equal = equality(value, element, call.span());
+      chain =
+          chain == null
+              ? equal
+              : bindBoolean(ExpressionType.OR, List.of(chain, equal), call.span());
+    }
+    if (!(chain instanceof ScalarFunctionExpression function)) {
+      return call;
+    }
     return new ScalarFunctionExpression(
-        ExpressionType.FUNCTION,
-        overload,
-        casted,
-        binding.result(),
-        listNullable(overload, casted),
+        function.expressionType(),
+        function.overload(),
+        function.children(),
+        function.type(),
+        function.nullable(),
         null,
-        parsed.span());
+        function.span(),
+        call.uniqueName(),
+        call.render());
   }
 
   /** Whether {@code children} are a node (relationship) list and a node (relationship). */

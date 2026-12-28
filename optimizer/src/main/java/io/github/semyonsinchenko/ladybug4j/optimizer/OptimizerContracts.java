@@ -270,18 +270,23 @@ public final class OptimizerContracts {
                 + "outer skip + limit"),
         partialPass(
             "HashJoinSIPOptimizer",
-            "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of"
-                + " inner hash joins, probe-to-build masks of left, mark and count joins (none for"
-                + " a correlated optional leg or subquery), probe-to-build node-scan masks of"
-                + " intersections, and path masks of path-property build scans from the nodes on"
-                + " the emitted paths; no mask below a limit, skip, limited order-by or capped"
-                + " distinct, where native v0.22.1 masks and changes the kept rows"),
+            "build-to-probe and probe-to-build semi masks on recursive extends' input, else output,"
+                + " nodes, else node scans and neighbour extensions, of inner hash joins,"
+                + " probe-to-build masks of left, mark and count joins (none for a correlated"
+                + " optional leg or subquery), probe-to-build node-scan masks of intersections, and"
+                + " path masks of path-property build scans from the nodes on the emitted paths; no"
+                + " mask below a limit, skip, limited order-by or capped distinct, where native"
+                + " v0.22.1 masks and changes the kept rows"),
         pass(
             "TopKOptimizer",
             "folds a literal LIMIT over MULTIPLICITY_REDUCER [-> PROJECTION] -> ORDER_BY into the "
                 + "order-by"),
         pass("FactorizationRewriter", "re-inserts flattens by the planner's flatten rules"),
-        placeholder("optimizer", "AggKeyDependencyOptimizer", id("AggKeyDependencyOptimizer")),
+        pass(
+            "AggKeyDependencyOptimizer",
+            "carries aggregate and distinct keys that other keys determine as payloads: properties"
+                + " and values of a variable whose internal ID or single-table primary key is a"
+                + " key, and collected lists whose group keys the keys determine"),
         pass(
             "RemoveUnnecessaryDistinctOptimizer",
             "removes a distinct of primary-key or internal-ID keys over a non-multiplying chain to "

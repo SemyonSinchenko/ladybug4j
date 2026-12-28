@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.ConstantListMembership;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
@@ -124,7 +125,9 @@ final class StageIRBuilder {
       case ExpressionDescription.Parameter parameter -> parameter(parameter);
       case ExpressionDescription.Function function ->
           function.kernel().capability() == VectorCapability.STRUCTURAL
-              ? structural(function.kernel(), function.logicalType(), function.source())
+              ? isConstantListMembership(function)
+                  ? equalityChain(function)
+                  : structural(function.kernel(), function.logicalType(), function.source())
               : ExpressionDescription.shortCircuits(function)
                   ? shortCircuit(function)
                   : call(function);
@@ -156,6 +159,57 @@ final class StageIRBuilder {
         ErrorBehavior.NEVER,
         SideEffect.NONE,
         source);
+  }
+
+  /**
+   * Whether {@code function} is {@code LIST_CONTAINS} of a list literal of at most {@link
+   * ConstantListMembership#FUSED_LIST_ELEMENTS} non-null constants of the value's type, which
+   * {@link #equalityChain} lowers.
+   */
+  private static boolean isConstantListMembership(ExpressionDescription.Function function) {
+    if (function.kernel().implementation() != ScalarImplementation.LIST_CONTAINS
+        || function.children().size() != 2
+        || !(function.children().get(0) instanceof ExpressionDescription.Function list)
+        || list.kernel().implementation() != ScalarImplementation.LIST_CREATION
+        || list.children().isEmpty()
+        || list.children().size() > ConstantListMembership.FUSED_LIST_ELEMENTS) {
+      return false;
+    }
+    LogicalType element = function.children().get(1).logicalType();
+    if (!ConstantListMembership.comparesByEquality(element.id())
+        || KernelDescriptors.lookup(
+                ScalarImplementation.EQUALS,
+                List.of(element.physicalType(), element.physicalType()))
+            .isEmpty()) {
+      return false;
+    }
+    for (ExpressionDescription constant : list.children()) {
+      if (!(constant instanceof ExpressionDescription.Literal literal)
+          || literal.value() == null
+          || !literal.logicalType().equals(element)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** {@code value IN [c1, ..., cn]} as {@code value = c1 OR ... OR value = cn}. */
+  private int equalityChain(ExpressionDescription.Function function) {
+    SourceRef source = function.source();
+    ExpressionDescription valueDescription = function.children().get(1);
+    PhysicalTypeId physical = valueDescription.logicalType().physicalType();
+    KernelDescriptor equals =
+        KernelDescriptors.lookup(ScalarImplementation.EQUALS, List.of(physical, physical))
+            .orElseThrow();
+    int value = lower(valueDescription);
+    int chain = -1;
+    ExpressionDescription.Function list =
+        (ExpressionDescription.Function) function.children().get(0);
+    for (ExpressionDescription constant : list.children()) {
+      int equal = callOf(equals, List.of(value, lower(constant)), LogicalType.BOOL, source);
+      chain = chain < 0 ? equal : callOf(OR, List.of(chain, equal), LogicalType.BOOL, source);
+    }
+    return chain;
   }
 
   private int reference(ExpressionDescription.Reference reference) {
@@ -345,6 +399,11 @@ final class StageIRBuilder {
     stepCalls = outer;
     return caseOf(inputs, function.logicalType(), source);
   }
+
+  private static final KernelDescriptor OR =
+      KernelDescriptors.lookup(
+              ScalarImplementation.OR, List.of(PhysicalTypeId.BOOL, PhysicalTypeId.BOOL))
+          .orElseThrow();
 
   private static final KernelDescriptor NOT =
       KernelDescriptors.lookup(ScalarImplementation.NOT, List.of(PhysicalTypeId.BOOL))

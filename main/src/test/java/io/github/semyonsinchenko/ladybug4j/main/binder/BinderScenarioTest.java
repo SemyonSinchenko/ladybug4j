@@ -337,6 +337,35 @@ class BinderScenarioTest {
     assertEquals(LogicalType.BOOL, conjuncts.get(0).type());
   }
 
+  /**
+   * The binder scenario "A short constant list binds as comparisons": {@code x IN [c1, c2, c3]}
+   * over non-null constants binds as an {@code OR} chain of {@code EQUALS} under the {@code
+   * LIST_CONTAINS} name; a list with a null element or more than eight constants stays a {@code
+   * LIST_CONTAINS} call.
+   */
+  @Test
+  void aShortConstantListBindsAsComparisons() {
+    BoundExpression shortList =
+        match(bind("MATCH (p:Person) WHERE p.ID IN [1, 2, 3] RETURN p.ID"))
+            .predicate()
+            .orElseThrow();
+    ScalarFunctionExpression or = assertInstanceOf(ScalarFunctionExpression.class, shortList);
+    assertEquals(ExpressionType.OR, or.expressionType());
+    assertTrue(or.uniqueName().startsWith("LIST_CONTAINS(LIST_CREATION("), or.uniqueName());
+    assertEquals(ExpressionType.EQUALS, or.children().get(1).expressionType());
+    assertEquals(ExpressionType.OR, or.children().get(0).expressionType());
+    for (String list : List.of("[1, NULL]", "[1, 2, 3, 4, 5, 6, 7, 8, 9]")) {
+      ScalarFunctionExpression contains =
+          assertInstanceOf(
+              ScalarFunctionExpression.class,
+              match(bind("MATCH (p:Person) WHERE p.ID IN " + list + " RETURN p.ID"))
+                  .predicate()
+                  .orElseThrow());
+      assertEquals(
+          ScalarImplementation.LIST_CONTAINS, contains.overload().scalarImplementation(), list);
+    }
+  }
+
   @Test
   void notBindsAsNativeDoes() {
     BoundExpression predicate =

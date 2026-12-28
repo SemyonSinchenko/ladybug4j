@@ -394,12 +394,10 @@ public final class PhysicalMapper {
     requirePayloads("AGGREGATE", aggregate.payloads());
   }
 
-  /** A payload is a node or relationship value, stored with a layout execution can hold. */
+  /** A payload is a value stored with a layout execution can hold. */
   private static void requirePayloads(String operator, List<BoundExpression> payloads) {
     for (BoundExpression payload : payloads) {
-      LogicalTypeId id = payload.type().id();
-      if ((id != LogicalTypeId.NODE && id != LogicalTypeId.REL)
-          || !VectorLayouts.of(payload.type()).isSupported()) {
+      if (!VectorLayouts.of(payload.type()).isSupported()) {
         throw new PlannerInvariantException(
             operator + " payload " + payload.render() + " of type " + payload.type());
       }

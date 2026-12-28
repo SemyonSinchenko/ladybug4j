@@ -20,11 +20,7 @@ import org.junit.jupiter.api.Test;
 class OptimizerPassOrderTest {
 
   private static final List<String> REQUIRED_PLACEHOLDERS =
-      List.of(
-          "UnwindDedupOptimizer",
-          "ForeignJoinPushDownOptimizer",
-          "OrderByPushDownOptimizer",
-          "AggKeyDependencyOptimizer");
+      List.of("UnwindDedupOptimizer", "ForeignJoinPushDownOptimizer", "OrderByPushDownOptimizer");
 
   @SuppressWarnings("unchecked")
   @Test
@@ -75,6 +71,8 @@ class OptimizerPassOrderTest {
     // The group-key predicate pushdown is implemented.
     assertEquals(
         SupportStatus.IMPLEMENTED, entries.get("GroupKeyPredicatePushDownOptimizer").status());
+    // The aggregate-key dependency pass is implemented.
+    assertEquals(SupportStatus.IMPLEMENTED, entries.get("AggKeyDependencyOptimizer").status());
     // The correlated-subquery unnest solver is implemented.
     assertEquals(SupportStatus.IMPLEMENTED, entries.get("CorrelatedSubqueryUnnestSolver").status());
   }

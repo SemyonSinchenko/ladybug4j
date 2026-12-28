@@ -2420,10 +2420,10 @@
     {
       "area": "optimizer",
       "contract": "AggKeyDependencyOptimizer",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-pass-agg-key-dependency-optimizer",
       "ownership": [],
-      "supportedScope": ""
+      "supportedScope": "carries aggregate and distinct keys that other keys determine as payloads: properties and values of a variable whose internal ID or single-table primary key is a key, and collected lists whose group keys the keys determine"
     },
     {
       "area": "optimizer",
@@ -2503,7 +2503,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
       "ownership": [],
-      "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins, probe-to-build masks of left, mark and count joins (none for a correlated optional leg or subquery), probe-to-build node-scan masks of intersections, and path masks of path-property build scans from the nodes on the emitted paths; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant"
+      "supportedScope": "build-to-probe and probe-to-build semi masks on recursive extends' input, else output, nodes, else node scans and neighbour extensions, of inner hash joins, probe-to-build masks of left, mark and count joins (none for a correlated optional leg or subquery), probe-to-build node-scan masks of intersections, and path masks of path-property build scans from the nodes on the emitted paths; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant"
     },
     {
       "area": "optimizer",

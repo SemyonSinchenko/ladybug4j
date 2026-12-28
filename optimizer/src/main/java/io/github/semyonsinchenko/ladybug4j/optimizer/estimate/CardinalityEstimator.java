@@ -920,13 +920,16 @@ public final class CardinalityEstimator {
             yield new Estimate(aggregate(aggregate, child.cardinality()), child.cost(), Map.of());
           }
           case Limit limit -> {
-            // Native LogicalLimit copies its child's cardinality when planned; only
-            // CardinalityUpdater sets a literal limit's count.
+            // Native LogicalLimit copies its child's cardinality when planned and only
+            // CardinalityUpdater sets a literal limit's count. Planning caps the child's
+            // estimate at the limit instead, so SIP and later joins see the rows a limit keeps.
             Estimate child = estimate(limit.child());
             long cardinality =
-                mode == Mode.FINAL && limit.limit().isPresent()
-                    ? limit.limit().getAsLong()
-                    : child.cardinality();
+                limit.limit().isEmpty()
+                    ? child.cardinality()
+                    : mode == Mode.FINAL
+                        ? limit.limit().getAsLong()
+                        : atLeastOne(Math.min(child.cardinality(), limit.limit().getAsLong()));
             yield new Estimate(cardinality, child.cost(), carried(child, limit));
           }
           case QueryPrimaryKeyLookup lookup -> lookup(lookup);

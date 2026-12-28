@@ -21,8 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * An equality between properties of two disconnected patterns joins them by value instead of a
- * cross product with a filter; null keys never match, and other conjuncts stay filters above.
+ * An equality between properties of two disconnected patterns, or between a property and a carried
+ * value, joins them by value instead of a cross product with a filter; null keys never match, and
+ * other conjuncts stay filters above.
  */
 @Timeout(300)
 class InnerValueJoinTest {
@@ -133,5 +134,41 @@ class InnerValueJoinTest {
             new ArrayList<>(java.util.Arrays.asList(2L, null)),
             new ArrayList<>(java.util.Arrays.asList(3L, null)),
             List.of(4L, 11L)));
+  }
+
+  @Test
+  void aCarriedValueJoinsByValue() {
+    String aggregate = "MATCH (a:P) WITH min(a.x) AS m MATCH (b:Q) WHERE b.x = m RETURN m, b.id";
+    assertTrue(explain(aggregate).contains("HASH_JOIN"), explain(aggregate));
+    assertFalse(explain(aggregate).contains("CROSS_PRODUCT"), explain(aggregate));
+    check(aggregate, List.of(List.of(10L, 11L)));
+    String carried = "MATCH (a:P) WITH a.x AS v, a.id AS i MATCH (b:Q {x: v}) RETURN i, b.id";
+    assertFalse(explain(carried).contains("CROSS_PRODUCT"), explain(carried));
+    check(carried, List.of(List.of(1L, 11L), List.of(4L, 11L)));
+  }
+
+  @Test
+  void anUncomputedExpressionStaysAFilter() {
+    String cypher = "MATCH (a:P), (b:Q) WHERE b.x = a.id * 10 RETURN a.id, b.id";
+    assertTrue(explain(cypher).contains("CROSS_PRODUCT"), explain(cypher));
+    check(cypher, List.of(List.of(1L, 11L), List.of(3L, 13L)));
+  }
+
+  @Test
+  void keysOfAnotherBuildGroupStayFilters() {
+    // b and c are separate groups of the build side; joining on both would flatten their product.
+    String cypher =
+        "MATCH (a:P) WITH a.x AS v, a.s AS t MATCH (b:Q), (c:P) WHERE b.x = v AND c.s = t"
+            + " RETURN v, b.id, c.id";
+    String explain = explain(cypher);
+    assertTrue(explain.contains("FILTER predicate=EQUALS"), explain);
+    assertFalse(explain.contains("CROSS_PRODUCT build=#0"), explain);
+    check(
+        cypher,
+        List.of(
+            List.of(10L, 11L, 1L),
+            List.of(10L, 11L, 1L),
+            List.of(10L, 11L, 4L),
+            List.of(10L, 11L, 4L)));
   }
 }

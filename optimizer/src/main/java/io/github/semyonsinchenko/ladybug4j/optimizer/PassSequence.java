@@ -118,7 +118,7 @@ public final class PassSequence {
             Step.nativePass(new TopKOptimizer()),
             Step.ladybug4j(new ExistenceRewriter()),
             Step.placeholder("CountRelTableOptimizer"),
-            Step.placeholder("AggKeyDependencyOptimizer"),
+            Step.nativePass(new AggKeyDependencyOptimizer()),
             Step.nativePass(new RemoveUnnecessaryDistinctOptimizer()),
             Step.ladybug4j(new UniqueKeysByMultiplicity()),
             Step.nativePass(new FactorizationRewriter()),

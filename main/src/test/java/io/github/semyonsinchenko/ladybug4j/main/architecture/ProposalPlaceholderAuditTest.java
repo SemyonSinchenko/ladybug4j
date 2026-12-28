@@ -229,10 +229,7 @@ class ProposalPlaceholderAuditTest {
    */
   private static final java.util.List<String> OPTIMIZER_PLACEHOLDER_PASSES =
       java.util.List.of(
-          "UnwindDedupOptimizer",
-          "ForeignJoinPushDownOptimizer",
-          "OrderByPushDownOptimizer",
-          "AggKeyDependencyOptimizer");
+          "UnwindDedupOptimizer", "ForeignJoinPushDownOptimizer", "OrderByPushDownOptimizer");
 
   @Test
   void everyOptimizerPlaceholderPassIsADisclosedNoOp() {

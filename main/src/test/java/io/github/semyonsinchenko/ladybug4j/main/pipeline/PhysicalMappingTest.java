@@ -475,9 +475,9 @@ class PhysicalMappingTest {
 
   /**
    * The planner keys a distinct or an aggregate on a value's internal ID and carries the value as a
-   * payload. The mapper rejects, before any side effect, a node value as a key, a payload that is
-   * not a node or relationship value, and a value payload whose layout execution cannot hold; an
-   * aggregate with payloads but no key cannot be built.
+   * payload. The mapper rejects, before any side effect, a node value as a key and a payload whose
+   * layout execution cannot hold; an aggregate with payloads but no key cannot be built. Payloads
+   * of other types (dependent keys) are covered by {@code AggKeyDependencyQueryTest}.
    */
   @Test
   void graphValueKeysAndPayloadsOutsideTheirPlannedFormAreRejected() {
@@ -499,16 +499,6 @@ class PhysicalMappingTest {
                 fixture.mapFragment(
                     new LogicalOperator.Distinct(List.of(b), List.of(), distinct.child())));
     assertEquals("DISTINCT key b of type " + b.type(), valueKey.getMessage());
-
-    BoundExpression.PropertyExpression id = b.properties().getFirst();
-    PlannerInvariantException propertyPayload =
-        assertThrows(
-            PlannerInvariantException.class,
-            () ->
-                fixture.mapFragment(
-                    new LogicalOperator.Distinct(distinct.keys(), List.of(id), distinct.child())));
-    assertEquals(
-        "DISTINCT payload " + id.render() + " of type " + id.type(), propertyPayload.getMessage());
 
     // A POINTER property is not admitted inside a value, so the value has no execution layout.
     List<LogicalType.StructField> fields =
@@ -552,20 +542,6 @@ class PhysicalMappingTest {
                         aggregate.child(),
                         aggregate.alternatives())));
     assertEquals("AGGREGATE key b of type " + b.type(), aggregateKey.getMessage());
-    PlannerInvariantException aggregatePayload =
-        assertThrows(
-            PlannerInvariantException.class,
-            () ->
-                fixture.mapFragment(
-                    new LogicalOperator.Aggregate(
-                        aggregate.keys(),
-                        List.of(id),
-                        aggregate.aggregates(),
-                        aggregate.child(),
-                        aggregate.alternatives())));
-    assertEquals(
-        "AGGREGATE payload " + id.render() + " of type " + id.type(),
-        aggregatePayload.getMessage());
     PlannerInvariantException withoutKeys =
         assertThrows(
             PlannerInvariantException.class,

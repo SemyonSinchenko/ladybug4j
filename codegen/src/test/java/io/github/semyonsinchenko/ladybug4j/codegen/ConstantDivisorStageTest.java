@@ -239,4 +239,41 @@ class ConstantDivisorStageTest {
       }
     }
   }
+
+  private static ExpressionStageRegion flatGuardedRemainder(long divisor) {
+    return region(
+        java.util.Set.of(1),
+        filter(
+            1,
+            call(
+                "AND",
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 1),
+                    literal(LogicalTypeId.INT64, 0L)),
+                call(
+                    "EQUALS",
+                    call(
+                        "%", ref(LogicalTypeId.INT64, 1, 0), literal(LogicalTypeId.INT64, divisor)),
+                    literal(LogicalTypeId.INT64, 0L))),
+            0));
+  }
+
+  /**
+   * The expression-evaluation scenario "A constant divisor other than 0 and -1 cannot raise": an
+   * {@code AND} over such a remainder lowers to a dense call rather than a guarded {@code CASE}, so
+   * its region compiles even with the remainder flat, while a zero divisor keeps the {@code CASE}
+   * and its scalar region.
+   */
+  @Test
+  void aSafeConstantDivisorKeepsItsAndDense() {
+    StageIR dense = StageIRBuilder.build(flatGuardedRemainder(3));
+    assertTrue(
+        dense.nodes().stream().noneMatch(node -> node.op() == StageIR.Op.CASE), dense.canonical());
+    TestStages.compile(flatGuardedRemainder(3));
+    StageIR guarded = StageIRBuilder.build(flatGuardedRemainder(0));
+    assertTrue(
+        guarded.nodes().stream().anyMatch(node -> node.op() == StageIR.Op.CASE),
+        guarded.canonical());
+  }
 }
