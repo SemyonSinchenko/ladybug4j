@@ -39,7 +39,8 @@ public final class OptimizerRules {
           new SeedDegreeEstimates(),
           new DegreeMomentEstimates(),
           new ClosureSampleEstimates(),
-          new GreedyJoinOrderBound());
+          new GreedyJoinOrderBound(),
+          new UncappedCorrelatedDomains());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
@@ -275,6 +276,10 @@ public final class OptimizerRules {
     if (used.contains("GreedyJoinOrderBound")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withGreedyBound());
+    }
+    if (used.contains("UncappedCorrelatedDomains")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withUncappedCorrelatedDomains());
     }
     return sequence;
   }

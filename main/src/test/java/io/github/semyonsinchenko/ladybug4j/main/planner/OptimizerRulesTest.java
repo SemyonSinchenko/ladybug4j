@@ -159,7 +159,8 @@ class OptimizerRulesTest {
             "SeedDegreeEstimates",
             "DegreeMomentEstimates",
             "ClosureSampleEstimates",
-            "GreedyJoinOrderBound"),
+            "GreedyJoinOrderBound",
+            "UncappedCorrelatedDomains"),
         OptimizerRules.builtInOptInNames());
     List<OptimizerRule.Placement> placements = new ArrayList<>();
     for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
@@ -178,6 +179,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
@@ -426,7 +428,7 @@ class OptimizerRulesTest {
             + " DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
             + " TopKBoundaryFlatten, SpreadFanOut, BatchAndByteJoinCost, SemiMaskedJoinCost,"
             + " NotNullAndInequalityShares, SeedDegreeEstimates, DegreeMomentEstimates,"
-            + " ClosureSampleEstimates, GreedyJoinOrderBound",
+            + " ClosureSampleEstimates, GreedyJoinOrderBound, UncappedCorrelatedDomains",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",

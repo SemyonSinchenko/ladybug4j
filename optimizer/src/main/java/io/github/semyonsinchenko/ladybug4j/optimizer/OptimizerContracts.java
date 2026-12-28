@@ -485,7 +485,17 @@ public final class OptimizerContracts {
                 + " candidate costing more than the greedy plan and builds no join whose children"
                 + " cost more together, and opens the hash-join and lookup-join gate of a subgraph"
                 + " that lost a candidate; a bounded enumeration without a complete plan is rerun"
-                + " unbounded; plan time only; preserves results"));
+                + " unbounded; plan time only; preserves results"),
+        implemented(
+            "optimizer",
+            "UncappedCorrelatedDomains",
+            "LBJ-optimizer-rule-uncapped-correlated-domains",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order keeps the table domains of"
+                + " the nodes a match clause shares with the plan before it instead of native's cap"
+                + " at that plan's cardinality, which assumes the plan before masks the clause's"
+                + " scans of those nodes; a correlated optional leg's expressions scan keeps its"
+                + " native estimate; preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

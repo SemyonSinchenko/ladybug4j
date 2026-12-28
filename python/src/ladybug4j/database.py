@@ -78,6 +78,9 @@ class Database:
     finding a good join order quickly and then skipping every order that would cost more; it
     normally picks the same order, and on some patterns it makes preparing a little slower; it
     is experimental.
+    ``["UncappedCorrelatedDomains"]`` changes the order in which a ``MATCH`` that continues from
+    earlier clauses reads its nodes: it starts from the nodes its own filters keep few. It makes
+    many such queries faster and some slower; it is experimental.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

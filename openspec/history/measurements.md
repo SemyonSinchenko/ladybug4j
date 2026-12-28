@@ -2882,3 +2882,39 @@ Scope: maintainer laptop, dev container, JDK 25, `Connection.prepare` in a loop 
 
 Largest single prepares after 402 (ms, earlier session of the same day): bi17 111 (from 174), bi3 54, bi10 40, bi14 27, lsqb q3 23, q1 19, ic1 7.5 (from 19), tcr9 3.0 (from 7.1). JMH `PrepareBenchmark` smoke (one fork, 3 iterations, GC profiler, laptop): allocation per prepare q07 12.5 MB (24.2 before), q10 3.0 MB (5.0), q17 1.1 MB, q24 1.0 MB, q28 2.9 MB; times 7.0/2.4/1.4/1.3/3.0 ms with wide error bars. `GreedyJoinOrderBound` against the 402 default, the same setup, 10 s per suite: bi10 0.46, bi14 0.67, ic12 0.72, ic4 0.75, bi7 0.75, lsqb q4 0.84, q1 0.88, against bi16 1.14, bi18 1.15, lsqb q3 1.14, q2 1.23, the rest within 0.93-1.07; candidates built on graphs of 7+ variables 0.66x. Re-open with the AWS matrix for absolute numbers and for cold processes (draft 406).
 
+### 405 — uncapped correlated domains (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, SF0.1 databases of the benchmark project, 12 workers, warm, plan cache off; one JVM with three databases (rule off, off again as the noise cell, rule on), 11 interleaved rounds of 3 executions (prepare plus run) per query after 6 warm-up executions each; median of the round means in ms. CPU frequency varied during the session, so only same-round ratios count. Queries are the 23 corpus queries whose plan the rule changes, plus FinBench tcr1/tcr2 variants with wider windows and busier seeds that return rows (the official first bindings return none). Rows are equal with and without the rule on all 103 plannable corpus queries and the variants.
+
+| Query | Off | Noise | On | On/off |
+|---|---|---|---|---|
+| tcr1 | 20.524 | 0.919 | 11.100 | 0.541 |
+| tcr2 | 11.761 | 1.004 | 12.927 | 1.099 |
+| tcr4 | 14.896 | 1.204 | 14.970 | 1.005 |
+| tcr6 | 5.898 | 1.130 | 6.599 | 1.119 |
+| tcr1_4817444226402879453 | 10.489 | 1.088 | 10.387 | 0.990 |
+| tcr1_4865013497466979764 | 7.631 | 1.015 | 7.416 | 0.972 |
+| tcr1u | 13.657 | 1.010 | 12.902 | 0.945 |
+| tcr1w | 8.387 | 1.077 | 7.188 | 0.857 |
+| tcr2b | 7.982 | 1.011 | 9.553 | 1.197 |
+| tcr2w | 11.293 | 0.950 | 11.367 | 1.007 |
+| q7 | 143.977 | 1.011 | 163.949 | 1.139 |
+| ic1 | 43.881 | 0.923 | 45.820 | 1.044 |
+| ic3 | 435.154 | 0.989 | 621.146 | 1.427 |
+| ic5 | 1190.968 | 1.007 | 2631.360 | 2.209 |
+| ic6 | 337.985 | 1.012 | 156.831 | 0.464 |
+| ic7 | 920.769 | 0.999 | 880.956 | 0.957 |
+| ic9 | 63.669 | 1.017 | 56.344 | 0.885 |
+| ic10 | 53.617 | 0.972 | 56.481 | 1.053 |
+| ic14 | 134.883 | 0.978 | 102.183 | 0.758 |
+| is2 | 576.052 | 0.998 | 311.635 | 0.541 |
+| bi2 | 16.638 | 1.044 | 8.453 | 0.508 |
+| bi4 | 727.131 | 0.969 | 697.808 | 0.960 |
+| bi5 | 39.357 | 0.983 | 22.477 | 0.571 |
+| bi6 | 29.704 | 1.021 | 16.449 | 0.554 |
+| bi8 | 45.922 | 0.913 | 42.790 | 0.932 |
+| bi11 | 29.428 | 0.994 | 29.440 | 1.000 |
+| bi13 | 74.014 | 1.045 | 82.878 | 1.120 |
+| bi14 | 137.797 | 0.980 | 72.134 | 0.523 |
+| bi16 | 25.798 | 0.994 | 15.984 | 0.620 |
+
+Geomeans: SNB (18 queries) 0.822, noise 0.990; FinBench (10) 0.954, noise 1.038; LSQB q7 1.139. Re-open on AWS at SF1 and above before any default change.

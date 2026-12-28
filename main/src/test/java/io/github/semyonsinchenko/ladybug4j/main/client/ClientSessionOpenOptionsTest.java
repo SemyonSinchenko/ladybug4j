@@ -305,7 +305,8 @@ class ClientSessionOpenOptionsTest {
           "SeedDegreeEstimates",
           "DegreeMomentEstimates",
           "ClosureSampleEstimates",
-          "GreedyJoinOrderBound"
+          "GreedyJoinOrderBound",
+          "UncappedCorrelatedDomains"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =

@@ -79,8 +79,14 @@ final class JoinOrderStep implements OptimizerRule {
    */
   private final boolean greedyBound;
 
+  /**
+   * Whether a correlated match clause's nodes keep their table domains ({@link
+   * UncappedCorrelatedDomains}) instead of native's cap at the plan before's cardinality.
+   */
+  private final boolean uncappedDomains;
+
   JoinOrderStep() {
-    this(false, false, false, false, false, false, false, false, false);
+    this(false, false, false, false, false, false, false, false, false, false);
   }
 
   JoinOrderStep(
@@ -92,7 +98,8 @@ final class JoinOrderStep implements OptimizerRule {
       boolean seedDegrees,
       boolean degreeMoments,
       boolean cycleCounts,
-      boolean greedyBound) {
+      boolean greedyBound,
+      boolean uncappedDomains) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
     this.batchesAndBytes = batchesAndBytes;
@@ -102,6 +109,7 @@ final class JoinOrderStep implements OptimizerRule {
     this.degreeMoments = degreeMoments;
     this.cycleCounts = cycleCounts;
     this.greedyBound = greedyBound;
+    this.uncappedDomains = uncappedDomains;
   }
 
   /** This step with the subplan trace on. */
@@ -115,7 +123,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
@@ -129,7 +138,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
@@ -143,7 +153,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /** This step crediting semi-masked probes in native's costs, for {@link SemiMaskedJoinCost}. */
@@ -157,7 +168,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /**
@@ -174,7 +186,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /**
@@ -190,7 +203,8 @@ final class JoinOrderStep implements OptimizerRule {
         true,
         degreeMoments,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /** This step estimating with degree moments, for {@link DegreeMomentEstimates}. */
@@ -204,7 +218,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         true,
         cycleCounts,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /** This step estimating with sampled cycle counts, for {@link ClosureSampleEstimates}. */
@@ -218,7 +233,8 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         true,
-        greedyBound);
+        greedyBound,
+        uncappedDomains);
   }
 
   /** This step bounding enumeration by a greedy plan's cost, for {@link GreedyJoinOrderBound}. */
@@ -232,6 +248,24 @@ final class JoinOrderStep implements OptimizerRule {
         seedDegrees,
         degreeMoments,
         cycleCounts,
+        true,
+        uncappedDomains);
+  }
+
+  /**
+   * This step leaving correlated nodes' domains uncapped, for {@link UncappedCorrelatedDomains}.
+   */
+  JoinOrderStep withUncappedCorrelatedDomains() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
+        greedyBound,
         true);
   }
 
@@ -306,7 +340,7 @@ final class JoinOrderStep implements OptimizerRule {
       // the plan before it, as native planRegularMatch and planOptionalMatch rectify them.
       for (int clause = 0; clause < Planner.clauseCount(planning); clause++) {
         if (clause > 0) {
-          rectifyCorrelated(context, planning, estimator, chosen, clause);
+          rectifyCorrelated(context, planning, estimator, chosen, clause, !uncappedDomains);
         }
         choose(
             context,
@@ -334,27 +368,36 @@ final class JoinOrderStep implements OptimizerRule {
   /**
    * Native {@code rectifyCardinality} for the correlated nodes of match clause {@code clause}: each
    * node of its query graphs that the plan before binds gets a domain of at most that plan's
-   * cardinality, and a correlated optional leg's expressions scan is estimated at it.
+   * cardinality, unless {@code capDomains} is false ({@link UncappedCorrelatedDomains}), and a
+   * correlated optional leg's expressions scan is estimated at it.
    */
   private static void rectifyCorrelated(
       RuleContext context,
       StatementPlanning planning,
       CardinalityEstimator estimator,
       List<LogicalOperator> chosen,
-      int clause) {
+      int clause,
+      boolean capDomains) {
     Set<String> correlated = Planner.correlatedClauseNodeIds(planning, clause);
     List<String> scanned = Planner.correlatedClauseExpressions(planning, clause);
     if (correlated.isEmpty() && scanned.isEmpty()) {
       return;
     }
     long outer = estimator.cardinality(Planner.clausePrefix(planning, chosen, clause));
-    for (String nodeId : correlated) {
-      estimator.rectifyDomain(nodeId, outer);
+    if (capDomains) {
+      for (String nodeId : correlated) {
+        estimator.rectifyDomain(nodeId, outer);
+      }
     }
     for (String expression : scanned) {
       estimator.rectifyCorrelated(expression, outer);
     }
-    context.reason("clause " + clause + ": correlated node domains capped at " + outer);
+    context.reason(
+        "clause "
+            + clause
+            + (capDomains || correlated.isEmpty()
+                ? ": correlated node domains capped at " + outer
+                : ": correlated node domains not capped"));
   }
 
   /**

@@ -417,7 +417,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -884,3 +884,18 @@ The built-in opt-in rule `GreedyJoinOrderBound`, placed before `JoinOrder` and o
 #### Scenario: The rule keeps the plan and reports the bound
 - **WHEN** a four-hop path is optimized with fixed statistics with and without the rule, and with the rule and `SemiMaskedJoinCost`
 - **THEN** both plans explain the same, the rule's trace says join-order enumeration was bounded by a greedy plan's cost, and with `SemiMaskedJoinCost` the trace says the bound was skipped
+
+### Requirement: Uncapped correlated domains rule
+The built-in opt-in rule `UncappedCorrelatedDomains`, placed before `JoinOrder` and off by default, SHALL change no plan itself and SHALL make the join-order step keep, for each match clause after the first of a single query, the table domains of the nodes the clause shares with the plan before it, instead of capping them at that plan's cardinality as native `rectifyCardinality` does. A correlated optional leg's expressions scan SHALL keep its native estimate (the plan before's cardinality). The join-order trace SHALL say, for each clause with shared nodes, that their domains are not capped. Rows SHALL be unchanged. The option is selected through the engine option `optimizer.rules` (`UncappedCorrelatedDomains`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: The rule changes a correlated clause's plan
+- **WHEN** a match clause that shares a node with a filtered plan before it and filters its own other node is optimized with fixed statistics with and without the rule
+- **THEN** the plans differ as the test records, the rule's trace says join order keeps the table domains of correlated clauses' nodes and that clause 1's correlated node domains are not capped, and the default trace says clause 1's domains are capped
+
+#### Scenario: A clause without shared nodes keeps its plan
+- **WHEN** a statement whose second match clause shares no node with the plan before it is optimized with and without the rule
+- **THEN** both plans explain the same
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** correlated match clauses after `WITH DISTINCT`, after a recursive pattern, after a plain `WITH` into an `OPTIONAL MATCH`, and after a second `MATCH` run over an in-memory graph with and without the rule
+- **THEN** the rows are equal and not empty

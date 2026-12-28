@@ -2747,6 +2747,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "UncappedCorrelatedDomains",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-uncapped-correlated-domains",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before JoinOrder: join order keeps the table domains of the nodes a match clause shares with the plan before it instead of native's cap at that plan's cardinality, which assumes the plan before masks the clause's scans of those nodes; a correlated optional leg's expressions scan keeps its native estimate; preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "UniqueKeysByMultiplicity",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-unique-keys-by-multiplicity",
