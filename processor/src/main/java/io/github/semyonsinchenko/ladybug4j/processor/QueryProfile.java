@@ -205,6 +205,11 @@ public final class QueryProfile {
     EARLY_COMPLETION_STOPS,
     /** Source searches started by a recursive operator. */
     RECURSIVE_SOURCE_RUNS,
+    /**
+     * Walks a recursive operator ran from its output end over the reversed graph, because that
+     * end's mask held fewer nodes: one per execution.
+     */
+    REVERSED_WALKS,
     /** Complete reported frontiers, including each source's level zero. */
     RECURSIVE_LEVELS,
     /** Entries summed over complete reported frontiers. */

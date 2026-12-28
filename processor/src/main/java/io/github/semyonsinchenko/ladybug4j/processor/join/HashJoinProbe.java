@@ -1472,8 +1472,18 @@ public final class HashJoinProbe implements PhysicalOperator {
       }
       for (int c = 0; c < payloadVectors.length; c++) {
         DataChunk chunk = payloadChunks[c];
-        int position = chunk == flatGroup ? 0 : chunk.state().selection().lastPosition();
-        payloadVectors[c].setNull(position);
+        if (chunk == flatGroup) {
+          TableColumnGather.writeFlatNull(
+              payloadForms[c], 0, payloadVectors[c], 1, payloadNested[c]);
+        } else {
+          SelectionVector selection = chunk.state().selection();
+          TableColumnGather.writeFlatNull(
+              payloadForms[c],
+              selection.lastPosition(),
+              payloadVectors[c],
+              selection.domainCount(),
+              payloadNested[c]);
+        }
       }
       for (int g = 0; g < listChunks.length; g++) {
         listChunks[g].reset(1);

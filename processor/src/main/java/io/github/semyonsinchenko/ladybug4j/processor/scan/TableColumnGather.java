@@ -168,6 +168,26 @@ public final class TableColumnGather {
     return copied;
   }
 
+  /**
+   * Writes a null at output row {@code position} of a flat group and declares the window {@code [0,
+   * window)} as {@link #writeFlat} does, so a vector no match has written yet still covers the
+   * exposed position.
+   */
+  public static void writeFlatNull(
+      ValueForm form, int position, ValueVector out, int window, Nested nested) {
+    if (form.nested()) {
+      out.resetForReuse();
+      out.setBaseAndCount(0, window);
+      nested.values.appendPlaceholders(out, 0, window);
+    } else if (form == ValueForm.UTF8) {
+      out.resetForBatch(window);
+      out.setBaseAndCount(0, window);
+    } else {
+      out.setBaseAndCount(0, window);
+    }
+    out.setNull(position);
+  }
+
   private static void copyValue(
       ValueForm form, RowBuffer chunk, int column, long local, VectorView view, int position) {
     switch (form) {

@@ -33,6 +33,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The node-table scan source: native {@code ScanNodeTable} ({@code
@@ -106,6 +107,12 @@ public final class ScanNodeTable implements PredicateScan {
    */
   private final boolean owned;
 
+  /**
+   * The output slots only the owned predicates read, which nothing reads after them: the scan does
+   * not write them at the rows that pass ({@code ScanRowFilter.emits}). Empty unless owned.
+   */
+  private final Set<Integer> predicateOnlySlots;
+
   private final int hash;
 
   public ScanNodeTable(int id, String alias, List<TableScan> tables, int chunkPosition) {
@@ -135,6 +142,22 @@ public final class ScanNodeTable implements PredicateScan {
       List<ScanPredicates.Candidate> scanPredicates,
       boolean owned,
       KeyWindows keyWindows) {
+    this(id, alias, tables, chunkPosition, scanPredicates, owned, keyWindows, Set.of());
+  }
+
+  /**
+   * An owned scan that does not write {@code predicateOnlySlots} at the rows that pass, because
+   * only its predicates read them.
+   */
+  public ScanNodeTable(
+      int id,
+      String alias,
+      List<TableScan> tables,
+      int chunkPosition,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean owned,
+      KeyWindows keyWindows,
+      Set<Integer> predicateOnlySlots) {
     this.id = id;
     this.keyWindows = keyWindows;
     this.alias = alias;
@@ -142,6 +165,7 @@ public final class ScanNodeTable implements PredicateScan {
     this.layouts = sharedLayouts(this.tables);
     this.scanPredicates = ScanPredicates.of(scanPredicates, layouts);
     this.owned = owned && !this.scanPredicates.isEmpty();
+    this.predicateOnlySlots = this.owned ? Set.copyOf(predicateOnlySlots) : Set.of();
     this.chunkPosition = chunkPosition;
     this.hash = 31 * id + PhysicalOperatorType.SCAN_NODE_TABLE.stableCode();
   }
@@ -437,6 +461,9 @@ public final class ScanNodeTable implements PredicateScan {
         + " pushedPredicates="
         + predicates
         + scanPredicates.describe(owned ? "predicates" : "scanPredicates")
+        + (predicateOnlySlots.isEmpty()
+            ? ""
+            : " predicateOnly=" + new java.util.TreeSet<>(predicateOnlySlots))
         + (keyWindows == null
             ? ""
             : " keyWindows="
@@ -549,7 +576,7 @@ public final class ScanNodeTable implements PredicateScan {
       this.scans = new NodeTableScan[2 * tables.size()];
       this.layouts = ScanNodeTable.this.layouts;
       VectorLayouts.install(chunk, layouts, worker);
-      this.predicateFilter = scanPredicates.newFilter(owned, -1);
+      this.predicateFilter = scanPredicates.newFilter(owned, -1, predicateOnlySlots);
       if (predicateFilter != null) {
         predicateFilter.open(worker, id, worker.execution().stageBindings().predicateKernelsAt(id));
       }

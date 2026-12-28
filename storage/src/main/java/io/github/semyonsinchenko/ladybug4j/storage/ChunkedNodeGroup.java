@@ -467,10 +467,10 @@ public final class ChunkedNodeGroup {
   /**
    * Late materialization in stages (ScanRowFilter): each stage decodes the slots it reads at the
    * rows that passed the earlier stages, evaluates, and keeps the passing positions in place; the
-   * remaining slots then decode only at the survivors. When some rows failed, the fixed-width slots
-   * decoded so far are compacted to the survivors ({@link DecodedSlotCompaction}) and the other
-   * read slots decode again at them, so every vector stays dense and aligned. Returns the surviving
-   * row count; zero reads no page of the remaining slots.
+   * remaining slots then decode only at the survivors, except slots the filter does not emit. When
+   * some rows failed, the fixed-width slots decoded so far are compacted to the survivors ({@link
+   * DecodedSlotCompaction}) and the other read slots decode again at them, so every vector stays
+   * dense and aligned. Returns the surviving row count; zero reads no page of the remaining slots.
    */
   private int decodeFiltered(
       NodeGroupScanState state,
@@ -484,7 +484,10 @@ public final class ChunkedNodeGroup {
     java.util.Arrays.fill(current, false);
     int count = visible;
     for (int stage = 0; stage < rowFilter.stages(); stage++) {
-      int passing = filterByDictionary(state, rowFilter, stage, positions, count, kept, output);
+      int passing = filterByValidity(state, rowFilter, stage, positions, count, kept);
+      if (passing < 0) {
+        passing = filterByDictionary(state, rowFilter, stage, positions, count, kept, output);
+      }
       if (passing < 0) {
         passing = filterByRanges(state, rowFilter, stage, positions, count, kept);
       }
@@ -512,7 +515,7 @@ public final class ChunkedNodeGroup {
     }
     state.metrics.recordRowsDroppedByPredicates(visible - count);
     for (int slot = 0; slot < state.columns.length; slot++) {
-      if (!current[slot]) {
+      if (!current[slot] && rowFilter.emits(slot)) {
         if (rowFilter.reads(slot)) {
           output.vector(slot).resetForBatch(0);
         }
@@ -551,6 +554,28 @@ public final class ChunkedNodeGroup {
       }
     }
     return rowFilter.filter(stage, output, count, kept);
+  }
+
+  /**
+   * Stage {@code stage} by its slot's validity alone when it is a null test ({@link
+   * ScanRowFilter#nullTestSlot}) of a stored column whose slot does not hold the current rows: no
+   * value is decoded, and the slot stays stale. Returns -1 when the stage takes another path.
+   */
+  private static int filterByValidity(
+      NodeGroupScanState state,
+      ScanRowFilter rowFilter,
+      int stage,
+      int[] positions,
+      int count,
+      int[] kept) {
+    int slot = rowFilter.nullTestSlot(stage);
+    if (slot < 0 || state.currentSlots()[slot] || state.columns[slot] == null) {
+      return -1;
+    }
+    int passing =
+        state.columns[slot].keepByValidity(positions, count, kept, rowFilter.keepsNulls(stage));
+    rowFilter.countRows(stage, count, passing);
+    return passing;
   }
 
   /**

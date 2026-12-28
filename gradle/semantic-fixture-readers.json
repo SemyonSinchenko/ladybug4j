@@ -375,6 +375,11 @@
       "reason": "string scan predicates evaluated over the native per-segment dictionaries, which in-memory tables do not have"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.PredicateOnlyColumnsTest",
+      "storage": "measured-native-decode",
+      "reason": "scan predicates over native node, list and struct columns that skip decoding predicate-only columns and answer null tests from the native null chunks, which in-memory tables do not have"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.RelScanInPlacePredicateTest",
       "storage": "measured-native-decode",
       "reason": "relationship-scan string predicates evaluated in place over the native pinned string pages, with page-crossing values and in-place counters, which in-memory tables do not have"

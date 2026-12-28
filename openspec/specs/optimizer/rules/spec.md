@@ -60,7 +60,7 @@ Each optimization SHALL produce a deterministic trace listing every pass and con
 
 #### Scenario: Placeholders listed
 - **WHEN** the optimizer support entries are read
-- **THEN** each native pass has exactly one entry, marked implemented, partial or placeholder as the trace reports it, a partial entry lists its placeholder sub-rules, the placeholders include the unwind, foreign-join, order-by pushdown and aggregate-key dependency passes, and the group-key predicate and correlated-subquery passes are implemented
+- **THEN** each native pass has exactly one entry, marked implemented, partial or placeholder as the trace reports it, a partial entry lists its placeholder sub-rules, the placeholders include the unwind, foreign-join and order-by pushdown passes, and the group-key predicate, correlated-subquery and aggregate-key dependency passes are implemented
 
 #### Scenario: Placeholder preserves results and user rules are listed
 - **WHEN** a plan is optimized with every placeholder pass, and a query with one user rule registered
@@ -82,7 +82,7 @@ Every optimized plan SHALL return the reference plan's statement result on the s
 - **THEN** every result equals the reference result
 
 ### Requirement: Only error-free conjuncts move
-Every filter chain SHALL have a reference order: the order the unoptimized plan applies its conjuncts, lowest first (bound order within one `WHERE` at one operator). A conjunct whose functions are all declared error-free MAY be reordered, pushed, fused and moved through deterministic projections freely. A conjunct that may raise SHALL raise only at rows where every preceding conjunct evaluable in its scope holds. Estimates and tie-breaks order only the free conjuncts.
+Every filter chain SHALL have a reference order: the order the unoptimized plan applies its conjuncts, lowest first (bound order within one `WHERE` at one operator). A conjunct whose functions are all declared error-free, counting an integer division by a constant that cannot fail (expression/scalar-engine "Constant divisors that cannot fail"), MAY be reordered, pushed, fused and moved through deterministic projections freely. A conjunct that may raise SHALL raise only at rows where every preceding conjunct evaluable in its scope holds. Estimates and tie-breaks order only the free conjuncts.
 
 #### Scenario: A guard written first applies first
 - **WHEN** `MATCH (a:F) WHERE a.y <> 0 AND a.x / a.y = 2 RETURN a.x` is optimized with statistics or without them, over rows that include `a.y = 0`
@@ -100,6 +100,10 @@ Every filter chain SHALL have a reference order: the order the unoptimized plan 
 - **WHEN** `WHERE t.x <> 0 AND 10 / t.x > 1` and `WHERE t.x = 0 OR 10 / t.x > 1` run over rows with `t.x = 0`
 - **THEN** both succeed
 
+#### Scenario: A remainder by a safe constant is error-free
+- **WHEN** a scan or an adaptive filter orders the conjuncts `c.length > 10` and `c.id % 2 = 0`
+- **THEN** it may apply the remainder first, and the rows equal those of the reference order
+
 ### Requirement: Boolean folding
 The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed; one that folds to `false` or null SHALL replace its subtree with an empty result keeping the subtree's schema.
 
@@ -112,7 +116,7 @@ The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and
 - **THEN** the filter is removed and results are unchanged
 
 ### Requirement: Filter pushdown
-The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers. At a `REGULAR` cross product, each remaining conjunct that equates a property evaluable only on the probe side with a property evaluable on the build side, both of one key type among the booleans, integers (including `SERIAL`, `INT128` and `UINT128`), dates, timestamps, `STRING`, `BLOB` and `UUID`, SHALL become a value condition, in plan order, of an `INNER` hash join that replaces the cross product; the other remaining conjuncts are re-applied above it. Floating, `DECIMAL`, `INTERVAL`, nested and graph keys, and keys that are not properties, stay filters above the cross product.
+The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers. At a `REGULAR` cross product, each remaining conjunct that equates a key of the probe side, not evaluable on the build side, with a key of the build side, both of one key type among the booleans, integers (including `SERIAL`, `INT128` and `UINT128`), dates, timestamps, `STRING`, `BLOB` and `UUID`, SHALL become a value condition, in plan order, of an `INNER` hash join that replaces the cross product; the other remaining conjuncts are re-applied above it. A key SHALL be a property its side evaluates, or a value its side has already computed (in its scope, such as a carried `WITH` column or aggregate). Floating, `DECIMAL`, `INTERVAL`, nested and graph keys, and expressions neither a property nor in scope, stay filters above the cross product.
 
 #### Scenario: Filter reaches its scan
 - **WHEN** a plan applies a filter on `pl.name` above an extension
@@ -133,6 +137,10 @@ The optimizer SHALL push each filter down through filters, cross products and ex
 #### Scenario: Property equality between disconnected patterns
 - **WHEN** `MATCH (a:P), (b:Q) WHERE a.x = b.x RETURN a.id, b.id` runs over INT64 and STRING keys with nulls on both sides, in either operand order, with another conjunct over both sides, in every execution tier with one and four workers
 - **THEN** the plan has an `INNER` hash join on `(a.x, b.x)` and no cross product, null keys match nothing, the other conjunct is a filter above the join, the rows equal those of the cross product with the filter, and a `DOUBLE` equality stays a filter above the cross product
+
+#### Scenario: Carried value equals a property
+- **WHEN** `MATCH (a:P) WITH min(a.x) AS m MATCH (b:Q) WHERE b.x = m RETURN m, b.id`, and a match on `(b:Q {x: v})` with `v` a carried column holding nulls, run in every execution tier with one and four workers
+- **THEN** each plan has an `INNER` hash join on the carried value and `b.x` and no cross product, the rows equal those of the cross product with the filter, and `b.x = a.id * 10` across two disconnected patterns stays a filter above the cross product
 
 ### Requirement: Filters stay above a WITH projection
 By default filter pushdown MUST NOT move a filter from above a projection to below it. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
@@ -221,7 +229,7 @@ The optimizer SHALL fold a literal `LIMIT` above a multiplicity reducer above an
 - **THEN** each order-by carries limit 1, no `LIMIT` or multiplicity reducer remains above it, and the interpreter returns the reference sequence
 
 ### Requirement: Semi-mask SIP selection
-For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds the SIP ratio times the build's; otherwise, unless `PROHIBIT_PROBE_TO_BUILD`, probe-to-build SIP (also over a probe side holding a recursive extend) to an inner, left, mark or count join when probe qualification holds and the probe is the smaller side.
+For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds the SIP ratio times the build's; otherwise, unless `PROHIBIT_PROBE_TO_BUILD`, probe-to-build SIP (also over a probe side holding a recursive extend) to an inner, left, mark or count join when probe qualification holds and the probe is the smaller side. Probe qualification SHALL hold when the probe child is not an accumulate and holds a filter, an index scan, an extension or a constant limit, or is a node scan.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** a query whose hash-join build sides filter on names is optimized with fixture statistics
@@ -247,8 +255,12 @@ For each hash join not marked `PROHIBIT` whose probe child is not an accumulate,
 - **WHEN** a recursive pattern's join qualifies for probe-to-build SIP and not for build-to-probe SIP, with and without a tracked path
 - **THEN** the probe side's accumulate holds the recursive extend, a semi masker below it masks the build side's scan, and the results equal those of the plan without SIP for 1 and 4 workers in every execution tier
 
+#### Scenario: A top-k probe masks a recursive build
+- **WHEN** a bare `ORDER BY … LIMIT 2` over a node scan is the probe side of a join whose build side holds a recursive extend from that node
+- **THEN** the join takes probe-to-build SIP with a `RECURSIVE_EXTEND_INPUT_NODE` masker, and the results equal those of the plan without SIP for 1 and 4 workers in every execution tier
+
 ### Requirement: Semi-mask targets
-Targets SHALL be, in the owning join's opposite subtree: recursive extends whose bound node is the key node (`RECURSIVE_EXTEND_INPUT_NODE`), else whose neighbour is (`RECURSIVE_EXTEND_OUTPUT_NODE`); then plain key-node scans and extensions to it, never primary-key scans. A masker's tables SHALL be its targets' tables as the plan validator reads them: a scan's tables, an extension's or recursive extend's node entries (not every table an unlabeled node's internal ID lists). For probe-to-build SIP, extensions below the minimum extend output (default 10,000) are dropped and untargeted. Intersections get probe-to-build node-scan masks, or build-to-probe probe-side masks when `PROHIBIT_PROBE_TO_BUILD`.
+Targets SHALL be, in the owning join's opposite subtree and for build-to-probe and probe-to-build SIP alike: recursive extends whose bound node is the key node (`RECURSIVE_EXTEND_INPUT_NODE`), else whose neighbour is (`RECURSIVE_EXTEND_OUTPUT_NODE`); then plain key-node scans and extensions to it, never primary-key scans. A masker's tables SHALL be its targets' tables as the plan validator reads them: a scan's tables, an extension's or recursive extend's node entries (not every table an unlabeled node's internal ID lists). For probe-to-build SIP, extensions below the minimum extend output (default 10,000) are dropped and untargeted. Intersections get probe-to-build node-scan masks, or build-to-probe probe-side masks when `PROHIBIT_PROBE_TO_BUILD`.
 
 #### Scenario: Index scan is not a target
 - **WHEN** the only scan of the key node in the opposite subtree is a primary-key scan
@@ -269,6 +281,10 @@ Targets SHALL be, in the owning join's opposite subtree: recursive extends whose
 #### Scenario: Intersection build-to-probe masks
 - **WHEN** a cyclic query's chosen plan has an intersection marked `PROHIBIT_PROBE_TO_BUILD`, one of whose probe-side scans another masker already targets
 - **THEN** its probe-side node scans carry the build-to-probe maskers the optimizer fixture manifest records, the doubly targeted key gets no masker with the trace naming the declined mask, and results equal the plan without SIP
+
+#### Scenario: Probe-to-build masks a recursive extend's sources
+- **WHEN** `MATCH (a:P) WHERE a.id = 5 WITH a, a.name AS name MATCH (a)-[:K*1..2]->(b:P) RETURN name, b.id` is optimized over 2,000 nodes on a ring with steps of 1 and 7, so the one-row probe side takes probe-to-build SIP over the recursive build
+- **THEN** the probe side's masker has target `RECURSIVE_EXTEND_INPUT_NODE`, the extend is input-masked and starts from one node, and the rows equal those of the plan without SIP for 1 and 4 workers in every execution tier
 
 ### Requirement: Semi masks stay above operators that keep rows by position
 The semi-mask pass MUST NOT place a mask on a scan or extension below a limit, a skip, a top-k order-by, or a distinct capped at a number of groups, because filtering their input changes which rows they keep.
@@ -918,3 +934,14 @@ The built-in opt-in rule `UncappedCorrelatedDomains`, placed before `JoinOrder` 
 #### Scenario: Same rows with and without the rule
 - **WHEN** correlated match clauses after `WITH DISTINCT`, after a recursive pattern, after a plain `WITH` into an `OPTIONAL MATCH`, and after a second `MATCH` run over an in-memory graph with and without the rule
 - **THEN** the rows are equal and not empty
+
+### Requirement: Aggregate key dependency
+The native pass `AggKeyDependencyOptimizer` SHALL, bottom-up, carry as payloads the keys of an aggregate or distinct that its other keys determine: a property, node or relationship value of a variable whose internal ID, or whose primary key of a single-table property, is a key; and a `COLLECT` result whose building aggregate's remaining keys are all keys that stay keys or properties of such variables. A key SHALL move only when it shares its factorization group with a key determining it. Identifying keys, keys of a distinct whose keys are the result columns, and every other key SHALL stay keys. Rows SHALL equal those without the pass; the trace SHALL name the carried keys. Divergence from native: the primary key of a property bound to several tables does not identify its variable, since tables may share key values.
+
+#### Scenario: Dependent keys carried
+- **WHEN** `RETURN a.id, a.name, a.age, count(*)`, `WITH DISTINCT a.name AS n, a.id AS i`, `WITH DISTINCT b`, and a collect `bs` grouped by `a` followed by an optional match deduplicating its outer rows, run over names that repeat across nodes, in every execution tier with one and four workers
+- **THEN** each plan carries the dependent keys as payloads, and the rows equal those of the plan without the pass
+
+#### Scenario: Keys that do not determine stay keys
+- **WHEN** `MATCH (n) RETURN n.id, n.name, count(*)` runs over two tables sharing `id` values, and `RETURN a.name, b.name, count(*)` and `RETURN DISTINCT a.name, a.id` run
+- **THEN** no key becomes a payload and the rows equal those of the plan without the pass

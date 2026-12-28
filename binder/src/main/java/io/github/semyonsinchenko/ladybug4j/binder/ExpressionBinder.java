@@ -427,8 +427,86 @@ final class ExpressionBinder {
       casted.add(cast);
       nullable |= cast.nullable();
     }
+    ScalarFunctionExpression comparison =
+        new ScalarFunctionExpression(
+            type, overload, casted, LogicalType.BOOL, nullable, null, span);
+    return emptinessTest(comparison);
+  }
+
+  /**
+   * {@code size(s) = 0}, {@code size(s) <> 0} and {@code size(s) > 0} over a string {@code s}, in
+   * either operand order, as {@code s = ''}, {@code s <> ''} and {@code s <> ''} under the
+   * comparison's name and rendering; any other comparison unchanged. A string has no characters
+   * exactly when it has no bytes, and both forms are null exactly when {@code s} is, so the result
+   * is the same while the string comparison is one a scan answers per dictionary value. The empty
+   * literal takes the replaced zero literal's unique name, so no expression ID is consumed.
+   */
+  private BoundExpression emptinessTest(ScalarFunctionExpression comparison) {
+    ExpressionType type = comparison.expressionType();
+    BoundExpression left = comparison.children().get(0);
+    BoundExpression right = comparison.children().get(1);
+    ExpressionType rewritten;
+    BoundExpression size;
+    BoundExpression zero;
+    if (isStringSize(left) && isZero(right)) {
+      size = left;
+      zero = right;
+      rewritten =
+          type == ExpressionType.EQUALS
+              ? ExpressionType.EQUALS
+              : type == ExpressionType.NOT_EQUALS || type == ExpressionType.GREATER_THAN
+                  ? ExpressionType.NOT_EQUALS
+                  : null;
+    } else if (isZero(left) && isStringSize(right)) {
+      size = right;
+      zero = left;
+      rewritten =
+          type == ExpressionType.EQUALS
+              ? ExpressionType.EQUALS
+              : type == ExpressionType.NOT_EQUALS || type == ExpressionType.LESS_THAN
+                  ? ExpressionType.NOT_EQUALS
+                  : null;
+    } else {
+      return comparison;
+    }
+    if (rewritten == null) {
+      return comparison;
+    }
+    LiteralExpression empty =
+        new LiteralExpression(
+            zero.uniqueName(),
+            new BoundValue.StringValue(state.constants.encode("")),
+            LogicalType.STRING,
+            null,
+            zero.span());
+    BoundExpression string = size.children().getFirst();
+    if (!(bindComparison(rewritten, List.of(string, empty), comparison.span())
+        instanceof ScalarFunctionExpression test)) {
+      return comparison;
+    }
     return new ScalarFunctionExpression(
-        type, overload, casted, LogicalType.BOOL, nullable, null, span);
+        test.expressionType(),
+        test.overload(),
+        test.children(),
+        test.type(),
+        test.nullable(),
+        null,
+        test.span(),
+        comparison.uniqueName(),
+        comparison.render());
+  }
+
+  private static boolean isStringSize(BoundExpression expression) {
+    return expression instanceof ScalarFunctionExpression function
+        && function.overload().scalarImplementation() == ScalarImplementation.STRING_SIZE
+        && function.children().size() == 1
+        && function.children().getFirst().type().id() == LogicalTypeId.STRING;
+  }
+
+  private static boolean isZero(BoundExpression expression) {
+    return expression instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.IntegerValue integer
+        && integer.value() == 0;
   }
 
   /**

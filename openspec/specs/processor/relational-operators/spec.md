@@ -225,6 +225,8 @@ A recursive extend SHALL produce one row per path its pattern matches, with the 
 ### Requirement: Recursive extend sources
 A recursive extend SHALL run one search per source node in ascending table and offset order; a time-respecting extend SHALL run its sources in batches in that order. Its sources SHALL be the visible nodes of its bound node tables, restricted to its input-node mask when it has one. A deleted node MUST NOT be a source.
 
+A plain walk (not recording, not time-respecting, no shortest-path search, no relationship predicate, no limit) masked at its input node, its output node or both, whose every relationship step stores the opposite direction, SHALL be mapped with a reversed graph and print `reversible` in its description. When such a walk starts, with its masks final, it SHALL count the masked nodes of its bound tables and of its output tables, an end or table without a mask (none planned, or one its masker disabled) counting every node, and, when the output count times 4 is at most the input count, run from the output end instead: one search per visible output-end node in ascending table and offset order over the reversed graph, ending at input-end nodes of its bound tables, each row emitted with its bound and neighbour IDs swapped back. The rows, their walk multiplicities, walk counts and distinct triples SHALL equal those of the forward walk, and the run SHALL be counted under the `REVERSED_WALKS` profile metric.
+
 #### Scenario: Input mask restricts sources
 - **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) WHERE a.ID = 1 RETURN count(*)` runs with build-to-probe SIP, and a batched time-respecting query filtered on `a.id < 1000` runs with build-to-probe SIP over more accounts than one batch
 - **THEN** the first reports exactly one source run, and the second one source run per account with `id < 1000` in the source batches that hold them
@@ -232,6 +234,14 @@ A recursive extend SHALL run one search per source node in ascending table and o
 #### Scenario: Deleted source with zero lower bound
 - **WHEN** a `*0..1` pattern runs over a node table with a deleted node
 - **THEN** the deleted node produces no row, not even the length-0 row
+
+#### Scenario: A walk starts at the smaller masked end
+- **WHEN** a walk over a graph stored in both directions, with cycles, parallel edges and self loops, runs with bounds 0..2, 1..1, 1..3 and 2..3, as every walk, distinct walks and weighted walks, with six input nodes and one output node, one input node and six output nodes, an unmasked input end and one output node, and one input node and an unmasked output end, once with a reversed graph and once without
+- **THEN** both runs return the same rows with the same multiplicities, and only the runs with a reversed graph and the smaller output end report one reversed walk
+
+#### Scenario: Reply threads from the smaller end
+- **WHEN** `MATCH (m:M)-[r:R*0..12]->(root:M) WHERE <reply filter> AND <root filter> RETURN m.id, root.id, length(r)` runs over a 2000-message reply tree with 1 and 4 workers in interpreted and eager execution, with filters whose estimates hold and with filters the estimator prices at its default selectivity (every message as replies, three roots)
+- **THEN** each returns the hand-derived walks, its extend prints `reversible`, it runs one source per node of the smaller end, and only the misestimated query reports a reversed walk
 
 ### Requirement: Recursive predicates
 A recursive extend SHALL evaluate its relationship predicate once per neighbour batch through the edge-step hook before targets are recorded, following no edge whose predicate is false or null (a property a relationship table lacks reads as null), on the build-time generated kernels with equal results in every code-generation mode. A node predicate SHALL keep only paths whose intermediate nodes all satisfy it, through the path-node mask; source and destination are not tested.

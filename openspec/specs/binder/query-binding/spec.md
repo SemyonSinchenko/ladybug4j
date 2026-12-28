@@ -780,3 +780,28 @@ Before binding, the binder SHALL find, by variable name across the whole stateme
 - **WHEN** `OPTIONAL MATCH p = (a:P {id: 1})-[:KNOWS* SHORTEST 1..3]->(b:P {id: 2}) RETURN CASE WHEN p IS NULL THEN -1 ELSE length(p) END` or `MATCH (a:P) OPTIONAL MATCH (a)-[e:KNOWS*1..2]->(b:P) RETURN e IS NOT NULL` is planned
 - **THEN** the plan has no path-property probe and no recursive extend tracks paths
 
+### Requirement: Short constant lists bind as comparisons
+The binder SHALL bind `x IN [c1, ..., cn]` as `x = c1 OR ... OR x = cn`, left-deep and in list order, when `x` is a property or a cast of one, the list is a literal of 1 to 8 non-null constants of `x`'s type after the implicit casts, and that type is `BOOL`, an integer type, `SERIAL`, `DATE` or `STRING`. The bound expression SHALL keep the `LIST_CONTAINS` call's unique name and rendering, so column names, explain output and plan identity are those of the call. Any other `IN` SHALL stay a `LIST_CONTAINS` call. Both forms have function/nested `IN` semantics: null exactly when `x` is null, true exactly when a constant equals `x`.
+
+#### Scenario: A short list binds as comparisons
+- **WHEN** `MATCH (p:Person) WHERE p.ID IN [1, 2, 3] RETURN p.ID` is bound
+- **THEN** the predicate is an `OR` of `OR` and `EQUALS` calls whose unique name starts with `LIST_CONTAINS(LIST_CREATION(`
+
+#### Scenario: Null elements and long lists stay list calls
+- **WHEN** `p.ID IN [1, NULL]` or `p.ID IN [1, 2, 3, 4, 5, 6, 7, 8, 9]` is bound
+- **THEN** it is a `LIST_CONTAINS` call, and `p.n IN [1, NULL]` is false, not null, where `p.n` is not 1
+
+#### Scenario: The column keeps its name
+- **WHEN** `MATCH (p:Person) RETURN p.small IN [1, 2]` runs over an `INT32` property
+- **THEN** the column is named `LIST_CONTAINS(LIST_CREATION(1,2),CAST(p.small, INT64))`
+
+### Requirement: String emptiness comparisons bind as empty-string comparisons
+The binder SHALL bind `size(s) = 0` and `0 = size(s)` over a `STRING` operand `s` as `s = ''`, and `size(s) <> 0`, `size(s) > 0` and `0 < size(s)` as `s <> ''`, under the original comparison's unique name and rendering; the empty literal SHALL take the replaced zero literal's unique name. Every other comparison of a `size` call SHALL bind unchanged. Both forms are null exactly when `s` is null, and a string has no characters exactly when it has no bytes.
+
+#### Scenario: Emptiness forms keep size's values
+- **WHEN** `RETURN size(p.s) = 0, count(*)`, its mirrored form, and the `<>`, `>` and mirrored `<` forms run over strings that are null, empty, ASCII and multi-byte, interpreted and with eager code generation
+- **THEN** each value equals the value of `size` compared with zero, the null rows stay null, and the column is named `EQUALS(SIZE(p.s),0)`
+
+#### Scenario: Other size comparisons stay calls
+- **WHEN** `MATCH (p:Person) WHERE size(p.firstName) = 1 RETURN p.ID` is bound
+- **THEN** the predicate compares the `size` call with the literal

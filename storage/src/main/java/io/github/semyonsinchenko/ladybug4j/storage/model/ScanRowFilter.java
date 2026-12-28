@@ -33,6 +33,16 @@ public interface ScanRowFilter {
   boolean reads(int slot);
 
   /**
+   * Whether the scan writes output slot {@code slot} at the rows that pass. A slot only the
+   * predicates read, under a filter applied to every batch, has no reader after them: a source may
+   * then leave its values unwritten, as for {@code NodeTableSource.UNREAD_ID_COLUMN_ID}, while the
+   * slot keeps its layout and the batch's row count.
+   */
+  default boolean emits(int slot) {
+    return true;
+  }
+
+  /**
    * Evaluates stage {@code stage} over output rows {@code [0, count)} of {@code output}, whose
    * slots read by the stage hold the rows' values (base 0, count {@code count}) under an {@code
    * ALL} selection, and writes the ascending indices of the rows that pass into {@code kept[0,
@@ -42,6 +52,21 @@ public interface ScanRowFilter {
    * it.
    */
   int filter(int stage, DataChunk output, int count, int[] kept);
+
+  /**
+   * The one output slot stage {@code stage} tests for null when its predicate is {@code slot IS
+   * NULL} or {@code slot IS NOT NULL} of a slot's value itself, or -1. A scan may then keep rows by
+   * the slot's validity alone ({@link #keepsNulls}), reading no value, offset, dictionary entry or
+   * child: the same rows as {@link #filter}. Such a stage never raises.
+   */
+  default int nullTestSlot(int stage) {
+    return -1;
+  }
+
+  /** Whether null-test stage {@code stage} keeps the null rows ({@code IS NULL}). */
+  default boolean keepsNulls(int stage) {
+    return false;
+  }
 
   /**
    * The one output slot stage {@code stage} reads when its predicate is a function of that slot's

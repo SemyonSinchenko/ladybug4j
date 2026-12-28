@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The scan predicates of one node or relationship scan: conjuncts of the filters directly above the
@@ -84,9 +85,11 @@ public final class ScanPredicates {
       if (candidate.rangeGroup() >= 0) {
         groupPosition.putIfAbsent(candidate.rangeGroup(), application.get(candidate));
       }
+      // A null test reads only validity, which every layout has.
       boolean scalar = true;
+      boolean nullTest = ScanPredicateFilter.isNullTest(candidate.expression());
       for (int slot : candidate.slots()) {
-        scalar &= layouts.get(slot) != null && scalar(layouts.get(slot));
+        scalar &= layouts.get(slot) != null && (nullTest || scalar(layouts.get(slot)));
       }
       boolean guarded = allTaken || !ExpressionDescription.mayRaise(candidate.expression());
       if (scalar && guarded) {
@@ -202,6 +205,14 @@ public final class ScanPredicates {
    * reads it evaluates per served parent.
    */
   ScanPredicateFilter newFilter(boolean owned, int parentChunk) {
+    return newFilter(owned, parentChunk, Set.of());
+  }
+
+  /**
+   * {@link #newFilter(boolean, int)} whose owned filter does not emit {@code predicateOnlySlots}
+   * ({@code ScanRowFilter.emits}).
+   */
+  ScanPredicateFilter newFilter(boolean owned, int parentChunk, Set<Integer> predicateOnlySlots) {
     if (ordered.isEmpty()) {
       return null;
     }
@@ -218,11 +229,21 @@ public final class ScanPredicates {
         readsParents[stage] |= input.chunkPosition() == parentChunk;
       }
     }
+    boolean[] unemitted = new boolean[readSlots.length];
+    for (int slot : predicateOnlySlots) {
+      if (slot < unemitted.length) {
+        unemitted[slot] = owned;
+      }
+    }
     return new ScanPredicateFilter(
-        readSlots, stageSlots, expressions, owned, readsParents, parentChunk);
+        readSlots, stageSlots, expressions, owned, readsParents, parentChunk, unemitted);
   }
 
+  /** Whether {@code candidate} reads only fixed-width values or only a validity (a null test). */
   private static boolean fixedWidth(Candidate candidate, List<VectorLayout> layouts) {
+    if (ScanPredicateFilter.isNullTest(candidate.expression())) {
+      return true;
+    }
     for (int slot : candidate.slots()) {
       if (layouts.get(slot).form() == VectorLayout.Form.UTF8) {
         return false;

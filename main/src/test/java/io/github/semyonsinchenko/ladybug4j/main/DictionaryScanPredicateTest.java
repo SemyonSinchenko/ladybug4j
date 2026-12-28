@@ -46,8 +46,7 @@ class DictionaryScanPredicateTest {
             new Case("n.firstName <> '" + common + "'", value -> !common.equals(value)),
             new Case("n.firstName STARTS WITH 'A'", value -> value.startsWith("A")),
             new Case("n.firstName CONTAINS 'an'", value -> value.contains("an")),
-            new Case("n.firstName < 'M'", value -> value.compareTo("M") < 0),
-            new Case("n.firstName IS NOT NULL", value -> true));
+            new Case("n.firstName < 'M'", value -> value.compareTo("M") < 0));
     for (Case scenario : cases) {
       long dictionaryValues = 0;
       for (String query : shapes("Person", "ID", scenario.where())) {
@@ -55,6 +54,19 @@ class DictionaryScanPredicateTest {
       }
       assertTrue(dictionaryValues > 0, scenario.where() + " never took the dictionary path");
     }
+  }
+
+  @Test
+  @Timeout(300)
+  void aNullTestReadsValidityNotTheDictionary() {
+    // A null test keeps rows by the column's null chunk alone: no dictionary entry is evaluated.
+    Path database = NativeFixtures.midScaleDatabase();
+    Map<Long, String> names = values(database, "Person", "ID", "firstName");
+    long dictionaryValues = 0;
+    for (String query : shapes("Person", "ID", "n.firstName IS NOT NULL")) {
+      dictionaryValues += compare(database, names, query, value -> true);
+    }
+    assertEquals(0, dictionaryValues, "a null test evaluated dictionary values");
   }
 
   @Test
@@ -380,6 +392,33 @@ class DictionaryScanPredicateTest {
     assertSteadyDictionaryWindows(
         NativeFixtures.midScaleDatabase(),
         "MATCH (n:Comment) WHERE n.id < %d AND lower(n.locationIP) CONTAINS '.1' RETURN count(*)");
+  }
+
+  /**
+   * Steady state of the validity path: a guard on the id keeps 10 or 30 windows of rows for a null
+   * test of the name, which reads its null chunk only; the worker heap per extra window stays
+   * within the operators' batch shell budget.
+   */
+  @Tag(AllocationBudget.TAG)
+  @Test
+  @Timeout(300)
+  void theValidityPathAllocatesNoHeapPerWindow() {
+    String shape = "MATCH (n:Person) WHERE n.ID < %d AND n.firstName IS NOT NULL RETURN count(*)";
+    try (PipelineFixture fixture = PipelineFixture.open(NativeFixtures.midScaleDatabase())) {
+      PhysicalPlan few = fixture.map(shape.formatted(10 * 2048));
+      PhysicalPlan many = fixture.map(shape.formatted(30 * 2048));
+      long budget = (long) many.operatorCount() * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      AllocationBudget.assertSteadyState(
+          "validity stage worker heap per extra window",
+          budget,
+          5,
+          () -> {
+            PipelineFixture.Measured small = fixture.measure(few, 1);
+            PipelineFixture.Measured large = fixture.measure(many, 1);
+            assertEquals(0, dictionaryValues(many, large.run().profile()), many.explain());
+            return Math.max(0, (large.workerBytes() - small.workerBytes()) / 20);
+          });
+    }
   }
 
   private static void assertSteadyDictionaryWindows(Path database, String shape) {

@@ -1716,6 +1716,83 @@ final class Column {
     copyStrings(intPositions, longPositions, rangeFirst, count, out, ranges, output, outRow);
   }
 
+  /**
+   * Keeps the rows at ascending chunk positions {@code positions[0, count)} that are null when
+   * {@code keepNulls}, else those that are not, reading only the column's null chunks: no value,
+   * offset, dictionary entry or child is decoded. Writes their indices ascending into {@code kept}
+   * and returns their count.
+   */
+  int keepByValidity(int[] positions, int count, int[] kept, boolean keepNulls) {
+    MemorySegment validity =
+        scratch.segment(DecodeScratch.STRING_VALIDITY, (((long) count + 63) >>> 6) << 3);
+    if (form == ValueForm.LIST) {
+      list.validityAt(positions, count, validity);
+    } else if (form == ValueForm.STRUCT) {
+      struct.validityAt(positions, count, validity);
+    } else {
+      validityAt(positions, count, validity);
+    }
+    return keepByBits(validity, count, kept, keepNulls);
+  }
+
+  private void validityAt(int[] positions, int count, MemorySegment validity) {
+    int i = 0;
+    while (i < count) {
+      Segment segment = requireSegment(positions[i]);
+      int end = i + 1;
+      while (end < count
+          && positions[end] == positions[end - 1] + 1
+          && positions[end] < segment.endValue) {
+        end++;
+      }
+      writeValidity(segment, validity, i, positions[i] - segment.startValue, end - i);
+      i = end;
+    }
+  }
+
+  /**
+   * Writes the validity of rows {@code [local, local + run)} of a nested column's row segment into
+   * bits {@code [bit, bit + run)}: valid where the segment has no null chunk.
+   */
+  static void rowValidity(
+      Segment rows,
+      PagePins frames,
+      ScanMetrics metrics,
+      long local,
+      int run,
+      MemorySegment validity,
+      long bit) {
+    if (rows.hasNulls()) {
+      rows.decodeNulls(frames, metrics, local, run, validity, bit);
+    } else {
+      Validity.fillRange(validity, bit, bit + run, true);
+    }
+  }
+
+  /**
+   * Writes into {@code kept} the ascending indices in {@code [0, count)} whose validity bit is
+   * clear when {@code keepNulls}, else set, a 64-bit word at a time; returns their count.
+   */
+  static int keepByBits(MemorySegment validity, int count, int[] kept, boolean keepNulls) {
+    int passing = 0;
+    int words = (count + 63) >>> 6;
+    for (int word = 0; word < words; word++) {
+      long bits = validity.get(NativeLayouts.LE_LONG, (long) word << 3);
+      if (keepNulls) {
+        bits = ~bits;
+      }
+      int base = word << 6;
+      if (count - base < 64) {
+        bits &= (1L << (count - base)) - 1;
+      }
+      while (bits != 0) {
+        kept[passing++] = base + Long.numberOfTrailingZeros(bits);
+        bits &= bits - 1;
+      }
+    }
+    return passing;
+  }
+
   /** Whether this column holds strings, every segment with its own dictionary. */
   boolean dictionaryStrings() {
     return form == ValueForm.STRING;

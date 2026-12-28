@@ -150,6 +150,10 @@ class RecursiveExtendTest {
   // Graph construction and execution.
 
   private static InMemoryTables.Builder graph(int nodes) {
+    return graph(nodes, TestCatalog.StoredDirections.FWD);
+  }
+
+  private static InMemoryTables.Builder graph(int nodes, TestCatalog.StoredDirections stored) {
     Object[] ids = new Object[nodes];
     for (int i = 0; i < nodes; i++) ids[i] = (long) i;
     return InMemoryTables.builder(
@@ -159,7 +163,7 @@ class RecursiveExtendTest {
                     "E",
                     "N",
                     "N",
-                    TestCatalog.StoredDirections.FWD,
+                    stored,
                     TestCatalog.Multiplicity.MANY,
                     TestCatalog.Multiplicity.MANY,
                     property("w", LogicalTypeId.INT64)))
@@ -167,7 +171,11 @@ class RecursiveExtendTest {
   }
 
   private static InMemoryTables.Builder cyclicGraph() {
-    return graph(6)
+    return cyclicGraph(TestCatalog.StoredDirections.FWD);
+  }
+
+  private static InMemoryTables.Builder cyclicGraph(TestCatalog.StoredDirections stored) {
+    return graph(6, stored)
         .edge("E", 0, 1, 1L)
         .edge("E", 0, 1, 2L)
         .edge("E", 0, 2, 3L)
@@ -334,6 +342,60 @@ class RecursiveExtendTest {
         }
       }
     }
+  }
+
+  /**
+   * A walk whose output end holds at least four times fewer masked nodes than its input end (an end
+   * without a mask counting its whole table) runs from the output end over the reversed graph and
+   * returns the forward walk's rows, multiplicities and walk counts included; with the ends' sizes
+   * the other way round it runs forward.
+   */
+  @Test
+  void aWalkStartsAtTheSmallerMaskedEnd() throws Exception {
+    long[] all = {0, 1, 2, 3, 4, 5};
+    long[] one = {2};
+    try (InMemoryTables tables = cyclicGraph(TestCatalog.StoredDirections.BOTH).build()) {
+      for (WalkRows walkRows : WalkRows.values()) {
+        for (int[] bounds : new int[][] {{0, 2}, {1, 1}, {1, 3}, {2, 3}}) {
+          for (long[][] masks : new long[][][] {{all, one}, {one, all}, {null, one}, {one, null}}) {
+            // Six input nodes against one output node pass the ratio of four; one against six not.
+            // An end without a mask counts its table's six nodes.
+            boolean smallOutput = masks[1] == one;
+            String label =
+                walkRows + " " + Arrays.toString(bounds) + " small output " + smallOutput;
+            try (Run forward = maskedRun(tables, bounds, masks, walkRows, false);
+                Run reversible = maskedRun(tables, bounds, masks, walkRows, true)) {
+              assertEquals(counts(forward.rows), counts(reversible.rows), label);
+              assertEquals(0, forward.profile.get(QueryProfile.Metric.REVERSED_WALKS, 0), label);
+              assertEquals(
+                  smallOutput ? 1 : 0,
+                  reversible.profile.get(QueryProfile.Metric.REVERSED_WALKS, 0),
+                  label);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static Run maskedRun(
+      InMemoryTables tables, int[] bounds, long[][] masks, WalkRows walkRows, boolean reversible)
+      throws Exception {
+    return run(
+        tables,
+        bounds[0],
+        bounds[1],
+        false,
+        false,
+        PathSemantic.WALK,
+        Long.MAX_VALUE,
+        false,
+        masks[0],
+        masks[1],
+        null,
+        null,
+        walkRows,
+        reversible);
   }
 
   @Test
@@ -623,6 +685,52 @@ class RecursiveExtendTest {
       long[] pathMask,
       ExpressionDescription predicate,
       WalkRows walkRows) {
+    return run(
+        tables,
+        lowerBound,
+        upperBound,
+        recording,
+        forceEnumeration,
+        semantic,
+        limit,
+        emptyPattern,
+        inputMask,
+        outputMask,
+        pathMask,
+        predicate,
+        walkRows,
+        false);
+  }
+
+  /** The test graph with its one step's direction reversed. */
+  private static RecursiveGraph reversed(RecursiveGraph graph) {
+    RecursiveGraph.RelStep step = graph.steps().getFirst();
+    return new RecursiveGraph(
+        graph.nodes(),
+        List.of(
+            new RecursiveGraph.RelStep(
+                step.table(),
+                List.of(RelDirection.BWD),
+                step.sourceTable(),
+                step.targetTable(),
+                step.columns())));
+  }
+
+  private static Run run(
+      InMemoryTables tables,
+      int lowerBound,
+      int upperBound,
+      boolean recording,
+      boolean forceEnumeration,
+      PathSemantic semantic,
+      long limit,
+      boolean emptyPattern,
+      long[] inputMask,
+      long[] outputMask,
+      long[] pathMask,
+      ExpressionDescription predicate,
+      WalkRows walkRows,
+      boolean reversible) {
     boolean weighted = walkRows == WalkRows.WEIGHTED;
     NodeTableSource node = tables.nodeTable("N");
     int nodeCount = Math.toIntExact(node.cardinality());
@@ -663,7 +771,8 @@ class RecursiveExtendTest {
             "test recursive extend",
             null,
             null,
-            walkRows);
+            walkRows,
+            reversible ? reversed(graph) : null);
     List<Pipeline> pipelines = new ArrayList<>();
     List<PhysicalOperator> operators = new ArrayList<>();
     operators.add(recursive);

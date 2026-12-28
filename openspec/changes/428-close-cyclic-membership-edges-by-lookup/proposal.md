@@ -20,6 +20,23 @@ published bindings the result is empty, so a selective start decides almost all 
   closing operator.
 - Measure bi17, the LSQB cycles and every corpus query whose plan changes.
 
+## Findings (2026-12-28, SNB SF0.1, laptop, warm, 12 workers)
+
+- The costliest pipeline (about 270 ms wall) scans all 1,639 `person2`, expands `HAS_MEMBER`
+  (48,437 rows), probes the `forum1` build (2,011 forums, about 5 comments each) and yields
+  242,185 rows, which are filtered and then built keyed by `(comment, person2)`.
+- The estimator puts that build at 2,006 rows; it holds about 232,000. The miss is a correlation
+  the independence assumption cannot see: `person3` belongs to large forums, so the forums that
+  survive the `person3` side are exactly the ones with many members.
+- A second pipeline (about 51 ms) scans the `REPLY_OF` of all 163,000 comments to find the 5
+  replies to the 3 tagged messages; a mask from the message side would bound it.
+- The cheaper order starts at the tagged comments (5), reaches `person2` as their creator, and
+  closes `(forum1, person2)` membership as a two-key lookup with the `HAS_MEMBER` side masked by
+  the few `forum1` candidates.
+- Both routes are large planner work: an edge-pair existence probe with enumerator candidates,
+  or SIP-aware costing of the two-key closing join together with a correlation guard on the
+  membership estimate. Not started; the maintainer chooses the route.
+
 ## Capabilities
 
 ### Modified Capabilities

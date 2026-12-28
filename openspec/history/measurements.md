@@ -2943,3 +2943,47 @@ Scope: maintainer laptop, dev container, JDK 25, SF0.1 databases, 12 workers, wa
 | tcr8w | 0.997 | 0.993 | 1.145 | 1.160 |
 | tcr5 | 0.850 | 1.094 | 0.928 | 0.871 |
 | ic14 | 0.847 | 0.849 | | |
+
+### 416-420 — SNB, FinBench and custom/boolean after SIP, value-join, key-dependency, limit and constant-folding changes (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, SF0.1 databases, 16 workers, warm, `time.py` (3-4 rounds of 3-5 passes over 5 bindings, minimum), HEAD 73fa78d2 against the tree with 416-420, two interleaved passes, same session; not an AWS gate. Rows identical everywhere. custom/boolean: single-JVM runs of 30 rounds of 10 queries, last three rounds, one mode per JVM.
+
+| Query | HEAD ms | 416-420 ms | Change | Native (AWS) ms |
+|---|---|---|---|---|
+| ic3 | 491-511 | 91-103 | 416 | 51.8 |
+| is2 | 504-528 | 4.9-19.2 | 419 | 12.8 |
+| ic7 | 778-793 | 76-79 | 417 | 36.5 |
+| ic14 | 127-137 | 45-46 | 417 | |
+| bi4 | 697-736 | 662-669 | 417 | |
+| bi8 | 27.5 | 27.7-28.0 | 417 (one build group) | |
+| ic5 | 1,684-1,714 | 1,623-1,647 | 418 | |
+| b3 eager | 9.1-9.9 | 5.6-5.8 | 420 | |
+| b7 eager | 31.3-32.5 | 19.2-20.4 | 420 | |
+| b9 eager | 43.5-48.6 | 19.0-19.4 | 420 | |
+
+Within noise: ic1, ic10, ic12, is7, tcr1/2/8/11, bi2/3/9/11/13, b1, b5 (interpreted and eager).
+
+### 426 — null tests and predicate-only columns, SNB SF0.1 scans (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, SNB SF0.1, 16 workers, warm (40 runs), best of 7, one JVM per side, same session; the tree with 416-420 against the tree with 426; not an AWS gate. `count(*)` over the predicate.
+
+| Predicate | before ms | after ms |
+|---|---|---|
+| `MATCH (m:Post:Comment)`, none | 2.5 | 2.3 |
+| `m.content IS NOT NULL` | 20.1 | 1.5-1.8 |
+| `m.content IS NULL` | 8.7 | 1.8 |
+| `m.locationIP IS NOT NULL` | 21.0 | 1.3 |
+| `m.creationDate IS NOT NULL` | 9.8 | 1.3 |
+| `size(m.content) = 0` | 9.6 | 3.2 |
+| `MATCH (p:Person) WHERE p.email IS NOT NULL` (`STRING[]`) | 3.1 | 0.8 |
+
+Query level (best of two passes, up to five bindings, same rows): bi1 7.2 to 5.9 ms; 27 other SNB and FinBench queries within noise (tcr10's short-run gap was JIT warm-up: 1.21-1.25 against 1.26 ms after 900 warm executions).
+
+### 427 — recursive walks from the smaller masked end, SNB SF0.1 (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, SNB SF0.1, 16 workers, warm, two passes of three rounds over up to five bindings, same session, the tree with 426 against the tree with 427; same rows; not an AWS gate.
+
+| Query | before ms | after ms | reversed |
+|---|---|---|---|
+| bi12 | 171.8 / 173.8 | 26.5 / 24.2 | yes |
+| bi3 | 34.3 / 34.1 | 19.6 / 19.3 | yes |
+| bi17 | 211.3 / 207.8 | 226.9 / 209.4 | yes (not its cost) |
+
+ic3, ic5, ic11, ic12, bi4 and bi9 never reverse and move within noise (ic12 checked per binding over 15 warm rounds).

@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
@@ -58,8 +59,13 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final SelectionCursor cursor = new SelectionCursor();
   private final boolean owned;
   private final boolean[] readsParents;
+  // Slots only the owned predicates read: not written at the rows that pass.
+  private final boolean[] unemitted;
   private final int[] dictionarySlots;
   private final ByteRangePredicate[] rangePredicates;
+  // Per stage, the slot a null-test stage tests, or -1, and whether it keeps the null rows.
+  private final int[] nullTestSlots;
+  private final boolean[] keepsNulls;
   private final int parentChunkPosition;
   // The chunk the extend flattens in place, while open, when a stage reads it.
   private DataChunk parentChunk;
@@ -94,8 +100,10 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       List<ExpressionDescription> expressions,
       boolean owned,
       boolean[] readsParents,
-      int parentChunkPosition) {
+      int parentChunkPosition,
+      boolean[] unemitted) {
     this.owned = owned;
+    this.unemitted = unemitted;
     this.readsParents = readsParents;
     this.parentChunkPosition = parentChunkPosition;
     this.reads = reads;
@@ -105,6 +113,13 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     this.kernels = new ScanPredicateStage[expressions.size()];
     this.dictionarySlots = new int[expressions.size()];
     this.rangePredicates = new ByteRangePredicate[expressions.size()];
+    this.nullTestSlots = new int[expressions.size()];
+    this.keepsNulls = new boolean[expressions.size()];
+    for (int stage = 0; stage < nullTestSlots.length; stage++) {
+      boolean nullTest = !readsParents[stage] && isNullTest(expressions.get(stage));
+      nullTestSlots[stage] = nullTest ? onlySlot(stageReads[stage]) : -1;
+      keepsNulls[stage] = nullTest && keepsNulls(expressions.get(stage));
+    }
     for (int stage = 0; stage < dictionarySlots.length; stage++) {
       dictionarySlots[stage] =
           readsParents[stage] ? -1 : dictionarySlot(expressions.get(stage), stageReads[stage]);
@@ -112,6 +127,37 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
         rangePredicates[stage] = ByteRangePredicate.of(expressions.get(stage));
       }
     }
+  }
+
+  /**
+   * Whether {@code expression} is {@code IS NULL} or {@code IS NOT NULL} of a column reference
+   * itself, which tests the column's validity and nothing else.
+   */
+  static boolean isNullTest(ExpressionDescription expression) {
+    return expression instanceof ExpressionDescription.Function function
+        && function.children().size() == 1
+        && function.children().getFirst() instanceof ExpressionDescription.Reference
+        && (function.kernel().implementation() == ScalarImplementation.IS_NULL
+            || function.kernel().implementation() == ScalarImplementation.IS_NOT_NULL);
+  }
+
+  private static boolean keepsNulls(ExpressionDescription nullTest) {
+    return ((ExpressionDescription.Function) nullTest).kernel().implementation()
+        == ScalarImplementation.IS_NULL;
+  }
+
+  /** The one slot {@code reads} marks, or -1 when it marks none or several. */
+  private static int onlySlot(boolean[] reads) {
+    int slot = -1;
+    for (int candidate = 0; candidate < reads.length; candidate++) {
+      if (reads[candidate]) {
+        if (slot >= 0) {
+          return -1;
+        }
+        slot = candidate;
+      }
+    }
+    return slot;
   }
 
   /**
@@ -226,6 +272,21 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   @Override
   public boolean reads(int slot) {
     return slot < reads.length && reads[slot];
+  }
+
+  @Override
+  public int nullTestSlot(int stage) {
+    return nullTestSlots[stage];
+  }
+
+  @Override
+  public boolean keepsNulls(int stage) {
+    return keepsNulls[stage];
+  }
+
+  @Override
+  public boolean emits(int slot) {
+    return !owned || slot >= unemitted.length || !unemitted[slot];
   }
 
   @Override

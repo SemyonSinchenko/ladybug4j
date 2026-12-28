@@ -134,6 +134,7 @@ public final class PhysicalMapper {
   // The optimized plan whose pass estimates order scan predicate stages; null when
   // a subtree is mapped without one, which keeps application order.
   private LogicalPlan plan;
+  private PredicateOnlyProperties predicateOnlyProperties;
   private final List<PhysicalOperator> operators = new ArrayList<>();
   private final Map<PhysicalOperator, PipelineLayout> sinkLayouts = new IdentityHashMap<>();
   private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
@@ -220,6 +221,7 @@ public final class PhysicalMapper {
     mapper.rejectDeferred(root);
     mapper.expressionsScanLinks = CorrelatedScans.link(root);
     mapper.resolveMaskers(root);
+    mapper.predicateOnlyProperties = PredicateOnlyProperties.of(root);
     for (BoundExpression output : outputs) {
       mapper.requireCollectible(output);
     }
@@ -899,7 +901,8 @@ public final class PhysicalMapper {
       List<VectorLayout> layouts,
       String description,
       RecursiveExtend.TimeRespecting timeRespecting,
-      RecursiveExtend.Shortest shortest) {}
+      RecursiveExtend.Shortest shortest,
+      RecursiveGraph reversedGraph) {}
 
   /** One relationship table of the recursive graph with the directions the extend scans. */
   private record StepDraft(RelTableSource table, List<RelDirection> directions) {}
@@ -933,6 +936,7 @@ public final class PhysicalMapper {
               List.of(),
               List.of(),
               "rel=[] dir=" + recursive.direction() + " empty",
+              null,
               null,
               null));
       return;
@@ -1111,10 +1115,19 @@ public final class PhysicalMapper {
     }
     info.relPredicate()
         .ifPresent(predicate -> description.append(" predicate=").append(predicate.render()));
+    RecursiveGraph reversedGraph =
+        !recording
+                && timeRespecting == null
+                && info.relPredicate().isEmpty()
+                && recursive.limit().isEmpty()
+                && (recursive.inputNodeMasked() || recursive.outputNodeMasked())
+            ? reversedGraph(extents, relSteps)
+            : null;
     description
         .append(info.nodePredicate().isPresent() ? " nodePredicate" : "")
         .append(recursive.inputNodeMasked() ? " inputMask" : "")
-        .append(recursive.outputNodeMasked() ? " outputMask" : "");
+        .append(recursive.outputNodeMasked() ? " outputMask" : "")
+        .append(reversedGraph != null ? " reversible" : "");
     // An applied condition shows its state tuple and tests; a declined one says why.
     recursive
         .timeRespecting()
@@ -1186,7 +1199,30 @@ public final class PhysicalMapper {
                     valueColumns,
                     searchForm(timeRespecting.form()),
                     orderedSteps(timeRespecting) ? storage.temporalAdjacency() : null),
-            shortest));
+            shortest,
+            reversedGraph));
+  }
+
+  /**
+   * The graph of {@code steps} with every step's directions reversed, so a walk from the output end
+   * follows the same walks backwards; null when a step's table does not store a reversed direction.
+   */
+  private static RecursiveGraph reversedGraph(
+      RecursiveGraph.NodeExtent[] extents, List<RecursiveGraph.RelStep> steps) {
+    List<RecursiveGraph.RelStep> reversed = new ArrayList<>(steps.size());
+    for (RecursiveGraph.RelStep step : steps) {
+      List<RelDirection> directions = new ArrayList<>(step.directions().size());
+      for (RelDirection direction : step.directions()) {
+        if (!step.table().stores(direction.opposite())) {
+          return null;
+        }
+        directions.add(direction.opposite());
+      }
+      reversed.add(
+          new RecursiveGraph.RelStep(
+              step.table(), directions, step.sourceTable(), step.targetTable(), step.columns()));
+    }
+    return new RecursiveGraph(java.util.Arrays.asList(extents), reversed);
   }
 
   /** The search's reading of a {@code WSHORTEST} weight column of an admitted type. */
@@ -1576,7 +1612,14 @@ public final class PhysicalMapper {
         register(
             sampled.mayOwnPredicates()
                 ? new ScanNodeTable(
-                    id, scan.node().variableName(), tables, chunk, candidates, true, keyWindows)
+                    id,
+                    scan.node().variableName(),
+                    tables,
+                    chunk,
+                    candidates,
+                    true,
+                    keyWindows,
+                    predicateOnlySlots(scan, scan.properties(), sampled.scanPredicates().ordered()))
                 : sampled);
     if (physical.ownsPredicates()) {
       for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
@@ -1585,6 +1628,34 @@ public final class PhysicalMapper {
     }
     mappedTargets.put(scan, physical);
     return physical;
+  }
+
+  /**
+   * The slots of a node scan's or extend's {@code properties} that only filters it owns read
+   * ({@link PredicateOnlyProperties}): every chain filter reading the property is the filter of one
+   * of the {@code owned} candidates.
+   */
+  private Set<Integer> predicateOnlySlots(
+      LogicalOperator scan,
+      List<PropertyExpression> properties,
+      List<ScanPredicates.Candidate> owned) {
+    Map<String, List<LogicalOperator.Filter>> predicateOnly = predicateOnlyProperties.forScan(scan);
+    if (predicateOnly.isEmpty()) {
+      return Set.of();
+    }
+    Set<LogicalOperator.Filter> ownedFilters =
+        java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    for (ScanPredicates.Candidate candidate : owned) {
+      ownedFilters.add(candidateFilters.get(candidate));
+    }
+    Set<Integer> slots = new TreeSet<>();
+    for (int i = 0; i < properties.size(); i++) {
+      List<LogicalOperator.Filter> readers = predicateOnly.get(properties.get(i).uniqueName());
+      if (readers != null && ownedFilters.containsAll(readers)) {
+        slots.add(1 + i);
+      }
+    }
+    return slots;
   }
 
   /**
@@ -1788,7 +1859,9 @@ public final class PhysicalMapper {
                 storage.temporalAdjacency(),
                 splitsLists,
                 degreesOnly,
-                degreeColumn));
+                degreeColumn,
+                predicateOnlySlots(
+                    extend, extend.properties(), ScanRelTable.ownedPredicates(scans, candidates))));
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
@@ -2116,7 +2189,8 @@ public final class PhysicalMapper {
                     },
                 prepared.timeRespecting(),
                 prepared.shortest(),
-                recursive.walkRows()));
+                recursive.walkRows(),
+                prepared.reversedGraph()));
     mappedTargets.put(recursive, physical);
     sinkLayouts.put(physical, layout);
     if (recursive.nodePredicateChild().isPresent()) {

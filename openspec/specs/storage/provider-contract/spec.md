@@ -90,7 +90,7 @@ A node table scan SHALL read the single row at a node offset, decoding its proje
 - **THEN** the plan keeps that lookup, and every key decodes only its own row of `t.name`
 
 ### Requirement: Scan predicates with late materialization
-A node scan, and an extend's relationship scan, SHALL evaluate their scan predicates inside the scan: per batch they decode only the predicate columns, run fixed-width comparisons and null tests before string predicates, each class by ascending estimated pass fraction, ties in application order, and decode other projected columns only at survivors. Failing relationships drop with their neighbour IDs; a parent left without rows is not served, and no empty batch is published while input remains.
+A node scan, and an extend's relationship scan, SHALL evaluate their scan predicates inside the scan: per batch they decode only the predicate columns, run fixed-width comparisons and null tests before string predicates, each class by ascending estimated pass fraction, ties in application order, and decode other projected columns only at survivors. A null test (`IS NULL` or `IS NOT NULL` of a property itself) SHALL be a scan predicate over a property of any layout, and a node scan SHALL evaluate it from the property's null chunk alone, decoding no value, offset, dictionary entry or child. When the scan owns its predicates (requirement "Sampled and owned scan predicates"; an extend always does), a property that only those predicates read SHALL NOT be decoded at the survivors: no operator above reads it, and it leaves scope at a projection, aggregate or distinct reached only through filters, flattens, label filters, extends, semi maskers, limits, multiplicity reducers and hash joins entered from their probe side. `EXPLAIN` SHALL list such slots on the scan as `predicateOnly=[...]`; their vectors keep the batch's layout and row count but no values. Failing relationships drop with their neighbour IDs; a parent left without rows is not served, and no empty batch is published while input remains.
 
 #### Scenario: Selective string predicate
 - **WHEN** a scan of `Comment` carries the scan predicates `c.length > 1000` and `c.content CONTAINS 'World War II'`
@@ -107,6 +107,22 @@ A node scan, and an extend's relationship scan, SHALL evaluate their scan predic
 #### Scenario: Parent whose relationships all fail
 - **WHEN** every relationship of one bound node fails the scan predicates and other bound nodes have passing relationships
 - **THEN** the batch's packed slices do not list that node, and the emitted rows equal an unfiltered extend followed by the same filter
+
+#### Scenario: A null test reads only validity
+- **WHEN** `MATCH (n:Person) WHERE n.firstName IS NOT NULL RETURN count(*)`, the same over a `DATE` and the primary key, and `IS NULL` of each, run over the mid-scale fixture in interpreted and eager mode at one and four workers
+- **THEN** the counts equal the counts of the rows whose value is (not) null, and the scan's profile counts no dictionary value evaluated
+
+#### Scenario: A list null test is a scan predicate
+- **WHEN** `MATCH (p:Person) WHERE p.email IS NOT NULL RETURN count(*)` is mapped over a `STRING[]` property
+- **THEN** no filter stays above the scan, `EXPLAIN` lists `predicates=[IS_NOT_NULL(p.email)]` on it, and the count equals the unfused plan's
+
+#### Scenario: A property only the predicates read is not decoded
+- **WHEN** `MATCH (n:Person) WHERE n.firstName STARTS WITH 'A' RETURN count(*)`, and an extend owning `k.creationDate % 7 = 0` under `RETURN count(*)`, run over the mid-scale fixture
+- **THEN** `EXPLAIN` lists the property's slot as `predicateOnly`, and the counts equal those of the same queries that also return an aggregate of the property
+
+#### Scenario: A property read above is decoded
+- **WHEN** a node scan owns `a.firstName < 'M'` under `RETURN b.ID, a.firstName`, or under `WITH a` followed by another filter on `a.firstName`
+- **THEN** `EXPLAIN` lists no `predicateOnly` for `a`, and the rows equal those of the same query returning one more column
 
 ### Requirement: Sampled and owned scan predicates
 A node scan's predicates SHALL be sampled, the filters above still applying each, or owned: their filters are removed, `EXPLAIN` lists them on the scan, and they apply to every batch. A node scan SHALL own them exactly when every scanned source applies the row filter and either they read every property it decodes, or the statistics give every one of them a pass estimate (one over a distinct count for an equality, the share of a persisted value range for an ordered comparison with a literal) and the product of those estimates is below the owned pass fraction `0.5`. A default selectivity is no estimate for this rule. Every other filter above a scan SHALL remain. Default sampling: a worker stops applying sampled predicates once sampled batches kept over half their input, then samples one batch in sixteen.
@@ -466,10 +482,10 @@ A pushed comparison SHALL skip a segment or a chunked group only when the persis
 - **THEN** no segment or group is skipped
 
 ### Requirement: Dictionary evaluation of string scan predicates and their value errors
-A node scan SHALL evaluate a predicate stage that reads only one `STRING` property once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and for a window either evaluate its referenced span, when that span is at most four times the window's non-null rows with at most half of it unevaluated, or, for a window of at least 64 non-null rows, evaluate only the distinct unevaluated entries the window references, gathered in ascending entry order, when they number at most three quarters of its non-null rows; a window that meets neither rule SHALL take the row path, or, for a stage that has a byte-range form, evaluate its rows on their stored bytes (requirement "In-place evaluation of byte string scan predicates"). The choice SHALL be made per window from exact counts of its rows and entries. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
+A node scan SHALL evaluate a predicate stage that reads only one `STRING` property, other than a null test (requirement "Scan predicates with late materialization"), once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and for a window either evaluate its referenced span, when that span is at most four times the window's non-null rows with at most half of it unevaluated, or, for a window of at least 64 non-null rows, evaluate only the distinct unevaluated entries the window references, gathered in ascending entry order, when they number at most three quarters of its non-null rows; a window that meets neither rule SHALL take the row path, or, for a stage that has a byte-range form, evaluate its rows on their stored bytes (requirement "In-place evaluation of byte string scan predicates"). The choice SHALL be made per window from exact counts of its rows and entries. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
 
 #### Scenario: Low-cardinality names
-- **WHEN** `MATCH (n:Person) WHERE n.firstName = '<v>' RETURN n.ID`, and the same with `<>`, `STARTS WITH`, `CONTAINS`, `<` and `IS NOT NULL`, run over the mid-scale fixture in interpreted and eager mode at one and four workers, projecting the id or counting
+- **WHEN** `MATCH (n:Person) WHERE n.firstName = '<v>' RETURN n.ID`, and the same with `<>`, `STARTS WITH`, `CONTAINS` and `<`, run over the mid-scale fixture in interpreted and eager mode at one and four workers, projecting the id or counting
 - **THEN** the rows equal the values the predicate keeps when applied to the column's values, and the scan's profile counts dictionary values evaluated
 
 #### Scenario: Null rows

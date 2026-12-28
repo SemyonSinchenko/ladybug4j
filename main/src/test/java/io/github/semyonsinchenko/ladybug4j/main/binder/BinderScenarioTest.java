@@ -367,6 +367,41 @@ class BinderScenarioTest {
   }
 
   @Test
+  void aStringSizeComparedWithZeroBindsAsAnEmptyStringComparison() {
+    for (String where :
+        List.of(
+            "size(p.firstName) = 0",
+            "0 = size(p.firstName)",
+            "size(p.firstName) <> 0",
+            "size(p.firstName) > 0",
+            "0 < size(p.firstName)")) {
+      ScalarFunctionExpression test =
+          assertInstanceOf(
+              ScalarFunctionExpression.class,
+              match(bind("MATCH (p:Person) WHERE " + where + " RETURN p.ID"))
+                  .predicate()
+                  .orElseThrow());
+      assertTrue(
+          test.expressionType() == ExpressionType.EQUALS
+              || test.expressionType() == ExpressionType.NOT_EQUALS,
+          where);
+      assertEquals(
+          where.contains("= 0") || where.startsWith("0 ="),
+          test.expressionType() == ExpressionType.EQUALS,
+          where);
+      assertInstanceOf(PropertyExpression.class, test.children().get(0), where);
+      assertTrue(test.uniqueName().contains("SIZE("), test.uniqueName());
+    }
+    ScalarFunctionExpression kept =
+        assertInstanceOf(
+            ScalarFunctionExpression.class,
+            match(bind("MATCH (p:Person) WHERE size(p.firstName) = 1 RETURN p.ID"))
+                .predicate()
+                .orElseThrow());
+    assertInstanceOf(ScalarFunctionExpression.class, kept.children().get(0));
+  }
+
+  @Test
   void notBindsAsNativeDoes() {
     BoundExpression predicate =
         match(bind("MATCH (p:Person) WHERE NOT p.ID > 3 RETURN p.ID")).predicate().orElseThrow();

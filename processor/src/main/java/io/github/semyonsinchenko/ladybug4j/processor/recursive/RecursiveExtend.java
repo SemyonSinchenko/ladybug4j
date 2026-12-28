@@ -95,6 +95,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   private final String description;
   private final TimeRespecting timeRespecting;
   private final Shortest shortest;
+  private final RecursiveGraph reversedGraph;
+
+  /**
+   * How many times fewer masked nodes the output end needs for a walk to start there; see {@code
+   * startsAtOutput}.
+   */
+  static final int REVERSE_RATIO = 4;
+
   private final int hash;
 
   /**
@@ -250,7 +258,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         description,
         timeRespecting,
         shortest,
-        WalkRows.EVERY_WALK);
+        WalkRows.EVERY_WALK,
+        null);
   }
 
   /**
@@ -283,7 +292,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       String description,
       TimeRespecting timeRespecting,
       Shortest shortest,
-      WalkRows walkRows) {
+      WalkRows walkRows,
+      RecursiveGraph reversedGraph) {
     if (walkRows != WalkRows.EVERY_WALK
         && (recording || forceEnumeration || timeRespecting != null || shortest != null))
       throw new IllegalArgumentException("distinct walks require a plain, non-recording walk");
@@ -316,6 +326,17 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       throw new IllegalArgumentException("forceEnumeration requires recording steps");
     if (!emptyPattern && graph.steps().isEmpty())
       throw new IllegalArgumentException("graph has no relationship steps");
+    if (reversedGraph != null
+        && (recording
+            || forceEnumeration
+            || timeRespecting != null
+            || shortest != null
+            || limit != Long.MAX_VALUE
+            || (!inputNodeMasked && !outputNodeMasked)
+            || reversedGraph.nodes().size() != graph.nodes().size()
+            || reversedGraph.steps().size() != graph.steps().size()))
+      throw new IllegalArgumentException(
+          "a reversed graph serves a plain, unlimited walk masked at an end");
     this.id = id;
     this.graph = graph;
     this.nodeTables = nodeTables.clone();
@@ -338,6 +359,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     this.names = List.copyOf(names);
     this.layouts = List.copyOf(layouts);
     this.description = description;
+    this.reversedGraph = reversedGraph;
     this.timeRespecting = timeRespecting;
     this.shortest = shortest;
     this.hash = 31 * id + PhysicalOperatorType.RECURSIVE_EXTEND.stableCode();
@@ -471,6 +493,15 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     return graph;
   }
 
+  /**
+   * The graph with every step's directions reversed, or null: a walk from the output end over it
+   * reaches the input end along the same walks, so a run may start at whichever masked end holds
+   * fewer nodes.
+   */
+  RecursiveGraph reversedGraph() {
+    return reversedGraph;
+  }
+
   NodeTableSource[] nodeTables() {
     return nodeTables;
   }
@@ -593,6 +624,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     private final MaskBindings pathMasks;
     private final RowBuffer rows;
     private FrontierRuntime runtime;
+    // Whether the walk runs from the output end over the reversed graph, emitting rows swapped.
+    private boolean reversed;
     // The destinations an unweighted shortest search ends at; null when it runs every level.
     private ShortestDestinations destinations;
     private long enumerated;
@@ -701,10 +734,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
               operator.enumerating(),
               List.of(),
               operator.upperBound());
+      reversed = shortest == null && !operator.enumerating() && startsAtOutput();
+      if (reversed) {
+        runner.execution().profile().add(QueryProfile.Metric.REVERSED_WALKS, operator.id(), 1);
+      }
       try {
         runtime =
             new FrontierRuntime(
-                operator.graph(),
+                reversed ? operator.reversedGraph() : operator.graph(),
                 policy,
                 coordinator.snapshot(),
                 coordinator.governor(),
@@ -1114,9 +1151,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
           long offset = ids.offsetAt(i);
           if (!allows(tableId, offset)) continue;
           long multiplicity = operator.distinctWalks ? 1 : multiplicities[i];
+          long sourceTable = runtime.sourceTableId();
+          long sourceOffset = runtime.sourceOffset();
           for (long copy = 0; copy < multiplicity; copy++) {
-            if (!emitter.append(
-                runtime.sourceTableId(), runtime.sourceOffset(), tableId, offset, level)) {
+            boolean appended =
+                reversed
+                    ? emitter.append(tableId, offset, sourceTable, sourceOffset, level)
+                    : emitter.append(sourceTable, sourceOffset, tableId, offset, level);
+            if (!appended) {
               return emitter.stopped ? false : complete(runner);
             }
           }
@@ -1152,13 +1194,15 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         long tableId = ids.tableIdAt(i);
         long offset = ids.offsetAt(i);
         if (!allows(tableId, offset)) continue;
-        if (!emitter.appendWeighted(
-            runtime.sourceTableId(),
-            runtime.sourceOffset(),
-            tableId,
-            offset,
-            level,
-            multiplicities[i])) {
+        long sourceTable = runtime.sourceTableId();
+        long sourceOffset = runtime.sourceOffset();
+        boolean appended =
+            reversed
+                ? emitter.appendWeighted(
+                    tableId, offset, sourceTable, sourceOffset, level, multiplicities[i])
+                : emitter.appendWeighted(
+                    sourceTable, sourceOffset, tableId, offset, level, multiplicities[i]);
+        if (!appended) {
           return false;
         }
       }
@@ -1251,18 +1295,23 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     }
 
     /** Whether an output table and the output mask admit a destination or level entry. */
+    /**
+     * Whether a walk may end at the node: one of the end's tables and masked by its mask, the
+     * output end's, or the input end's for a reversed walk.
+     */
     private boolean allows(long tableId, long offset) {
       boolean table = false;
-      for (long id : operator.outputTableIds()) {
+      for (long id : reversed ? operator.boundTableIds() : operator.outputTableIds()) {
         if (id == tableId) {
           table = true;
           break;
         }
       }
       if (!table) return false;
-      if (outputMasks == null) return true;
+      MaskBindings masks = reversed ? inputMasks : outputMasks;
+      if (masks == null) return true;
       int index = graphIndex(tableId);
-      SemiMask mask = index < 0 ? null : outputMasks.mask(index);
+      SemiMask mask = index < 0 ? null : masks.mask(index);
       return mask == null || mask.isMasked(offset);
     }
 
@@ -1293,9 +1342,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         complete(runner);
         return;
       }
-      SemiMask[] inputMask = masks(inputMasks);
+      SemiMask[] inputMask = masks(reversed ? outputMasks : inputMasks);
       for (int table = 0; table < nodeTableIds.length; table++) {
-        if (!isBoundTable(nodeTableIds[table])) continue;
+        if (reversed ? !outputTables[table] : !isBoundTable(nodeTableIds[table])) continue;
         long size = operator.graph().nodes().get(table).maxOffset() + 1;
         SemiMask mask = inputMask == null ? null : inputMask[table];
         NodeTableSource nodeTable = operator.nodeTables()[table];
@@ -1316,6 +1365,34 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         if (id == tableId) return true;
       }
       return false;
+    }
+
+    /**
+     * Whether the walk starts at the output end: the operator has a reversed graph and the output
+     * end's masked nodes number at most {@link #REVERSE_RATIO} times fewer than the input end's, an
+     * end without a mask (none planned, or a masker that disabled it) counting every node of its
+     * tables. Masks are final when the walk starts, so the counts are exact. A run pays a fixed
+     * cost per source on top of the edges it reads, which the counts decide; the edges each end's
+     * walks read are not known before running them.
+     */
+    private boolean startsAtOutput() {
+      if (operator.reversedGraph() == null) return false;
+      SemiMask[] input = masks(inputMasks);
+      SemiMask[] output = masks(outputMasks);
+      long inputNodes = 0;
+      long outputNodes = 0;
+      for (int table = 0; table < nodeTableIds.length; table++) {
+        long size = operator.graph().nodes().get(table).maxOffset() + 1;
+        if (isBoundTable(nodeTableIds[table])) {
+          SemiMask mask = input == null ? null : input[table];
+          inputNodes += mask == null ? size : mask.getNumMaskedNodes();
+        }
+        if (outputTables[table]) {
+          SemiMask mask = output == null ? null : output[table];
+          outputNodes += mask == null ? size : mask.getNumMaskedNodes();
+        }
+      }
+      return outputNodes * REVERSE_RATIO <= inputNodes;
     }
 
     private boolean complete(LevelRunner runner) {

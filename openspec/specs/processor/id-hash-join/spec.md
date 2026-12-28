@@ -93,11 +93,15 @@ The probe SHALL preserve the selection, multiplicity, and factorization of its i
 - **THEN** the selection is unchanged, every selected position's mark is true exactly when its key is on the build side, and every mark equals the reference interpreter's
 
 ### Requirement: Null-extended payload values
-A null-extended tuple SHALL carry a null of the payload's own type in every build payload column: fixed width, Boolean, UTF-8, internal ID, list, struct, and node and relationship values, a node or relationship value being null as a whole. Internal-ID payload columns of a left join SHALL have a validity bitmap, and unused validity tail bits SHALL be zeroed.
+A null-extended tuple SHALL carry a null of the payload's own type in every build payload column: fixed width, Boolean, UTF-8, internal ID, list, struct, and node and relationship values, a node or relationship value being null as a whole. Internal-ID payload columns of a left join SHALL have a validity bitmap, and unused validity tail bits SHALL be zeroed. A null-extended tuple SHALL expose its payload row to the operators above whether or not an earlier match wrote the payload vectors, including payloads in a single-state group beside a list group.
 
 #### Scenario: Null of every payload form
 - **WHEN** a left join's build side carries one payload column of each value form, and it is probed by a tuple that matches nothing and by matching tuples
 - **THEN** every payload column of the unmatched output tuple is null, the node value column null as a whole rather than a struct of null fields, and every matched payload value and null equals its build row
+
+#### Scenario: Null extension before the first match
+- **WHEN** an optional match whose node payloads land in the single-state group of a flat-key left join, beside a list group, is probed first by tuples that match nothing, and a projection above reads those payloads (SNB BI 14's shape), with 1 and 3 workers in interpreted, eager and adaptive execution
+- **THEN** the query returns its expected rows, the unmatched tuples with null payloads, and never fails on an unwritten payload vector
 
 ### Requirement: Join table variant independence
 The join SHALL return the same result multiset whichever table variant is chosen. The variant SHALL be chosen once per build from exact build facts, never per row: direct-address only for a single internal-ID key of one table whose offsets are dense and unique, chained otherwise. A unique-key claim SHALL be verified against the data, never trusted from the plan. A generated probe stage SHALL serve either variant without recompiling.

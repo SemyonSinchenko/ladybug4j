@@ -353,6 +353,39 @@ class WithQueriesTest {
   }
 
   /**
+   * An optional match whose node payloads land in a single-state group of a flat-key left join,
+   * beside a list group: a probe tuple without a match before any match wrote that group still
+   * exposes one null row to the projection above (the SNB BI 14 shape). Only persons {@code c} in
+   * {@code [10, 1000)} count, so the first probe tuples have no match.
+   */
+  @Test
+  void anOptionalMatchWithoutAFirstMatchProjectsANullNode() {
+    String query =
+        "MATCH (a:P)-[:K]->(b:P) WHERE a.id < 40 "
+            + "OPTIONAL MATCH (a)<-[:K]-(c:P)-[:K]->(x:P)-[:K]->(b) "
+            + "WHERE c.id >= 10 AND c.id < 1000 "
+            + "WITH DISTINCT a, b, CASE WHEN c IS NULL OR x IS NULL THEN 0 ELSE 4 END AS score "
+            + "RETURN a.id, b.id, score";
+    List<String> expected = new ArrayList<>();
+    for (long a = 0; a < 40; a++) {
+      for (int d = 1; d <= 3; d++) {
+        boolean found = false;
+        // c = a - toA knows a and x = c + toX, and x knows b = x + toB.
+        for (int toA = 1; toA <= 3; toA++) {
+          for (int toX = 1; toX <= 3; toX++) {
+            for (int toB = 1; toB <= 3; toB++) {
+              long c = a - toA;
+              found |= c >= 10 && c < 1000 && toX + toB - toA == d;
+            }
+          }
+        }
+        expected.add(row(a, a + d, found ? 4L : 0L));
+      }
+    }
+    assertRows(query, expected);
+  }
+
+  /**
    * A semi mask from the join's build side must not reach the scan below the WITH's top-k: the
    * first 30 persons are kept, of whom only six like an organisation. Native {@code v0.22.1} masks
    * the scan and returns the first 30 persons that like one.

@@ -561,6 +561,34 @@ final class StructColumn {
     return positions != null ? positions[row] : rangeFirst + row;
   }
 
+  /**
+   * Writes the validity of the rows at ascending chunk positions {@code positions[0, count)} into
+   * bits {@code [0, count)} of {@code validity}, reading only the row segments' null chunks.
+   */
+  void validityAt(int[] positions, int count, MemorySegment validity) {
+    int row = 0;
+    while (row < count) {
+      long first = positions[row];
+      Part part = part(first);
+      long partEnd = part.rows().startValue() + part.rows().numValues();
+      int runEnd = row + 1;
+      while (runEnd < count
+          && positions[runEnd] == first + (runEnd - row)
+          && first + (runEnd - row) < partEnd) {
+        runEnd++;
+      }
+      Column.rowValidity(
+          part.rows(),
+          frames,
+          metrics,
+          first - part.rows().startValue(),
+          runEnd - row,
+          validity,
+          row);
+      row = runEnd;
+    }
+  }
+
   /** The part holding chunk position {@code position}; positions mostly ascend. */
   private Part part(long position) {
     Part cached = parts[lastPart];

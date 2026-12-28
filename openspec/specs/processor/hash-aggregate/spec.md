@@ -210,7 +210,7 @@ A distinct whose plan records a skip and a limit SHALL be capped at `skip + limi
 - **THEN** every page pin, lease, and owner of the stopped workers' input is released, the query scope reports no leak, and the cancelled query fails with the cancellation diagnostic
 
 ### Requirement: Graph value payloads
-Hash aggregation and distinct SHALL store a node or relationship value as a payload of its internal-ID key through the nested payload store, SCAN-only property leaves such as INT32, DOUBLE and FLOAT included. A group's output value SHALL be the first value stored for it, and results SHALL be independent of workers, partitions and resets.
+Hash aggregation and distinct SHALL store a node or relationship value as a payload of its internal-ID key through the nested payload store, SCAN-only property leaves such as INT32, DOUBLE and FLOAT included, and any other value whose layout execution can hold (a dependent key, see optimizer/rules "Aggregate key dependency") the same way. A group's output value SHALL be the first value stored for it, and results SHALL be independent of workers, partitions and resets.
 
 #### Scenario: Payload values per group
 - **WHEN** node values with INT32, STRING and LIST properties and nulls are grouped by their internal ID with several workers and partitions
@@ -219,6 +219,10 @@ Hash aggregation and distinct SHALL store a node or relationship value as a payl
 #### Scenario: Payload cleanup
 - **WHEN** a query that groups node values is cancelled or fails during the build
 - **THEN** every payload buffer is released and the memory counters return to baseline
+
+#### Scenario: Dependent key payloads spill
+- **WHEN** `RETURN a.id, a.name, a.grp, count(*)` and an aggregate keyed by a group value carrying a collected `INT64` list run forced to spill with one and three workers
+- **THEN** the plans carry the `STRING`, `INT64` and list payloads, the rows equal those without spilling, and no spill file is left
 
 ### Requirement: Aggregate profile counters
 Per aggregate and distinct operator, the profile SHALL report input rows, groups emitted, entries stored, directory resets, entries merged at the result source, distinct entries, state bytes by component with the derived state bytes per distinct entry, duplicates merged, workers stopped early at the cap (distinct), batches whose group handles came from a small key domain ("Small key domains skip hashing"), and sub-partition passes, plus the spill counters of processor/pipeline-runtime "Operator spill contract".

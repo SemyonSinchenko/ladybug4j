@@ -1309,10 +1309,15 @@ public final class RelTableScanState implements RelTableScan {
     return passing;
   }
 
-  /** Decodes every projected column except the already written neighbor IDs from rowScratch. */
+  /**
+   * Decodes every projected column except the already written neighbor IDs from rowScratch, and
+   * except slots the row filter does not emit ({@link ScanRowFilter#emits}).
+   */
   private void decodeBatch(DataChunk output) {
     for (int slot = 0; slot < projection.length; slot++) {
-      if (slot == neighborSlot || currentSlots[slot]) {
+      if (slot == neighborSlot
+          || currentSlots[slot]
+          || (rowFilter != null && !rowFilter.emits(slot))) {
         continue;
       }
       decodeSlot(output, slot, rowScratch, childCount);

@@ -1,7 +1,9 @@
-# Proposal: Keep generated stages across processes
+# Proposal: Keep what is known about generated stages across processes
 
 Status: draft stub from the maintainer's request of 2026-12-28, a follow-up to draft
-`411-make-hybrid-execution-the-default`. Scope to be designed.
+`411-make-hybrid-execution-the-default`. Scope to be designed. Revised the same day: the first
+version stored class bytes; this one stores a profile of the stage keys, and keeps class bytes as an
+alternative that has to pass a bound first.
 
 ## Why
 
@@ -11,6 +13,7 @@ JVM-specific:
 
 - generating and defining the class;
 - the C1 and C2 tier-up of the new class, about 50-140 ms of JIT time (decision of 151.2);
+- the time until the engine knows that a stage is worth compiling (200 ms of interpreted time);
 - a stage cache that lives only as long as the database process.
 
 So every new process pays again for the same canonical stage keys. Cold start is already a gap:
@@ -18,32 +21,101 @@ on SF0.1 the first execution took 1,869 ms against native's 114 ms, and 1,139 ms
 cache (`openspec/history/measurements.md`). Draft 406 ships an AOT cache for the engine's own
 classes. Generated stage classes are not part of it.
 
+### Which of these costs a file can save
+
+| Cost per stage | Size | Saved by class bytes on disk | Saved by a profile on disk |
+|---|---|---|---|
+| Emit and define the class | 0.2-0.8 ms per class (ClassFile spike, legacy 104) | the emission part | no |
+| C1 and C2 tier-up | 50-140 ms | no | no, but it starts earlier |
+| Waiting for the compile trigger | up to 200 ms of interpreted time | no | yes |
+
+Class bytes save the smallest item. Baumstark, Jibril and Sattler ("Adaptive query compilation in
+graph databases", Distributed and Parallel Databases 41, 2023) persist LLVM machine code, which does
+include the optimizer's work. Even there, loading a short query's code (5 ms from DRAM, 10-15 ms from
+persistent memory) cost about as much as compiling it (5-10 ms).
+
 ## What Changes
 
-- Candidate: write each generated stage's class bytes, under its canonical cache key (which
-  already includes every semantic and configuration input), to a bounded directory next to the
-  spill directory. Never write them into a database directory. A later process defines the class
-  from disk instead of emitting it.
-- Validate the key, the emitter version and the class-file checksum before use. On any mismatch,
-  discard the entry and compile as usual. A corrupt or stale entry must never change a result.
-- Measure whether loading from disk recovers enough of the latency. Tier-up still happens per
-  process. Also measure whether the JDK AOT cache from draft 406 can profile generated classes
-  defined by a hidden or filtering class loader; if not, record it.
-- Pre-warming, decided by measurement: compiling at open time the stages of a recorded workload
-  (benchmark harness only).
+1. **A persisted stage profile.** When a database closes, and at a bounded interval while it is open,
+   write one small record per stage key, from draft 411's by-key memory and from the winners of the
+   planned forms that used the key:
+   - the SHA-256 digest of the canonical key (`StageCacheKey.digest()`);
+   - the accumulated interpreted time;
+   - how often each path won, as a prior and not as a decision.
+
+   The canonical key holds no literal, parameter value, table name or property name, and only its
+   digest is written, so the file holds no user data.
+2. **Use of the profile.** When a plan is prepared and one of its stages has a digest whose recorded
+   time already reached the budget, its first execution requests the compilation at once instead of
+   after 200 ms. Prepare itself still compiles nothing. Everything after the request is draft 411: the
+   stage is warmed, measured, and used only if it wins.
+   - The file is a hint. A missing, stale, truncated or wrong record changes when a stage is
+     compiled, never a result. A digest collision causes at most one useless compilation.
+   - Only stages that a prepared plan asks for are compiled. Nothing is compiled at open, because a
+     digest alone cannot rebuild a stage.
+3. **Scope of a file.** The records hold for one engine build, JDK feature release, CPU architecture
+   and preferred vector width. Another combination starts a new file, because the winner can differ.
+4. **Bounds.** A fixed number of records with least-recently-used eviction, and recorded times that
+   decay, so that a workload of the past stops causing compilations.
+5. **Location.** A bounded directory next to the spill directory, never a database directory. It is
+   off by default until the gate passes, and read-only deployments run without it. AGENTS.md allows an
+   on-disk Ladybug4j format only where an approved proposal defines it; this change's design defines
+   the format and its version field.
+
+## Alternative: class bytes on disk
+
+Kept only if the bound below shows that emission matters.
+
+- **Bound, without a prototype:** `CompiledStageFactory` already records `renderNanos` and
+  `compileNanos`. Loading from disk can save at most `renderNanos`, less the read and the checksum.
+  Sum it over the first execution of each SF0.1 and SF1 LDBC/LSQB query and compare it with the
+  query's time. Close the alternative if the share is within noise.
+- If it survives:
+  - The key needs the engine's build identity. Today it covers the emitter, ABI and kernel versions
+    and the fingerprint of the definition bodies, but a stage also calls runtime helpers
+    (`codegen.runtime`), whose changes only a manual version increase covers.
+  - A checksum detects corruption, not tampering: whoever can write the directory can also write a
+    matching checksum, and the engine would define and run that class. The directory must be created
+    for its owner only, and the engine must refuse one that others can write, or the entries must be
+    authenticated with a key kept elsewhere.
+  - The class-file audit and the constant-pool allowlist run on loaded bytes as they do on emitted
+    ones.
+
+## To measure
+
+- The time from the first execution until the generated path wins, for a repeated workload in a new
+  process: today, with draft 411, and with draft 411 plus the profile.
+- Whether the JDK AOT cache of draft 406 can hold profiles for the shared definition methods and
+  runtime kernels that stages call. They are ordinary engine classes, so they are the better
+  candidates. Expect hidden stage classes not to be archived on JDK 25; confirm and record it.
+- Whether requesting compilations at the first execution slows short queries through competition for
+  cores, at 1 and 8 workers.
 
 ## Gate
 
 Cold first execution and first-N-executions latency on SF0.1 and SF1 LDBC/LSQB against draft 411
-without the persisted cache. The rows must be identical, and a corrupted-entry test must fall back
-to compiling.
+without the persisted profile:
+
+- first-N latency (N = 10) improves beyond noise on the queries whose stages win in the steady state;
+- no query's first execution is slower beyond noise;
+- the rows are identical;
+- a missing, truncated, corrupted, foreign-version or random file gives the same results as no file,
+  and never fails an open, a prepare or an execution;
+- two processes that share the directory never corrupt it, and the last complete write wins.
+
+## Order
+
+After draft 411, which defines the by-key memory this change persists. Independent of draft 406, but
+measured together with it.
 
 ## Capabilities
 
 ### Modified Capabilities
-- `codegen/fused-stages` ("Bounded reclaimable cache", "Canonical cache key")
+- `codegen/fused-stages` ("Adaptive compile trigger by measured time", "Code generation disclosure";
+  with the alternative also "Bounded reclaimable cache" and "Canonical cache key")
+- `main/client-session` (the directory option, its lifetime and its default)
 
 ## Impact
 
-`codegen`, `main` (directory option and its lifetime), security review of loading class bytes
-from disk (only bytes the engine itself wrote, checked by checksum and key).
+`codegen`, `main` (directory option and its lifetime). Without the alternative, the engine loads no
+executable content from disk, so no security review of class loading is needed.

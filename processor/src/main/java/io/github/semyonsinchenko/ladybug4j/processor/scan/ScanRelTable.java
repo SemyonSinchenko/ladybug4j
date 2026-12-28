@@ -213,6 +213,8 @@ public final class ScanRelTable implements PredicateScan {
   private final boolean flattensBound;
   private final Set<Integer> flatChunks;
   private final TemporalAdjacencyStore adjacencyStore;
+  // Slots only the owned predicates read: not written at the relationships that pass.
+  private final Set<Integer> predicateOnlySlots;
   private final boolean splitsLists;
 
   /** The layout of a degree column: non-null {@code INT64}. */
@@ -416,6 +418,47 @@ public final class ScanRelTable implements PredicateScan {
       boolean splitsLists,
       boolean degreesOnly,
       DataPos degreeColumn) {
+    this(
+        id,
+        child,
+        relName,
+        direction,
+        scans,
+        bound,
+        chunkPosition,
+        outputScope,
+        scanPredicates,
+        flattensBound,
+        flatChunks,
+        adjacencyStore,
+        splitsLists,
+        degreesOnly,
+        degreeColumn,
+        Set.of());
+  }
+
+  /**
+   * As above; the extend does not write {@code predicateOnlySlots} at the relationships that pass,
+   * because only its predicates read them ({@code ScanRowFilter.emits}).
+   */
+  public ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound,
+      Set<Integer> flatChunks,
+      TemporalAdjacencyStore adjacencyStore,
+      boolean splitsLists,
+      boolean degreesOnly,
+      DataPos degreeColumn,
+      Set<Integer> predicateOnlySlots) {
+    this.predicateOnlySlots = Set.copyOf(predicateOnlySlots);
     if (degreeColumn != null
         && (!degreesOnly
             || flattensBound
@@ -529,6 +572,9 @@ public final class ScanRelTable implements PredicateScan {
         + ":"
         + bound.vectorPosition()
         + scanPredicates.describe("predicates")
+        + (predicateOnlySlots.isEmpty()
+            ? ""
+            : " predicateOnly=" + new java.util.TreeSet<>(predicateOnlySlots))
         + adjacencyDescription()
         + (flattensBound ? " flatBound" : "")
         + (degreesOnly ? " degrees" : "")
@@ -795,7 +841,8 @@ public final class ScanRelTable implements PredicateScan {
       }
       MaskBindings masks = (MaskBindings) worker.execution().sharedState(id);
       this.predicateFilter =
-          scanPredicates.newFilter(true, flattensBound ? bound.chunkPosition() : -1);
+          scanPredicates.newFilter(
+              true, flattensBound ? bound.chunkPosition() : -1, predicateOnlySlots);
       try {
         for (int i = 0; i < states.length; i++) {
           RelScan scan = scans.get(i);
