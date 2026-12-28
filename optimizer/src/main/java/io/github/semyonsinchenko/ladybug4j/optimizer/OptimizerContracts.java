@@ -473,7 +473,19 @@ public final class OptimizerContracts {
                 + " order then scales a hash join on several node keys, or an intersect of several"
                 + " builds, by the sampled count of each cycle it closes over the cycle's"
                 + " independence estimate; estimates attached to the final plan stay native's;"
-                + " preserves results"));
+                + " preserves results"),
+        implemented(
+            "optimizer",
+            "GreedyJoinOrderBound",
+            "LBJ-optimizer-rule-greedy-join-order-bound",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: under native's costs, each query graph"
+                + " of at least seven variables without a recursive relationship is first planned"
+                + " greedily, keeping the cheapest subgraph per level; join order then drops every"
+                + " candidate costing more than the greedy plan and builds no join whose children"
+                + " cost more together, and opens the hash-join and lookup-join gate of a subgraph"
+                + " that lost a candidate; a bounded enumeration without a complete plan is rerun"
+                + " unbounded; plan time only; preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

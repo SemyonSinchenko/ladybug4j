@@ -181,6 +181,13 @@ The planner SHALL enumerate legal plans per query graph from start scans, extens
 - **WHEN** `MATCH (x:Person)-[:knows]->(a:Person)-[:knows*1..2]->(b:Person) RETURN count(*)` is planned with the default recursive shape
 - **THEN** every candidate plan places the recursive relationship as a recursive extend under a hash join, and none uses it in an intersection or packed extension
 
+### Requirement: Enumeration work counts
+Join-order enumeration SHALL report per query graph the candidate plans it built and offered to the DP table, over every pass it ran, and the candidates the greedy join-order bound pruned (zero without the bound). The candidate counts of regression shapes under fixed statistics SHALL stay within pinned budgets; work, not time, is pinned. A change that raises a count past its budget SHALL state the new count and its reason in its design.
+
+#### Scenario: Benchmark and wide shapes within budget
+- **WHEN** LDBC benchmark queries 7, 9, 10, 22, 27, 28 and 30 and three acyclic shapes of seven to nine variables are enumerated with cost-based retention under the benchmark fixture statistics
+- **THEN** each builds at most its pinned number of candidates (q07 1,419; q09 and q10 270; q22 212; q27 249; q28 222; q30 131; the wide shapes 219, 205 and 1,058)
+
 ### Requirement: Unsupported constructs and planner errors
 The planner SHALL have one unsupported-plan support entry, through which constructs without a plan (currently the optional-match primary-key lookup leg, grouped reachable counts, DDL, DML and write plans) SHALL fail with `UnsupportedFeatureException` naming the construct, before a plan is produced. `PlannerInvariantException` SHALL signal only planner defects, never a user diagnostic; `PlannerException` carries user-facing planning errors.
 

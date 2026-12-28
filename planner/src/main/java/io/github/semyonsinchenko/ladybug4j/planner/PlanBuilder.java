@@ -52,6 +52,11 @@ public final class PlanBuilder {
 
   private final QueryGraphContext context;
   private final List<BoundExpression> conjuncts;
+
+  /** Per conjunct, the positions of the query graph's nodes and relationships it reads. */
+  private final long[] conjunctNodeMasks;
+
+  private final long[] conjunctRelMasks;
   private final Map<String, List<PropertyExpression>> properties;
 
   /** Unique names of the read node values and tracked recursive relationships. */
@@ -98,6 +103,20 @@ public final class PlanBuilder {
     this.context = context;
     this.timeRespecting = Map.copyOf(timeRespecting);
     this.conjuncts = List.copyOf(conjuncts);
+    this.conjunctNodeMasks = new long[this.conjuncts.size()];
+    this.conjunctRelMasks = new long[this.conjuncts.size()];
+    for (int i = 0; i < this.conjuncts.size(); i++) {
+      for (String variable : variables(this.conjuncts.get(i))) {
+        int nodePos = context.nodePos(variable);
+        if (nodePos >= 0) {
+          conjunctNodeMasks[i] |= 1L << nodePos;
+        }
+        int relPos = context.relPos(variable);
+        if (relPos >= 0) {
+          conjunctRelMasks[i] |= 1L << relPos;
+        }
+      }
+    }
     this.properties = properties;
     this.valueVariables = Set.copyOf(valueVariables);
     this.idOnlyNodes = Set.copyOf(idOnlyNodes);
@@ -236,17 +255,18 @@ public final class PlanBuilder {
   /** Native {@code getNewlyMatchedExprs}, in conjunct order. */
   List<BoundExpression> newlyMatched(List<SubqueryGraph> previous, SubqueryGraph next) {
     List<BoundExpression> result = new ArrayList<>();
-    for (BoundExpression conjunct : conjuncts) {
-      Set<String> variables = variables(conjunct);
+    for (int i = 0; i < conjuncts.size(); i++) {
+      long nodeMask = conjunctNodeMasks[i];
+      long relMask = conjunctRelMasks[i];
       boolean matchedBefore = false;
       for (SubqueryGraph prev : previous) {
-        if (prev.containsAllVariables(variables)) {
+        if (prev.containsAll(nodeMask, relMask)) {
           matchedBefore = true;
           break;
         }
       }
-      if (!matchedBefore && next.containsAllVariables(variables)) {
-        result.add(conjunct);
+      if (!matchedBefore && next.containsAll(nodeMask, relMask)) {
+        result.add(conjuncts.get(i));
       }
     }
     return result;

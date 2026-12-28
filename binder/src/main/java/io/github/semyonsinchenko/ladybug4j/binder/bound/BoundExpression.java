@@ -567,7 +567,9 @@ public sealed interface BoundExpression {
    * A node or relationship property: unique name {@code <variableUniqueName>.<propertyName>}, the
    * catalog spelling of the property, and one {@link PropertyInfo} per bound table in table-ID
    * order. A table without the property reads it as null. {@code optionalVariable} marks a property
-   * of a variable first bound by an {@code OPTIONAL MATCH}, whose internal ID may then be null.
+   * of a variable first bound by an {@code OPTIONAL MATCH}, whose internal ID may then be null. The
+   * unique name is computed once at construction: plan enumeration compares and hashes properties
+   * by it many times per candidate plan.
    */
   record PropertyExpression(
       String propertyName,
@@ -577,8 +579,31 @@ public sealed interface BoundExpression {
       List<PropertyInfo> infos,
       String alias,
       SourceSpan span,
-      boolean optionalVariable)
+      boolean optionalVariable,
+      String uniqueName)
       implements BoundExpression {
+
+    /** A property, its unique name derived from the variable's and the property's names. */
+    public PropertyExpression(
+        String propertyName,
+        String variableUniqueName,
+        String rawVariableName,
+        LogicalType type,
+        List<PropertyInfo> infos,
+        String alias,
+        SourceSpan span,
+        boolean optionalVariable) {
+      this(
+          propertyName,
+          variableUniqueName,
+          rawVariableName,
+          type,
+          infos,
+          alias,
+          span,
+          optionalVariable,
+          variableUniqueName + "." + propertyName);
+    }
 
     /** A property of a variable bound by a plain {@code MATCH}. */
     public PropertyExpression(
@@ -605,11 +630,12 @@ public sealed interface BoundExpression {
       Objects.requireNonNull(type, "type");
       infos = List.copyOf(infos);
       Objects.requireNonNull(span, "span");
-    }
-
-    @Override
-    public String uniqueName() {
-      return variableUniqueName + "." + propertyName;
+      if (uniqueName.length() != variableUniqueName.length() + 1 + propertyName.length()
+          || !uniqueName.startsWith(variableUniqueName)
+          || uniqueName.charAt(variableUniqueName.length()) != '.'
+          || !uniqueName.endsWith(propertyName)) {
+        throw new IllegalArgumentException("uniqueName " + uniqueName);
+      }
     }
 
     @Override

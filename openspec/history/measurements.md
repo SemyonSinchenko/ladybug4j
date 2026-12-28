@@ -2869,3 +2869,16 @@ Scope: the 398 setup (laptop, Python package, FinBench SF0.1, 12 workers, interp
 
 400 changes no FinBench plan (see draft 405). 401 applies to tcr1 and tcr2 only, so the tcr3 and tcr5 differences are session noise. What remains in tcr1 and tcr2 is the build that scans every account (draft 405). Re-open with the AWS matrix.
 
+### 402 — warm prepare time (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, `Connection.prepare` in a loop with the plan cache off (PrepLoop: 5 s warm-up, then 8 s per suite cycling its queries), default rules, the ladybug4j-benchmark SF0.1 databases (LDBC harness queries, LSQB, FinBench, SNB Interactive and BI with parameters inlined; bi15/19/20 do not parse), one fork per jar, CPU frequency not pinned and throttled (0.6-0.9 GHz seen), so proportions only. Base is the tree before 402; same session, the base jar, the 402 jar and the 402 jar again (noise cell). Geomean prepare ms per suite:
+
+| Suite | Queries | Before 402 | After 402 | Ratio | Noise cell (402 vs 402) | Range |
+|---|---|---|---|---|---|---|
+| LDBC (harness) | 30 | 1.38 | 1.05 | 0.77 | 0.95 | 0.49 (q07) - 0.93 |
+| LSQB | 9 | 6.50 | 3.79 | 0.58 | 1.00 | 0.47 - 0.69 |
+| FinBench | 18 | 3.19 | 1.89 | 0.59 | 1.04 | 0.31 - 0.83 |
+| SNB Interactive | 21 | 4.89 | 2.62 | 0.54 | 1.07 | 0.23 - 0.81 |
+| SNB BI | 17 | 18.46 | 8.80 | 0.48 | 0.91 | 0.26 - 0.73 |
+
+Largest single prepares after 402 (ms, earlier session of the same day): bi17 111 (from 174), bi3 54, bi10 40, bi14 27, lsqb q3 23, q1 19, ic1 7.5 (from 19), tcr9 3.0 (from 7.1). JMH `PrepareBenchmark` smoke (one fork, 3 iterations, GC profiler, laptop): allocation per prepare q07 12.5 MB (24.2 before), q10 3.0 MB (5.0), q17 1.1 MB, q24 1.0 MB, q28 2.9 MB; times 7.0/2.4/1.4/1.3/3.0 ms with wide error bars. `GreedyJoinOrderBound` against the 402 default, the same setup, 10 s per suite: bi10 0.46, bi14 0.67, ic12 0.72, ic4 0.75, bi7 0.75, lsqb q4 0.84, q1 0.88, against bi16 1.14, bi18 1.15, lsqb q3 1.14, q2 1.23, the rest within 0.93-1.07; candidates built on graphs of 7+ variables 0.66x. Re-open with the AWS matrix for absolute numbers and for cold processes (draft 406).
+

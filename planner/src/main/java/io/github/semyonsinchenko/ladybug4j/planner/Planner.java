@@ -99,6 +99,9 @@ public final class Planner {
   /** Planning inputs given up front for a prefix plan, or {@code null} to compute them. */
   private final List<MatchPlanning> precomputed;
 
+  /** The statement's shared planning inputs, or {@code null} to compute them per single query. */
+  private final StatementPlanning shared;
+
   /** The planning inputs of the current single query's match clauses, in planning order. */
   private List<MatchPlanning> plannings = List.of();
 
@@ -108,13 +111,20 @@ public final class Planner {
 
   /** A planner that consumes {@code graphPlans}, one per query graph, in planning order. */
   Planner(List<LogicalOperator> graphPlans) {
-    this(graphPlans, null);
+    this(graphPlans, null, null);
+  }
+
+  /** A planner over the shared planning inputs of the statement it plans. */
+  Planner(List<LogicalOperator> graphPlans, StatementPlanning shared) {
+    this(graphPlans, null, shared);
   }
 
   /** A planner over precomputed {@code plannings} of the clauses it plans, for prefix plans. */
-  private Planner(List<LogicalOperator> graphPlans, List<MatchPlanning> plannings) {
+  private Planner(
+      List<LogicalOperator> graphPlans, List<MatchPlanning> plannings, StatementPlanning shared) {
     this.graphPlans = List.copyOf(graphPlans);
     this.precomputed = plannings == null ? null : List.copyOf(plannings);
+    this.shared = shared;
   }
 
   /**
@@ -124,7 +134,8 @@ public final class Planner {
    *     construct listed by {@link UnsupportedPlans}; no plan is returned
    */
   public static LogicalPlan plan(BoundStatement statement) {
-    return assemble(statement, referenceGraphPlans(statement));
+    StatementPlanning planning = StatementPlanning.of(statement);
+    return assemble(planning, referenceGraphPlans(planning));
   }
 
   /**
@@ -136,11 +147,16 @@ public final class Planner {
    *     unsupported statement shape
    */
   public static List<LogicalOperator> referenceGraphPlans(BoundStatement statement) {
+    return referenceGraphPlans(StatementPlanning.of(statement));
+  }
+
+  /** {@link #referenceGraphPlans(BoundStatement)} over shared planning inputs. */
+  public static List<LogicalOperator> referenceGraphPlans(StatementPlanning planning) {
     List<LogicalOperator> graphPlans = new ArrayList<>();
-    for (NormalizedSingleQuery single : supportedQuery(statement).singleQueries()) {
-      Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
-      Set<String> valueNodes = PropertyCollector.valueNodes(single);
-      for (MatchPlanning match : matchPlannings(single)) {
+    for (NormalizedSingleQuery single : planning.query().singleQueries()) {
+      Map<String, List<PropertyExpression>> properties = planning.properties(single);
+      Set<String> valueNodes = planning.valueNodes(single);
+      for (MatchPlanning match : planning.plannings(single)) {
         for (PlanBuilder builder : graphBuilders(match, properties, valueNodes)) {
           graphPlans.add(QueryGraphPlanner.plan(builder));
         }
@@ -163,12 +179,17 @@ public final class Planner {
    *     rejected after every single query has planned
    */
   public static LogicalPlan assemble(BoundStatement statement, List<LogicalOperator> graphPlans) {
-    BoundRegularQuery query = supportedQuery(statement);
+    return assemble(StatementPlanning.of(statement), graphPlans);
+  }
+
+  /** {@link #assemble(BoundStatement, List)} over shared planning inputs. */
+  public static LogicalPlan assemble(StatementPlanning planning, List<LogicalOperator> graphPlans) {
+    BoundRegularQuery query = planning.query();
     int expected = 0;
     for (NormalizedSingleQuery single : query.singleQueries()) {
-      Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
-      Set<String> valueNodes = PropertyCollector.valueNodes(single);
-      for (MatchPlanning match : matchPlannings(single)) {
+      Map<String, List<PropertyExpression>> properties = planning.properties(single);
+      Set<String> valueNodes = planning.valueNodes(single);
+      for (MatchPlanning match : planning.plannings(single)) {
         expected += graphBuilders(match, properties, valueNodes).size();
       }
     }
@@ -176,7 +197,7 @@ public final class Planner {
       throw new PlannerInvariantException(
           "expected " + expected + " query-graph plans, got " + graphPlans.size());
     }
-    return new Planner(graphPlans).planRegularQuery(query, statement);
+    return new Planner(graphPlans, planning).planRegularQuery(query, planning);
   }
 
   /**
@@ -347,7 +368,7 @@ public final class Planner {
             // The first match clause has a prefix too when an UNWIND or an earlier part precedes
             // it: a conjunct reading their variables is pulled up above the join.
             LogicalOperator prefix =
-                new Planner(referencePlans, result).planClausePrefix(single, result.size());
+                new Planner(referencePlans, result, null).planClausePrefix(single, result.size());
             Set<String> carried = prefix == null ? Set.of() : internalIdsInScope(prefix.schema());
             OptionalLegs.OptionalLeg leg =
                 match.matchClauseType() == MatchClauseType.OPTIONAL_MATCH
@@ -409,7 +430,12 @@ public final class Planner {
 
   /** The number of match clauses of the first single query of {@code statement}. */
   public static int clauseCount(BoundStatement statement) {
-    return matchClauses(supportedQuery(statement).singleQueries().getFirst()).size();
+    return clauseCount(StatementPlanning.of(statement));
+  }
+
+  /** {@link #clauseCount(BoundStatement)} over shared planning inputs. */
+  public static int clauseCount(StatementPlanning planning) {
+    return matchClauses(planning.first()).size();
   }
 
   /**
@@ -420,8 +446,13 @@ public final class Planner {
    */
   public static LogicalOperator clausePrefix(
       BoundStatement statement, List<LogicalOperator> graphPlans, int clauseIndex) {
-    NormalizedSingleQuery single = supportedQuery(statement).singleQueries().getFirst();
-    return new Planner(graphPlans).planClausePrefix(single, clauseIndex);
+    return clausePrefix(StatementPlanning.of(statement), graphPlans, clauseIndex);
+  }
+
+  /** {@link #clausePrefix(BoundStatement, List, int)} over shared planning inputs. */
+  public static LogicalOperator clausePrefix(
+      StatementPlanning planning, List<LogicalOperator> graphPlans, int clauseIndex) {
+    return new Planner(graphPlans, planning).planClausePrefix(planning.first(), clauseIndex);
   }
 
   /**
@@ -431,8 +462,13 @@ public final class Planner {
    */
   public static List<String> correlatedClauseExpressions(
       BoundStatement statement, int clauseIndex) {
-    MatchPlanning match =
-        matchPlannings(supportedQuery(statement).singleQueries().getFirst()).get(clauseIndex);
+    return correlatedClauseExpressions(StatementPlanning.of(statement), clauseIndex);
+  }
+
+  /** {@link #correlatedClauseExpressions(BoundStatement, int)} over shared planning inputs. */
+  public static List<String> correlatedClauseExpressions(
+      StatementPlanning planning, int clauseIndex) {
+    MatchPlanning match = planning.plannings(planning.first()).get(clauseIndex);
     List<String> result = new ArrayList<>();
     if (match.leg() != null && match.leg().strategy() == OptionalLegs.Strategy.CORRELATED) {
       for (BoundExpression expression : match.leg().correlatedExpressions()) {
@@ -448,8 +484,12 @@ public final class Planner {
    * before the clause binds (native {@code QueryGraphPlanningInfo::corrExprs}).
    */
   public static Set<String> correlatedClauseNodeIds(BoundStatement statement, int clauseIndex) {
-    MatchPlanning match =
-        matchPlannings(supportedQuery(statement).singleQueries().getFirst()).get(clauseIndex);
+    return correlatedClauseNodeIds(StatementPlanning.of(statement), clauseIndex);
+  }
+
+  /** {@link #correlatedClauseNodeIds(BoundStatement, int)} over shared planning inputs. */
+  public static Set<String> correlatedClauseNodeIds(StatementPlanning planning, int clauseIndex) {
+    MatchPlanning match = planning.plannings(planning.first()).get(clauseIndex);
     Set<String> result = new LinkedHashSet<>();
     for (QueryGraph graph : match.clause().collection().graphs()) {
       for (NodeExpression node : graph.nodes()) {
@@ -482,7 +522,8 @@ public final class Planner {
    * are joined by a union under the first one's columns, with a distinct over them for {@code
    * UNION}.
    */
-  private LogicalPlan planRegularQuery(BoundRegularQuery query, BoundStatement statement) {
+  private LogicalPlan planRegularQuery(BoundRegularQuery query, StatementPlanning planning) {
+    BoundStatement statement = planning.statement();
     List<LogicalOperator> roots = new ArrayList<>();
     for (NormalizedSingleQuery single : query.singleQueries()) {
       roots.add(planSingleQuery(single));
@@ -492,7 +533,7 @@ public final class Planner {
       root = union(roots, statement.statementResult(), query.unionAll());
     }
     LogicalPlan plan = new LogicalPlan(root, statement.statementResult());
-    PlanValidator.validate(plan, statement, PlanValidator.Checkpoint.PLANNER_OUTPUT);
+    PlanValidator.validate(plan, planning, PlanValidator.Checkpoint.PLANNER_OUTPUT);
     return plan;
   }
 
@@ -560,9 +601,18 @@ public final class Planner {
    * a fresh context.
    */
   void beginSingleQuery(NormalizedSingleQuery single) {
-    properties = PropertyCollector.collect(single);
-    valueNodes = PropertyCollector.valueNodes(single);
-    plannings = precomputed != null ? precomputed : matchPlannings(single);
+    if (shared != null) {
+      properties = shared.properties(single);
+      valueNodes = shared.valueNodes(single);
+    } else {
+      properties = PropertyCollector.collect(single);
+      valueNodes = PropertyCollector.valueNodes(single);
+    }
+    if (precomputed != null) {
+      plannings = precomputed;
+    } else {
+      plannings = shared != null ? shared.plannings(single) : matchPlannings(single);
+    }
     nextClause = 0;
     context = new PlanningContext();
   }

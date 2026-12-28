@@ -417,7 +417,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -869,3 +869,18 @@ The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and
 #### Scenario: Same rows with and without the correction
 - **WHEN** triangles with and without filters and a tag join, a `knows` square and a shared-interest `knows` cycle run over an in-memory graph without the rule and with it at cycle counts 1 and 1e9
 - **THEN** the rows are equal
+
+### Requirement: Greedy join-order bound rule
+The built-in opt-in rule `GreedyJoinOrderBound`, placed before `JoinOrder` and off by default, SHALL change no plan itself and SHALL make the join-order step bound the enumeration of each query graph that has at least seven variables (nodes plus relationships) and no recursive relationship, under native's cost model only. A greedy pass SHALL first plan the graph with the same transitions, retention and gates, keeping only the subgraph with the cheapest retained plan at each level from 2 on; the lowest cost of its complete plans is the bound. The exact pass SHALL then drop every candidate whose cost exceeds the bound and SHALL not build a join or extension whose inputs together already cost more than the bound; a subgraph that lost a candidate this way SHALL have its maximum-cost gate opened (it compares with the largest cost), so the gate rejects no candidate the unbounded gate could pass. A bounded pass that leaves no complete plan SHALL be rerun without the bound, and a greedy pass without a complete plan SHALL bound nothing. Pruned candidates SHALL not count as truncation. Under `BatchAndByteJoinCost` or `SemiMaskedJoinCost`, whose costs credit masked shares, the bound SHALL be skipped and the trace SHALL say so. The option is selected through the engine option `optimizer.rules` (`GreedyJoinOrderBound`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: The cheapest plan is kept
+- **WHEN** every query graph of LDBC benchmark queries 1 to 30 and of three acyclic shapes of seven to nine variables is enumerated under the benchmark fixture statistics with and without the bound
+- **THEN** the cheapest complete plan of each graph has the same join encoding and cost
+
+#### Scenario: Wide graphs are pruned and small ones are not bounded
+- **WHEN** the three wide shapes and a two-hop pattern of five variables are enumerated with the bound
+- **THEN** some candidate of the wide shapes is pruned, and the two-hop pattern prunes nothing and builds exactly the candidates of the unbounded enumeration
+
+#### Scenario: The rule keeps the plan and reports the bound
+- **WHEN** a four-hop path is optimized with fixed statistics with and without the rule, and with the rule and `SemiMaskedJoinCost`
+- **THEN** both plans explain the same, the rule's trace says join-order enumeration was bounded by a greedy plan's cost, and with `SemiMaskedJoinCost` the trace says the bound was skipped

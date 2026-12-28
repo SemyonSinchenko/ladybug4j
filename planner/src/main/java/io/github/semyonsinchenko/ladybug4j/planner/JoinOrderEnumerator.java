@@ -40,6 +40,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +80,12 @@ public final class JoinOrderEnumerator {
   /** Native {@code PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH}, checked with {@code >}. */
   public static final int LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH = 2;
 
+  /**
+   * The fewest query variables (nodes plus relationships) a graph needs for the greedy bound: on
+   * smaller graphs the greedy pass costs more candidates than the bound saves.
+   */
+  public static final int GREEDY_BOUND_MIN_VARIABLES = 7;
+
   private final PlanBuilder builder;
   private final SubqueryGraph.QueryGraphContext context;
   private final SubgraphPlanRetention retention;
@@ -97,12 +104,41 @@ public final class JoinOrderEnumerator {
 
   private final int[] truncated;
 
+  /** {@link #fingerprint} by plan identity, for this enumeration. */
+  private final IdentityHashMap<LogicalOperator, Integer> fingerprints = new IdentityHashMap<>();
+
+  /** Whether a greedy baseline plan bounds the enumeration (see {@link #run}). */
+  private final boolean greedyBound;
+
+  /** Whether this enumerator is the greedy pass: it keeps one subgraph per level from 2 on. */
+  private final boolean greedy;
+
+  /** Candidates costing more than this are pruned; {@code Long.MAX_VALUE} prunes nothing. */
+  private long bound = Long.MAX_VALUE;
+
+  /** Candidate plans built and offered to the DP table, by every pass of this enumeration. */
+  private int candidates;
+
+  /** Candidates pruned by the bound, built or skipped before building. */
+  private int pruned;
+
   private JoinOrderEnumerator(
       PlanBuilder builder, SubgraphPlanRetention retention, LookupJoinEstimates lookupEstimates) {
+    this(builder, retention, lookupEstimates, false, false);
+  }
+
+  private JoinOrderEnumerator(
+      PlanBuilder builder,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates,
+      boolean greedyBound,
+      boolean greedy) {
     this.builder = builder;
     this.context = builder.context();
     this.retention = retention;
     this.lookupEstimates = lookupEstimates;
+    this.greedyBound = greedyBound;
+    this.greedy = greedy;
     int maxLevel = context.graph().nodes().size() + context.graph().rels().size() + 1;
     for (int i = 0; i <= maxLevel; i++) {
       levels.add(new TreeMap<>());
@@ -144,14 +180,30 @@ public final class JoinOrderEnumerator {
       SubgraphPlanRetention retention,
       LookupJoinEstimates lookupEstimates,
       Set<String> withheld) {
+    return enumerate(StatementPlanning.of(statement), retention, lookupEstimates, withheld, false);
+  }
+
+  /**
+   * {@link #enumerate(BoundStatement, SubgraphPlanRetention, LookupJoinEstimates, Set)} over shared
+   * planning inputs; {@code greedyBound} bounds each graph's enumeration by a greedy plan's cost
+   * (see {@link #run}).
+   */
+  public static List<EnumeratedPlans> enumerate(
+      StatementPlanning planning,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates,
+      Set<String> withheld,
+      boolean greedyBound) {
     List<EnumeratedPlans> result = new ArrayList<>();
-    for (NormalizedSingleQuery single : Planner.supportedQuery(statement).singleQueries()) {
+    for (NormalizedSingleQuery single : planning.query().singleQueries()) {
       Map<String, List<PropertyExpression>> properties =
-          withhold(PropertyCollector.collect(single), withheld);
-      for (Planner.MatchPlanning match : Planner.matchPlannings(single)) {
+          withhold(planning.properties(single), withheld);
+      for (Planner.MatchPlanning match : planning.plannings(single)) {
         for (PlanBuilder graphBuilder :
-            Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
-          result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
+            Planner.graphBuilders(match, properties, planning.valueNodes(single))) {
+          result.add(
+              new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates, greedyBound, false)
+                  .run());
         }
       }
     }
@@ -208,14 +260,32 @@ public final class JoinOrderEnumerator {
       SubgraphPlanRetention retention,
       LookupJoinEstimates lookupEstimates,
       Set<String> withheld) {
-    NormalizedSingleQuery single = Planner.supportedQuery(statement).singleQueries().getFirst();
+    return enumerateClause(
+        StatementPlanning.of(statement), clauseIndex, retention, lookupEstimates, withheld, false);
+  }
+
+  /**
+   * {@link #enumerateClause(BoundStatement, int, SubgraphPlanRetention, LookupJoinEstimates, Set)}
+   * over shared planning inputs; {@code greedyBound} as in {@link #enumerate(StatementPlanning,
+   * SubgraphPlanRetention, LookupJoinEstimates, Set, boolean)}.
+   */
+  public static List<EnumeratedPlans> enumerateClause(
+      StatementPlanning planning,
+      int clauseIndex,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates,
+      Set<String> withheld,
+      boolean greedyBound) {
+    NormalizedSingleQuery single = planning.first();
     Map<String, List<PropertyExpression>> properties =
-        withhold(PropertyCollector.collect(single), withheld);
-    Planner.MatchPlanning match = Planner.matchPlannings(single).get(clauseIndex);
+        withhold(planning.properties(single), withheld);
+    Planner.MatchPlanning match = planning.plannings(single).get(clauseIndex);
     List<EnumeratedPlans> result = new ArrayList<>();
     for (PlanBuilder graphBuilder :
-        Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
-      result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
+        Planner.graphBuilders(match, properties, planning.valueNodes(single))) {
+      result.add(
+          new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates, greedyBound, false)
+              .run());
     }
     return result;
   }
@@ -239,7 +309,110 @@ public final class JoinOrderEnumerator {
     return result;
   }
 
+  /**
+   * Enumerates the graph. With the greedy bound (a cost model whose plan cost is at least the sum
+   * of its children's costs, no recursive relationship, at least {@link
+   * #GREEDY_BOUND_MIN_VARIABLES} variables), a greedy pass first plans the graph keeping only the
+   * cheapest subgraph of each level; the cheapest cost of its complete plans bounds the exact pass,
+   * which drops every candidate costing more and skips building a join whose children already cost
+   * more together. The cheapest complete plan costs at most the bound, and so do its subplans, so
+   * it is never pruned. A subgraph that lost a candidate to the bound has its maximum-cost gate
+   * opened, so the gate rejects no candidate the unbounded gate could pass. A bounded pass that
+   * finds no complete plan is rerun without the bound.
+   */
   private EnumeratedPlans run() {
+    if (!greedy && boundable()) {
+      JoinOrderEnumerator baseline =
+          new JoinOrderEnumerator(builder, retention, lookupEstimates, false, true);
+      long greedyCost = Long.MAX_VALUE;
+      try {
+        for (LogicalOperator plan : baseline.runLevels().plans()) {
+          greedyCost = Math.min(greedyCost, lookupEstimates.cost(plan));
+        }
+      } catch (PlannerException noPlan) {
+        greedyCost = Long.MAX_VALUE;
+      }
+      bound = greedyCost;
+      candidates = baseline.candidates;
+      EnumeratedPlans result = null;
+      try {
+        result = runLevels();
+      } catch (PlannerException noPlan) {
+        // The bound left no complete plan within the caps; rerun below.
+      }
+      if (result == null) {
+        JoinOrderEnumerator unbounded =
+            new JoinOrderEnumerator(builder, retention, lookupEstimates, false, false);
+        EnumeratedPlans rerun = unbounded.runLevels();
+        result = rerun.withWork(candidates + unbounded.candidates, pruned);
+      }
+      return result;
+    }
+    return runLevels();
+  }
+
+  /** Whether the greedy bound applies to this graph; see {@link #run}. */
+  private boolean boundable() {
+    if (!greedyBound
+        || lookupEstimates == null
+        || context.graph().nodes().size() + context.graph().rels().size()
+            < GREEDY_BOUND_MIN_VARIABLES) {
+      return false;
+    }
+    // A recursive probe's cost is not its children's: native prices it by the build side.
+    for (RelExpression rel : context.graph().rels()) {
+      if (rel.isRecursive()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether the children of a join cost more than the bound together. */
+  private boolean above(LogicalOperator first, LogicalOperator second) {
+    if (bound == Long.MAX_VALUE) {
+      return false;
+    }
+    long sum = lookupEstimates.cost(first) + lookupEstimates.cost(second);
+    return sum > bound || sum < 0;
+  }
+
+  /**
+   * Counts a candidate of {@code subgraph} lost to the bound. Retained, it might have raised the
+   * subgraph's maximum cost, so the subgraph's gate is opened instead.
+   */
+  private void prune(SubqueryGraph subgraph) {
+    pruned++;
+    maxCosts.put(subgraph, Long.MAX_VALUE);
+  }
+
+  /** Whether {@code plan} costs more than the bound. */
+  private boolean above(LogicalOperator plan) {
+    return bound != Long.MAX_VALUE && lookupEstimates.cost(plan) > bound;
+  }
+
+  /** The greedy pass: keeps only the subgraph of {@code level} with the cheapest retained plan. */
+  private void keepCheapest(int level) {
+    TreeMap<SubqueryGraph, RetainedPlans> entries = levels.get(level);
+    SubqueryGraph best = null;
+    long bestCost = Long.MAX_VALUE;
+    for (Map.Entry<SubqueryGraph, RetainedPlans> entry : entries.entrySet()) {
+      RetainedPlans retained = entry.getValue();
+      for (int i = 0; i < retained.size(); i++) {
+        if (best == null || retained.cost(i) < bestCost) {
+          best = entry.getKey();
+          bestCost = retained.cost(i);
+        }
+      }
+    }
+    if (best != null) {
+      RetainedPlans kept = entries.get(best);
+      entries.clear();
+      entries.put(best, kept);
+    }
+  }
+
+  private EnumeratedPlans runLevels() {
     QueryGraph graph = context.graph();
     if (retention.seedsReferencePlan()) {
       // The reference plan's steps are the first canonical plans of the subgraphs they cover.
@@ -275,6 +448,9 @@ public final class JoinOrderEnumerator {
           planInnerJoin(leftLevel, level - leftLevel);
         }
       }
+      if (greedy) {
+        keepCheapest(level);
+      }
     }
     RetainedPlans complete = new RetainedPlans();
     for (TreeMap<SubqueryGraph, RetainedPlans> level : levels) {
@@ -304,7 +480,8 @@ public final class JoinOrderEnumerator {
                   + " using a join hint."
               : "Runtime exception: Unable to construct a complete plan for the query graph.");
     }
-    return new EnumeratedPlans(graph, complete.plans(), truncatedPerLevel, retainedSubgraphs());
+    return new EnumeratedPlans(
+        graph, complete.plans(), truncatedPerLevel, retainedSubgraphs(), candidates, pruned);
   }
 
   private List<EnumeratedPlans.RetainedSubgraph> retainedSubgraphs() {
@@ -347,6 +524,11 @@ public final class JoinOrderEnumerator {
 
   /** Native {@code SubPlansTable::addPlan}: a full level rejects even known subgraphs. */
   private void add(SubqueryGraph subgraph, LogicalOperator plan) {
+    candidates++;
+    if (above(plan)) {
+      prune(subgraph);
+      return;
+    }
     TreeMap<SubqueryGraph, RetainedPlans> level = levels.get(subgraph.level());
     if (level.size() > MAX_NUM_SUBGRAPH) {
       truncated[subgraph.level()]++;
@@ -355,13 +537,51 @@ public final class JoinOrderEnumerator {
     RetainedPlans retained = level.computeIfAbsent(subgraph, ignored -> new RetainedPlans());
     SubgraphPlanRetention.Candidate candidate =
         new SubgraphPlanRetention.Candidate(
-            plan, plan.hashCode(), factorizationKey(subgraph, plan));
+            plan, fingerprint(plan), factorizationKey(subgraph, plan));
     int size = retained.size();
     if (!retention.offer(retained, candidate)) {
       truncated[subgraph.level()]++;
     } else if (lookupEstimates != null && retained.size() > size) {
       maxCosts.merge(subgraph, lookupEstimates.cost(plan), Math::max);
     }
+  }
+
+  /**
+   * A structural hash of {@code plan}: its operator type, a few identifying fields, and its
+   * children's fingerprints, cached by identity. Candidates share their retained subplans, so a
+   * fingerprint costs a constant per new operator instead of a walk over the subtree and its
+   * schemas, which the record's {@code hashCode} takes. Equal plans have equal fingerprints;
+   * retention confirms a match with structural {@code equals}.
+   */
+  private int fingerprint(LogicalOperator plan) {
+    Integer cached = fingerprints.get(plan);
+    if (cached != null) {
+      return cached;
+    }
+    int hash = plan.type().ordinal() * 31 + ownFingerprint(plan);
+    for (LogicalOperator child : plan.children()) {
+      hash = hash * 31 + fingerprint(child);
+    }
+    fingerprints.put(plan, hash);
+    return hash;
+  }
+
+  /** The fields that tell apart operators of one type over equal children. */
+  private static int ownFingerprint(LogicalOperator plan) {
+    if (plan instanceof LogicalOperator.HashJoin join) {
+      return join.joinNodeIds().hashCode() * 31 + join.joinType().ordinal();
+    }
+    if (plan instanceof LogicalOperator.Extend extend) {
+      return (extend.rel().uniqueName().hashCode() * 31 + extend.direction().ordinal()) * 31
+          + extend.nbrNode().uniqueName().hashCode();
+    }
+    if (plan instanceof ScanNodeTable scan) {
+      return scan.node().uniqueName().hashCode() * 31 + scan.scanType().ordinal();
+    }
+    if (plan instanceof LogicalOperator.Intersect intersect) {
+      return intersect.intersectNodeId().hashCode();
+    }
+    return 0;
   }
 
   /**
@@ -438,6 +658,10 @@ public final class JoinOrderEnumerator {
         continue;
       }
       applied = true;
+      if (above(previous)) {
+        prune(next);
+        continue;
+      }
       if (full(next, LogicalOperatorType.EXTEND)) {
         reject(next);
         continue;
@@ -523,6 +747,10 @@ public final class JoinOrderEnumerator {
     long maxCost = maxCosts.getOrDefault(next, Long.MAX_VALUE);
     for (LogicalOperator left : plans(subgraph)) {
       for (LogicalOperator right : plans(other)) {
+        if (above(left, right)) {
+          prune(next);
+          continue;
+        }
         if (lookupEstimates != null && joinNodes.size() == 1) {
           NodeExpression joinNode = context.graph().nodes().get(joinNodes.getFirst());
           tryLookupJoin(subgraph, left, right, joinNode, predicates, next, maxCost);

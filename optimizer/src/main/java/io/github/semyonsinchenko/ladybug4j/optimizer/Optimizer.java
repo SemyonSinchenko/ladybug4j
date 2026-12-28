@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.StatementPlanning;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.util.ArrayList;
@@ -69,6 +70,7 @@ public final class Optimizer {
       long snapshotId,
       PassSequence sequence) {
     PassContext context = PassContext.create(statement, statistics, snapshotId);
+    StatementPlanning planning = StatementPlanning.of(statement);
     LogicalOperator root = reference.root();
     String lastChanged = "optimizer pass planner";
     List<OptimizerTrace.Entry> entries = new ArrayList<>();
@@ -114,7 +116,7 @@ public final class Optimizer {
       Optional<PlanValidator.Checkpoint> checkpoint = sequence.checkpointAfter(i);
       if (checkpoint.isPresent()) {
         validate(
-            new LogicalPlan(root, reference.result()), statement, checkpoint.get(), lastChanged);
+            new LogicalPlan(root, reference.result()), planning, checkpoint.get(), lastChanged);
       }
     }
     LogicalPlan plan = new LogicalPlan(root, reference.result());
@@ -128,17 +130,17 @@ public final class Optimizer {
       // The order of each scan's predicate stages, from native's selectivities.
       plan = ScanPredicateEstimates.attach(plan, context.estimator().get());
     }
-    validate(plan, statement, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
+    validate(plan, planning, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
     return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));
   }
 
   private static void validate(
       LogicalPlan plan,
-      BoundStatement statement,
+      StatementPlanning planning,
       PlanValidator.Checkpoint checkpoint,
       String lastChanged) {
     try {
-      PlanValidator.validate(plan, statement, checkpoint);
+      PlanValidator.validate(plan, planning, checkpoint);
     } catch (PlannerInvariantException e) {
       throw new PlannerInvariantException(lastChanged + ": " + e.getMessage(), e);
     }

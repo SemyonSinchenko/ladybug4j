@@ -2691,6 +2691,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "GreedyJoinOrderBound",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-greedy-join-order-bound",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before JoinOrder: under native's costs, each query graph of at least seven variables without a recursive relationship is first planned greedily, keeping the cheapest subgraph per level; join order then drops every candidate costing more than the greedy plan and builds no join whose children cost more together, and opens the hash-join and lookup-join gate of a subgraph that lost a candidate; a bounded enumeration without a complete plan is rerun unbounded; plan time only; preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "NotNullAndInequalityShares",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-not-null-and-inequality-shares",

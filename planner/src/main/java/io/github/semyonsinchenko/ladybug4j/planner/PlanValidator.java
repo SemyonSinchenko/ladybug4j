@@ -166,9 +166,14 @@ public final class PlanValidator {
    *     unsupported statement shape or a representable but unsupported plan kind
    */
   public static void validate(LogicalPlan plan, BoundStatement statement, Checkpoint checkpoint) {
-    List<NormalizedSingleQuery> singles = Planner.supportedQuery(statement).singleQueries();
+    validate(plan, StatementPlanning.of(statement), checkpoint);
+  }
+
+  /** {@link #validate(LogicalPlan, BoundStatement, Checkpoint)} over shared planning inputs. */
+  public static void validate(LogicalPlan plan, StatementPlanning planning, Checkpoint checkpoint) {
+    List<NormalizedSingleQuery> singles = planning.query().singleQueries();
     if (singles.size() == 1) {
-      validate(plan, singles.getFirst(), checkpoint);
+      validate(plan, singles.getFirst(), planning, checkpoint);
       return;
     }
     // A union: the operators of the whole plan, then each arm against its single
@@ -183,6 +188,7 @@ public final class PlanValidator {
       validate(
           new LogicalPlan(union.children().get(i), singles.get(i).statementResult()),
           singles.get(i),
+          planning,
           checkpoint);
     }
   }
@@ -200,11 +206,15 @@ public final class PlanValidator {
   }
 
   /** Validates the plan of one single query, over every part. */
-  static void validate(LogicalPlan plan, NormalizedSingleQuery single, Checkpoint checkpoint) {
+  static void validate(
+      LogicalPlan plan,
+      NormalizedSingleQuery single,
+      StatementPlanning planning,
+      Checkpoint checkpoint) {
     validateOperators(plan, checkpoint);
     List<EmptyResult> emptyResults = new ArrayList<>();
     collectEmptyResults(plan.root(), emptyResults);
-    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+    Map<String, List<PropertyExpression>> properties = planning.properties(single);
     List<BoundExpression> expectedConjuncts = new ArrayList<>();
     List<BoundExpression> replacedConjuncts = new ArrayList<>();
     Set<String> replacedVariables = new HashSet<>();
@@ -212,13 +222,13 @@ public final class PlanValidator {
     boolean rewrite = checkpoint.allowsRewriteShape();
     try {
       Set<EmptyResult> standing = Collections.newSetFromMap(new IdentityHashMap<>());
-      for (Planner.MatchPlanning match : Planner.matchPlannings(single)) {
+      for (Planner.MatchPlanning match : planning.plannings(single)) {
         BoundMatchClause clause = match.clause();
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
         boolean foldsEmpty = rewrite && foldsEmpty(clauseConjuncts);
         for (PlanBuilder builder :
-            Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
+            Planner.graphBuilders(match, properties, planning.valueNodes(single))) {
           QueryGraph graph = builder.context().graph();
           EmptyResult empty = replacingEmptyResult(graph, emptyResults, foldsEmpty);
           if (empty != null) {

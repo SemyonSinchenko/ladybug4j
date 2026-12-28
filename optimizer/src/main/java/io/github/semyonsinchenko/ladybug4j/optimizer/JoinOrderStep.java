@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.StatementPlanning;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
@@ -72,8 +73,14 @@ final class JoinOrderStep implements OptimizerRule {
   /** Whether join-order estimates read sampled cycle counts ({@link ClosureSampleEstimates}). */
   private final boolean cycleCounts;
 
+  /**
+   * Whether a greedy plan's cost bounds each graph's enumeration ({@link GreedyJoinOrderBound});
+   * applied only under native's costs, whose plan cost is at least its children's.
+   */
+  private final boolean greedyBound;
+
   JoinOrderStep() {
-    this(false, false, false, false, false, false, false, false);
+    this(false, false, false, false, false, false, false, false, false);
   }
 
   JoinOrderStep(
@@ -84,7 +91,8 @@ final class JoinOrderStep implements OptimizerRule {
       boolean predicateShares,
       boolean seedDegrees,
       boolean degreeMoments,
-      boolean cycleCounts) {
+      boolean cycleCounts,
+      boolean greedyBound) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
     this.batchesAndBytes = batchesAndBytes;
@@ -93,6 +101,7 @@ final class JoinOrderStep implements OptimizerRule {
     this.seedDegrees = seedDegrees;
     this.degreeMoments = degreeMoments;
     this.cycleCounts = cycleCounts;
+    this.greedyBound = greedyBound;
   }
 
   /** This step with the subplan trace on. */
@@ -105,7 +114,8 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         seedDegrees,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
@@ -118,7 +128,8 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         seedDegrees,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
@@ -131,7 +142,8 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         seedDegrees,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /** This step crediting semi-masked probes in native's costs, for {@link SemiMaskedJoinCost}. */
@@ -144,7 +156,8 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         seedDegrees,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /**
@@ -160,7 +173,8 @@ final class JoinOrderStep implements OptimizerRule {
         true,
         seedDegrees,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /**
@@ -175,7 +189,8 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         true,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /** This step estimating with degree moments, for {@link DegreeMomentEstimates}. */
@@ -188,7 +203,8 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         seedDegrees,
         true,
-        cycleCounts);
+        cycleCounts,
+        greedyBound);
   }
 
   /** This step estimating with sampled cycle counts, for {@link ClosureSampleEstimates}. */
@@ -201,6 +217,21 @@ final class JoinOrderStep implements OptimizerRule {
         predicateShares,
         seedDegrees,
         degreeMoments,
+        true,
+        greedyBound);
+  }
+
+  /** This step bounding enumeration by a greedy plan's cost, for {@link GreedyJoinOrderBound}. */
+  JoinOrderStep withGreedyBound() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
         true);
   }
 
@@ -245,7 +276,15 @@ final class JoinOrderStep implements OptimizerRule {
     if (cycleCounts) {
       context.reason("join-order estimates scale joins closing cycles by sampled cycle counts");
     }
-    List<LogicalOperator> reference = Planner.referenceGraphPlans(context.statement());
+    // The bound prunes by plan cost, which needs a cost at least the children's: native's.
+    boolean bounded = greedyBound && model instanceof NativeCostModel;
+    if (bounded) {
+      context.reason("join-order enumeration bounded by a greedy plan's cost");
+    } else if (greedyBound) {
+      context.reason("greedy join-order bound skipped: the cost profile credits masked shares");
+    }
+    StatementPlanning planning = StatementPlanning.of(context.statement());
+    List<LogicalOperator> reference = Planner.referenceGraphPlans(planning);
     List<LogicalOperator> chosen = new ArrayList<>();
     Map<NodeExpression, List<PropertyExpression>> withheld =
         withholdAggregateKeys
@@ -265,16 +304,16 @@ final class JoinOrderStep implements OptimizerRule {
         && query.singleQueries().size() == 1) {
       // Clause by clause: a clause's correlated nodes are estimated with their domains capped by
       // the plan before it, as native planRegularMatch and planOptionalMatch rectify them.
-      for (int clause = 0; clause < Planner.clauseCount(context.statement()); clause++) {
+      for (int clause = 0; clause < Planner.clauseCount(planning); clause++) {
         if (clause > 0) {
-          rectifyCorrelated(context, estimator, chosen, clause);
+          rectifyCorrelated(context, planning, estimator, chosen, clause);
         }
         choose(
             context,
             model,
             reference,
             JoinOrderEnumerator.enumerateClause(
-                context.statement(), clause, new CostBasedRetention(model), model, withheldNames),
+                planning, clause, new CostBasedRetention(model), model, withheldNames, bounded),
             chosen,
             withheld);
       }
@@ -284,11 +323,11 @@ final class JoinOrderStep implements OptimizerRule {
           model,
           reference,
           JoinOrderEnumerator.enumerate(
-              context.statement(), new CostBasedRetention(model), model, withheldNames),
+              planning, new CostBasedRetention(model), model, withheldNames, bounded),
           chosen,
           withheld);
     }
-    LogicalPlan assembled = Planner.assemble(context.statement(), chosen);
+    LogicalPlan assembled = Planner.assemble(planning, chosen);
     return assembled.root().equals(root) ? root : assembled.root();
   }
 
@@ -299,15 +338,16 @@ final class JoinOrderStep implements OptimizerRule {
    */
   private static void rectifyCorrelated(
       RuleContext context,
+      StatementPlanning planning,
       CardinalityEstimator estimator,
       List<LogicalOperator> chosen,
       int clause) {
-    Set<String> correlated = Planner.correlatedClauseNodeIds(context.statement(), clause);
-    List<String> scanned = Planner.correlatedClauseExpressions(context.statement(), clause);
+    Set<String> correlated = Planner.correlatedClauseNodeIds(planning, clause);
+    List<String> scanned = Planner.correlatedClauseExpressions(planning, clause);
     if (correlated.isEmpty() && scanned.isEmpty()) {
       return;
     }
-    long outer = estimator.cardinality(Planner.clausePrefix(context.statement(), chosen, clause));
+    long outer = estimator.cardinality(Planner.clausePrefix(planning, chosen, clause));
     for (String nodeId : correlated) {
       estimator.rectifyDomain(nodeId, outer);
     }

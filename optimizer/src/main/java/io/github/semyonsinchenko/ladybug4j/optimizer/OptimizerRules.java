@@ -38,7 +38,8 @@ public final class OptimizerRules {
           new NotNullAndInequalityShares(),
           new SeedDegreeEstimates(),
           new DegreeMomentEstimates(),
-          new ClosureSampleEstimates());
+          new ClosureSampleEstimates(),
+          new GreedyJoinOrderBound());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
@@ -270,6 +271,10 @@ public final class OptimizerRules {
     if (used.contains("ClosureSampleEstimates")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withCycleCounts());
+    }
+    if (used.contains("GreedyJoinOrderBound")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withGreedyBound());
     }
     return sequence;
   }

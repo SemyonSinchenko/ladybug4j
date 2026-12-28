@@ -1,10 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -20,33 +20,71 @@ import java.util.Set;
 record SubqueryGraph(QueryGraphContext context, long nodes, long rels)
     implements Comparable<SubqueryGraph> {
 
-  /** Positions and trivial-node facts of one query graph, shared by its subgraphs. */
-  record QueryGraphContext(QueryGraph graph, long trivialNodes) {
+  /**
+   * Positions and trivial-node facts of one query graph, shared by its subgraphs. Name lookups and
+   * relationship endpoints are indexed once, because join-order enumeration asks for them per
+   * candidate.
+   */
+  static final class QueryGraphContext {
+    private final QueryGraph graph;
+    private final long trivialNodes;
+    private final Map<String, Integer> nodePositions;
+    private final Map<String, Integer> relPositions;
+    private final int[] relSrcPositions;
+    private final int[] relDstPositions;
 
-    QueryGraphContext {
+    QueryGraphContext(QueryGraph graph, long trivialNodes) {
       if (graph.nodes().size() + graph.rels().size() > Long.SIZE) {
         throw new PlannerInvariantException("more than 64 query variables");
       }
+      this.graph = graph;
+      this.trivialNodes = trivialNodes;
+      this.nodePositions = new HashMap<>();
+      for (int i = graph.nodes().size() - 1; i >= 0; i--) {
+        nodePositions.put(graph.nodes().get(i).uniqueName(), i);
+      }
+      this.relPositions = new HashMap<>();
+      for (int i = graph.rels().size() - 1; i >= 0; i--) {
+        relPositions.put(graph.rels().get(i).uniqueName(), i);
+      }
+      this.relSrcPositions = new int[graph.rels().size()];
+      this.relDstPositions = new int[graph.rels().size()];
+      for (int i = 0; i < graph.rels().size(); i++) {
+        relSrcPositions[i] = nodePos(graph.rels().get(i).srcNodeName());
+        relDstPositions[i] = nodePos(graph.rels().get(i).dstNodeName());
+      }
     }
 
+    QueryGraph graph() {
+      return graph;
+    }
+
+    long trivialNodes() {
+      return trivialNodes;
+    }
+
+    /** The first node position with {@code uniqueName}, or -1. */
     int nodePos(String uniqueName) {
-      List<NodeExpression> nodes = graph.nodes();
-      for (int i = 0; i < nodes.size(); i++) {
-        if (nodes.get(i).uniqueName().equals(uniqueName)) {
-          return i;
-        }
-      }
-      return -1;
+      Integer pos = nodePositions.get(uniqueName);
+      return pos == null ? -1 : pos;
     }
 
+    /** The first relationship position with {@code uniqueName}, or -1. */
     int relPos(String uniqueName) {
-      List<RelExpression> rels = graph.rels();
-      for (int i = 0; i < rels.size(); i++) {
-        if (rels.get(i).uniqueName().equals(uniqueName)) {
-          return i;
-        }
+      Integer pos = relPositions.get(uniqueName);
+      return pos == null ? -1 : pos;
+    }
+
+    /** The endpoint node bits of the relationships in {@code rels}. */
+    long endpointNodes(long rels) {
+      long result = 0;
+      long remaining = rels;
+      while (remaining != 0) {
+        int i = Long.numberOfTrailingZeros(remaining);
+        remaining &= remaining - 1;
+        result |= (1L << relSrcPositions[i]) | (1L << relDstPositions[i]);
       }
-      return -1;
+      return result;
     }
 
     boolean trivial(int nodePos) {
@@ -117,15 +155,12 @@ record SubqueryGraph(QueryGraphContext context, long nodes, long rels)
 
   /** Native {@code getNodePositionsIgnoringNodeSelector}: selected plus rel-implied nodes. */
   long allNodes() {
-    long result = nodes;
-    List<RelExpression> graphRels = context.graph().rels();
-    for (int i = 0; i < graphRels.size(); i++) {
-      if (hasRel(i)) {
-        result |= 1L << context.nodePos(graphRels.get(i).srcNodeName());
-        result |= 1L << context.nodePos(graphRels.get(i).dstNodeName());
-      }
-    }
-    return result;
+    return nodes | context.endpointNodes(rels);
+  }
+
+  /** The covered nodes: selected, or trivial and implied by a selected relationship. */
+  long coveredNodes() {
+    return nodes | (context.trivialNodes() & allNodes());
   }
 
   /** A node is covered when selected, or trivial and implied by a selected relationship. */
@@ -138,17 +173,27 @@ record SubqueryGraph(QueryGraphContext context, long nodes, long rels)
    * variable of the query graph among {@code variables} is covered.
    */
   boolean containsAllVariables(Set<String> variables) {
+    long nodeMask = 0;
+    long relMask = 0;
     for (String variable : variables) {
       int nodePos = context.nodePos(variable);
-      if (nodePos >= 0 && !coversNode(nodePos)) {
-        return false;
+      if (nodePos >= 0) {
+        nodeMask |= 1L << nodePos;
       }
       int relPos = context.relPos(variable);
-      if (relPos >= 0 && !hasRel(relPos)) {
-        return false;
+      if (relPos >= 0) {
+        relMask |= 1L << relPos;
       }
     }
-    return true;
+    return containsAll(nodeMask, relMask);
+  }
+
+  /** {@link #containsAllVariables} over precomputed node and relationship position masks. */
+  boolean containsAll(long nodeMask, long relMask) {
+    if ((relMask & ~rels) != 0) {
+      return false;
+    }
+    return (nodeMask & ~nodes) == 0 || (nodeMask & ~coveredNodes()) == 0;
   }
 
   /** Native {@code getConnectedNodePos}: shared nodes, ascending (native iterates a hash set). */

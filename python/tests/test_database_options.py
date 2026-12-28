@@ -103,6 +103,7 @@ def test_opt_in_optimizer_rules(jvm):
         "SeedDegreeEstimates",
         "DegreeMomentEstimates",
         "ClosureSampleEstimates",
+        "GreedyJoinOrderBound",
     )
     with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
         connection = ladybug4j.Connection(database)

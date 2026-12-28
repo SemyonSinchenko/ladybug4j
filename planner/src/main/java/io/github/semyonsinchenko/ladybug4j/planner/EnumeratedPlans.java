@@ -10,7 +10,9 @@ import java.util.Objects;
  * candidates each level rejected at the native limits ({@code truncatedPerLevel.get(l)} for level
  * {@code l}, index 0 unused). Truncation is reported, never silent. {@code retained} lists every
  * subgraph of the DP table with its retained plans, level by level in canonical order, for the
- * join-order subplan trace.
+ * join-order subplan trace. {@code candidates} counts the candidate plans built and offered to the
+ * DP table by every pass (the enumeration-work measure regression budgets pin), and {@code pruned}
+ * the candidates the greedy bound dropped, built or not.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -18,7 +20,9 @@ public record EnumeratedPlans(
     QueryGraph graph,
     List<LogicalOperator> plans,
     List<Integer> truncatedPerLevel,
-    List<RetainedSubgraph> retained) {
+    List<RetainedSubgraph> retained,
+    int candidates,
+    int pruned) {
 
   /**
    * One DP-table entry: the selected variables ({@code nodes} and {@code rels} by unique name, in
@@ -39,6 +43,11 @@ public record EnumeratedPlans(
     plans = List.copyOf(plans);
     truncatedPerLevel = List.copyOf(truncatedPerLevel);
     retained = List.copyOf(retained);
+  }
+
+  /** These plans with the work counts of the enumeration that produced them. */
+  EnumeratedPlans withWork(int candidates, int pruned) {
+    return new EnumeratedPlans(graph, plans, truncatedPerLevel, retained, candidates, pruned);
   }
 
   /** Whether any level rejected a candidate. */
