@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFu
 import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.SubqueryGraph.QueryGraphContext;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinCondition;
@@ -33,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskKeyType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SipInfo;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -441,10 +443,20 @@ public final class PlanBuilder {
               child);
       nodePredicateChild = Optional.of(child);
     }
+    TimeRespectingCondition condition = timeRespecting.get(rel.uniqueName());
+    RelExpression extendRel =
+        condition != null && condition.applied() ? TimeRespectingRewrite.asWalk(rel) : rel;
     RecursiveExtend extend =
         new RecursiveExtend(
-                bound, nbr, rel, direction, nodePredicateChild, OptionalLong.empty(), false, false)
-            .withTimeRespecting(Optional.ofNullable(timeRespecting.get(rel.uniqueName())));
+                bound,
+                nbr,
+                extendRel,
+                direction,
+                nodePredicateChild,
+                OptionalLong.empty(),
+                false,
+                false)
+            .withTimeRespecting(Optional.ofNullable(condition));
     LogicalOperator probe =
         valueVariables.contains(rel.uniqueName())
             ? pathPropertyProbe(extend.tracking(), rel, bound, direction)
@@ -497,16 +509,66 @@ public final class PlanBuilder {
     if (!properties.contains(rel.internalId())) {
       properties.add(rel.internalId());
     }
+    List<BoundExpression> projected = new ArrayList<>(properties);
+    Optional<BoundExpression> filter =
+        info.relPredicate().filter(predicate -> isSafeRelFilter(predicate, rel.uniqueName()));
+    if (filter.isPresent()) {
+      collectProperties(filter.get(), properties);
+    }
     LogicalOperator scan = new ScanNodeTable(node, tableIds(node.entries()), List.of(), List.of());
     LogicalOperator plan =
         FlattenRules.flattenChildren(
             new Extend(node, copy, rel, direction, properties, scan, List.of()));
-    List<BoundExpression> projected = new ArrayList<>(properties);
+    if (filter.isPresent()) {
+      plan = FlattenRules.flattenChildren(new Filter(filter.get(), plan));
+    }
     if (source) {
       projected.add(direction == ExtendDirection.BWD ? copy.internalId() : node.internalId());
     }
     return FlattenRules.flattenChildren(new LogicalOperator.Projection(projected, plan));
   }
+
+  /**
+   * Whether the recursive pattern's relationship predicate may filter the path-property build side:
+   * a relationship that fails it is on no path, so its properties are never probed. Only a
+   * predicate that cannot fail or vary qualifies, because the build evaluates it on relationships
+   * the extend never visits: {@code AND}, {@code OR}, {@code NOT}, comparisons and null tests over
+   * the relationship's own properties, literals and parameters.
+   */
+  private static boolean isSafeRelFilter(BoundExpression predicate, String relUniqueName) {
+    if (predicate instanceof PropertyExpression property) {
+      return property.variableUniqueName().equals(relUniqueName);
+    }
+    if (predicate instanceof BoundExpression.LiteralExpression
+        || predicate instanceof BoundExpression.ParameterExpression) {
+      return true;
+    }
+    if (!(predicate instanceof BoundExpression.ScalarFunctionExpression function)
+        || !SAFE_FILTER_TYPES.contains(function.expressionType())) {
+      return false;
+    }
+    for (BoundExpression child : function.children()) {
+      if (!isSafeRelFilter(child, relUniqueName)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static final Set<ExpressionType> SAFE_FILTER_TYPES =
+      EnumSet.of(
+          ExpressionType.AND,
+          ExpressionType.OR,
+          ExpressionType.XOR,
+          ExpressionType.NOT,
+          ExpressionType.EQUALS,
+          ExpressionType.NOT_EQUALS,
+          ExpressionType.GREATER_THAN,
+          ExpressionType.GREATER_THAN_EQUALS,
+          ExpressionType.LESS_THAN,
+          ExpressionType.LESS_THAN_EQUALS,
+          ExpressionType.IS_NULL,
+          ExpressionType.IS_NOT_NULL);
 
   /** The properties a predicate reads, in first-use order. */
   private static void collectProperties(BoundExpression expression, List<PropertyExpression> out) {

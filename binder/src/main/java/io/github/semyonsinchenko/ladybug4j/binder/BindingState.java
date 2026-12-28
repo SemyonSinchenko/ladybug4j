@@ -27,6 +27,15 @@ final class BindingState {
   final Utf8ConstantPool constants = new Utf8ConstantPool();
   final BinderScope scope = new BinderScope();
 
+  /**
+   * The parts of named path and recursive relationship values the statement reads; {@code null}
+   * keeps every value whole.
+   */
+  PathValueUses pathValueUses;
+
+  /** The path name of the pattern element being bound, or empty. */
+  String currentPathName = "";
+
   /** The session time zone this statement binds under, by name and {@code TimeZones} handle. */
   String timeZoneId = "UTC";
 

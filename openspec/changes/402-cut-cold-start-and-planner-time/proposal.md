@@ -35,6 +35,46 @@ cold first-execution regression (q01 83 to 117 ms) dropped in change 132.
 - Fix measured planner hot spots under the plan-time hot-path rules; an enumeration-work budget
   (subplans enumerated and costed) pinned per regression shape, not time.
 - Measure single-worker cold compile contention and parser warm-up; fix what the profile shows.
+- Bound the join-order dynamic program by a greedy plan's cost (branch and bound; see "Join-order
+  pruning by a greedy baseline" below).
+
+## Join-order pruning by a greedy baseline
+
+Maintainer idea (2026-12-28). Before the exact levels run, `JoinOrderEnumerator` builds one complete
+plan greedily under the same cost model and retention rules. The greedy plan is left-deep: start
+from the cheapest base subgraph, then repeatedly take the cheapest join (index-nested-loop
+extension, hash join or lookup join) that adds one neighbour. Its cost `C_g` becomes the bound.
+The dynamic program then drops every candidate subplan whose cost is strictly above `C_g`, and skips
+building a candidate when a lower bound of its cost (its children's costs plus the join's own
+minimum) is already above `C_g`. Most of the saving is in that skip: plan objects, structural
+hashes and estimates are never built. The bound can only tighten: the cheapest complete plan found
+by the left-deep levels above `MAX_LEVEL_TO_PLAN_EXACTLY` lowers it.
+
+Correctness conditions to establish before adopting it:
+
+- **Monotone costs.** Pruning is exact only if no completion of a subplan costs less than the
+  subplan itself. Native's cost sums the children's costs and adds a non-negative operator cost,
+  but the opt-in models may not be monotone: `SemiMaskedNativeCostModel` and `BatchByteCostModel`
+  credit masked shares, and intersections and lookup joins have their own formulas. Each cost model
+  either declares itself monotone, with a property test over random plans, or runs without the
+  bound.
+- **Same chosen plan.** Ties keep the incumbent, so the bound prunes only plans strictly above
+  `C_g`; the greedy plan itself is not offered to retention. Without truncation, the chosen plan
+  must equal the unpruned one, checked on every LDBC, LSQB, FinBench and planner-golden shape.
+  With truncation (the 128-subgraph level cap, the factorization-key cap) pruning frees room, so a
+  level can retain subgraphs it used to reject and the plan can differ. Record such shapes, and
+  either accept them (the cost must not be higher) or keep the caps' counting as it is unpruned.
+- **Native `SubgraphPlans::maxCost`** gates lookup-join and hash-join candidates from the retained
+  plans' highest cost. Pruning changes which plans are retained, so the gate must read the same
+  value as without pruning, or the change must state the difference.
+- **Statistics-free planning** (`CanonicalRetention`, the reference plan) has no costs and keeps no
+  bound.
+
+Measure: subplans built and costed per prepare (the enumeration-work counter of this change),
+optimize-phase time and the chosen plans, before and after, on the LDBC, LSQB and FinBench query
+sets. Also measure the greedy plan's cost against the dynamic program's, which shows where greedy
+alone would do. Native has no such bound at `v0.22.1`; this goes beyond native. Scope: plan time only.
+The chosen plans must not change outside the recorded truncation shapes.
 
 ## Non-goals
 
@@ -46,6 +86,7 @@ cold first-execution regression (q01 83 to 117 ms) dropped in change 132.
 ### Modified Capabilities
 - `main/client-session`, `main/observability`: phase table.
 - `optimizer/rules`, `planner/logical-query`: enumeration-work budget, cached identities.
+- `optimizer/cost-model`: join-order pruning by a greedy baseline, monotone cost models.
 - `parser/cypher`: parser warm-up, if adopted.
 - `project/build`, `python/cli`: AOT cache in the distribution and CLI.
 

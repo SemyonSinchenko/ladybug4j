@@ -587,7 +587,7 @@ A recursive extend SHALL carry its bound and neighbour nodes, relationship table
 - **THEN** the recursive extend prints `*1..3 ALL_WEIGHTED_SHORTEST(w)` and its schema holds the cost of `e`
 
 ### Requirement: Path tracking plans
-When a query uses a recursive relationship's value, directly or through a named path or path function, its recursive extend SHALL track paths with a `PATH_PROPERTY_PROBE` above it outputting the RECURSIVE_REL value; otherwise it SHALL have no probe. The probe SHALL have a node build side (intermediate node tables keyed by `_ID`) only when the node value has a property field, and a relationship build side only when the relationship value has a field beyond its base fields.
+When a query uses a recursive relationship's value, directly or through a named path or path function, its recursive extend SHALL track paths with a `PATH_PROPERTY_PROBE` above it outputting the RECURSIVE_REL value; otherwise it SHALL have no probe. The probe SHALL have a node build side (intermediate node tables keyed by `_ID`) only when the node value has a property field, and a relationship build side only when the relationship value has a field beyond its base fields or the pattern is undirected. When the recursive pattern's relationship predicate is built only from `AND`, `OR`, `XOR`, `NOT`, comparisons and null tests over the relationship's own properties, literals and parameters, the relationship build side SHALL keep only relationships that pass it; any other predicate leaves the build side unfiltered, because the build evaluates it on relationships the extend never visits.
 
 #### Scenario: Tracked path plan
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE a.id = 0 RETURN p` is planned
@@ -600,6 +600,10 @@ When a query uses a recursive relationship's value, directly or through a named 
 #### Scenario: Build sides
 - **WHEN** a path whose comprehension projection lists are `| {}, {}` is planned, and `MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN e` over a `KNOWS` with properties
 - **THEN** the first probe has no build side, and the second has a node build side over `P` and a relationship build side over `KNOWS`, each projecting exactly the value's properties
+
+#### Scenario: Filtered relationship build side
+- **WHEN** a path whose comprehension is `(r, _ | WHERE r.w > 1 AND r.since IS NOT NULL)` is planned, and one whose comprehension is `(r, _ | WHERE 10 / r.w > 1)`, both reading `properties(rels(p), 'w')`
+- **THEN** the first relationship build side filters by the predicate, the second has no filter, and a query with a filtered build side returns the same rows as one that reads the whole path
 
 ### Requirement: Graph value keys carry the value as payload
 An aggregate or distinct whose keys include a node or relationship value SHALL key on the value's internal ID and carry the value as a payload of that key, the first value seen per group, in key order. Its output schema SHALL contain both the internal ID and the value. No other key SHALL become a payload.

@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -81,12 +83,25 @@ class RecursiveExtendOptimizerTest {
 
   private static HashJoin recursiveJoin(LogicalPlan plan) {
     RecursiveExtend extend = recursive(plan);
+    HashJoin owner = null;
     for (HashJoin join : all(plan.root(), HashJoin.class)) {
-      if (join.probe() == extend) {
-        return join;
+      if (contains(join.probe(), extend)) {
+        owner = join;
       }
     }
-    return null;
+    return owner;
+  }
+
+  private static boolean contains(LogicalOperator root, LogicalOperator target) {
+    if (root == target) {
+      return true;
+    }
+    for (LogicalOperator child : root.children()) {
+      if (contains(child, target)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // 4.4 Estimate formula.
@@ -239,21 +254,21 @@ class RecursiveExtendOptimizerTest {
   }
 
   @Test
-  void probeToBuildIntoARecursiveProbeIsNotApplied() {
+  void probeToBuildMasksTheBuildSideOfARecursiveProbe() {
     OptimizedPlan optimized =
         optimize(
             "MATCH (a:Person)-[:knows*1..1 (r, n | WHERE n.ID > 1)]->(b:Person)"
                 + " RETURN a.firstName",
             statistics(10000, 10));
     LogicalPlan plan = optimized.plan();
-    assertTrue(
-        reasons(optimized, "HashJoinSIPOptimizer").stream()
-            .anyMatch(
-                r -> r.equals("probe-to-build into recursive extend not applied (equal results)")),
-        String.join("\n", reasons(optimized, "HashJoinSIPOptimizer")));
-    assertTrue(all(plan.root(), Accumulate.class).isEmpty(), plan.explain());
     HashJoin join = recursiveJoin(plan);
-    assertEquals(SipInfo.NONE, join.sipInfo(), plan.explain());
+    assertEquals(SipInfo.PROBE_TO_BUILD, join.sipInfo(), plan.explain());
+    assertInstanceOf(Accumulate.class, join.probe(), plan.explain());
+    assertFalse(all(join.probe(), RecursiveExtend.class).isEmpty(), plan.explain());
+    assertTrue(
+        all(join.probe(), SemiMasker.class).stream()
+            .anyMatch(m -> m.targetType() == SemiMaskTargetType.SCAN_NODE),
+        plan.explain());
   }
 
   // 5.2 Limit pushdown.

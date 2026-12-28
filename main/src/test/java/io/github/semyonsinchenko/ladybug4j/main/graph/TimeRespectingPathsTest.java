@@ -259,7 +259,13 @@ class TimeRespectingPathsTest {
               + " INTERVAL('5 hours')";
       List<String[]> declined =
           List.of(
-              new String[] {"MATCH p = (a:N)-[:T* TRAIL 1..3]->(b:N) WHERE " + TS_UP, "TRAIL"},
+              new String[] {
+                "MATCH p = (a:N)-[:T* TRAIL 1..3]->(b:N) WHERE " + TS_UP.replace("] >", "] >="),
+                "TRAIL"
+              },
+              new String[] {
+                "MATCH p = (a:N)-[:T* TRAIL 1..3]->(b:N) WHERE " + window.substring(5), "TRAIL"
+              },
               new String[] {"MATCH p = (a:N)-[:T* ACYCLIC 1..3]->(b:N) WHERE " + TS_UP, "ACYCLIC"},
               new String[] {"MATCH p = (a:N)-[:T*0..3]->(b:N) WHERE " + TS_UP, "lower bound 0"},
               new String[] {
@@ -1019,5 +1025,147 @@ class TimeRespectingPathsTest {
       }
     }
     throw new AssertionError("no recursive extend");
+  }
+
+  /**
+   * A strict order over one property gives every relationship of a passing path a distinct value,
+   * so a {@code TRAIL} pattern is searched as a walk; and the forms in the predicate of the next
+   * {@code WITH}, over a carried path or a {@code properties(rels(p), 'x')} alias with {@code
+   * size(alias)} for the length, are recognized when that {@code WITH} keeps its rows. Each returns
+   * the rows of enumerate-then-filter, whose oracle adds a path-value read to the same predicate.
+   */
+  @Test
+  void trailAndWithFormsReturnTheRowsOfEnumerateThenFilter() {
+    String ts = "properties(rels(p), 'ts')";
+    List<String[]> queries =
+        List.of(
+            new String[] {
+              "MATCH p = (a:N)-[:T* TRAIL 1..3]->(b:N) WHERE " + TS_UP,
+              " RETURN a.id, b.id, length(p)"
+            },
+            new String[] {
+              "MATCH p = (a:N)-[:T* TRAIL 2..4 (r, _ | WHERE r.w > 0)]->(b:N) WHERE "
+                  + TS_UP.replace("] >", "] <")
+                  + " AND "
+                  + ts
+                  + "[length(p)] - "
+                  + ts
+                  + "[1] <= INTERVAL('0 hours')",
+              " RETURN count(*)"
+            },
+            new String[] {
+              "MATCH p = (a:N)-[:T* TRAIL 1..3]->(b:N) WITH p, b, "
+                  + ts
+                  + " AS ts WHERE all(i IN range(1, size(ts) - 1) WHERE ts[i] < ts[i + 1])",
+              " WITH DISTINCT b, length(p) AS d RETURN b.id, d"
+            },
+            new String[] {
+              "MATCH p = (a:N)<-[:T*1..3]-(b:N) WITH p, a, b, "
+                  + ts
+                  + " AS ts WHERE a.id < 30 AND all(i IN range(2, size(ts)) WHERE ts[i] > ts[i -"
+                  + " 1]) AND ts[size(ts)] - ts[1] <= INTERVAL('4 hours')",
+              " RETURN a.id, b.id, length(p)"
+            },
+            new String[] {
+              "MATCH (c:N) WHERE c.id < 20 MATCH p = (c)-[:T* TRAIL 1..3]->(b:N) WITH c, p"
+                  + " WHERE all(i IN range(1, size(rels(p)) - 1) WHERE "
+                  + ts
+                  + "[i + 1] > "
+                  + ts
+                  + "[i])",
+              " RETURN c.id, count(*)"
+            });
+    int nonEmpty = 0;
+    for (long seed : new long[] {1501, 1502, 1503}) {
+      try (InMemoryTables tables = graph(seed)) {
+        InMemoryStorage storage = InMemoryStorage.of(tables);
+        PlannerStatistics statistics = InMemoryStatistics.of(storage);
+        for (String[] parts : queries) {
+          String query = parts[0] + parts[1];
+          String oracle = parts[0] + ORACLE + parts[1];
+          String line =
+              extendLine(
+                  InMemoryQueries.map(storage, statistics, query, ParameterValues.empty())
+                      .explain());
+          assertTrue(
+              line.contains("timeRespecting=[") && !line.contains("declined"), query + "\n" + line);
+          assertFalse(line.contains("trackPath"), line);
+          assertTrue(line.contains("semantic=WALK"), line);
+          String oracleLine =
+              extendLine(
+                  InMemoryQueries.map(storage, statistics, oracle, ParameterValues.empty())
+                      .explain());
+          assertTrue(oracleLine.contains("trackPath"), oracleLine);
+          List<List<Object>> expected =
+              InMemoryQueries.execute(
+                      storage,
+                      statistics,
+                      oracle,
+                      ExecutionOptions.withThreads(1),
+                      MODES.getFirst())
+                  .rows();
+          if (!expected.isEmpty() && !"[[0]]".equals(expected.toString())) {
+            nonEmpty++;
+          }
+          for (CodegenOptions mode : MODES) {
+            for (int threads : new int[] {1, 4}) {
+              assertEquals(
+                  rendered(expected, true),
+                  rendered(
+                      InMemoryQueries.execute(
+                              storage,
+                              statistics,
+                              query,
+                              ExecutionOptions.withThreads(threads),
+                              mode)
+                          .rows(),
+                      true),
+                  mode.mode() + " threads=" + threads + ": " + query);
+            }
+          }
+        }
+      }
+    }
+    assertTrue(nonEmpty >= 3 * queries.size() - 2, nonEmpty + " non-empty results");
+  }
+
+  /**
+   * A {@code WITH} predicate is not moved below a {@code WITH} that deduplicates, aggregates,
+   * orders or limits, nor into an optional match; a later read of the carried path keeps tracking.
+   */
+  @Test
+  void withFormsThatMustNotBeRewrittenKeepTheFilter() {
+    String ts = "properties(rels(p), 'ts')";
+    String carried = " AS ts WHERE all(i IN range(1, size(ts) - 1) WHERE ts[i] < ts[i + 1])";
+    List<String> queries =
+        List.of(
+            "MATCH p = (a:N)-[:T*1..3]->(b:N) WITH DISTINCT b, "
+                + ts
+                + carried
+                + " RETURN count(*)",
+            "MATCH p = (a:N)-[:T*1..3]->(b:N) WITH p, b, "
+                + ts
+                + carried.replace(" AS ts WHERE", " AS ts ORDER BY b.id LIMIT 50 WHERE")
+                + " RETURN count(*)",
+            "MATCH (c:N) OPTIONAL MATCH p = (c)-[:T*1..3]->(b:N) WITH c, p, "
+                + ts
+                + carried
+                + " RETURN count(*)",
+            "MATCH p = (a:N)-[:T*1..3]->(b:N) WITH p, b, "
+                + ts
+                + carried
+                + " RETURN size(nodes(p))");
+    try (InMemoryTables tables = graph(1501)) {
+      InMemoryStorage storage = InMemoryStorage.of(tables);
+      PlannerStatistics statistics = InMemoryStatistics.of(storage);
+      for (String query : queries) {
+        String explain =
+            InMemoryQueries.map(storage, statistics, query, ParameterValues.empty()).explain();
+        String line = extendLine(explain);
+        assertTrue(
+            !line.contains("timeRespecting=[") || line.contains("declined"), query + "\n" + line);
+        assertTrue(explain.contains(" FILTER predicate="), query + "\n" + explain);
+      }
+    }
   }
 }

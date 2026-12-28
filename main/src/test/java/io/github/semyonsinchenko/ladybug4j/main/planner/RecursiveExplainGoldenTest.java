@@ -19,8 +19,8 @@ import org.junit.jupiter.api.TestFactory;
 
 /**
  * The reviewed explain goldens of the recursive extend (planner and optimizer delta): the plan
- * shape, the build-to-probe SIP trace, the pushed limit, and the probe-to-build divergence. Run
- * with {@code -Dladybug4j.updateGoldens=true} to rewrite them.
+ * shape, the build-to-probe SIP trace, the pushed limit, and probe-to-build SIP over a recursive
+ * probe. Run with {@code -Dladybug4j.updateGoldens=true} to rewrite them.
  */
 class RecursiveExplainGoldenTest {
 
@@ -34,7 +34,7 @@ class RecursiveExplainGoldenTest {
 
   private static final String LIMIT = SIP + " LIMIT 5";
 
-  private static final String DIVERGENCE =
+  private static final String PROBE_TO_BUILD =
       "MATCH (a:Person)-[:knows*1..1 (r, n | WHERE n.ID > 1)]->(b:Person) RETURN a.firstName";
 
   private static PlannerStatistics standard() {
@@ -81,7 +81,9 @@ class RecursiveExplainGoldenTest {
             new Case("plan", () -> planner(RECURSIVE_PLAN)),
             new Case("sip", () -> optimized(SIP, standard(), "HashJoinSIPOptimizer")),
             new Case("limit", () -> optimized(LIMIT, standard(), "LimitPushDownOptimizer")),
-            new Case("divergence", () -> optimized(DIVERGENCE, sparse(), "HashJoinSIPOptimizer")))
+            new Case(
+                "probe-to-build",
+                () -> optimized(PROBE_TO_BUILD, sparse(), "HashJoinSIPOptimizer")))
         .map(
             test ->
                 DynamicTest.dynamicTest(

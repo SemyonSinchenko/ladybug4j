@@ -68,9 +68,8 @@ import java.util.TreeSet;
  * native {@code tryApplySemiMask}, recursive extends whose bound node is the key node are targeted
  * first as {@code RECURSIVE_EXTEND_INPUT_NODE}, then recursive extends whose neighbour is the key
  * node as {@code RECURSIVE_EXTEND_OUTPUT_NODE}; each kind is exclusive, and the extend's matching
- * mask flag is set. A recursive extend is never a probe-to-build target, and probe-to-build SIP is
- * not applied to a join whose probe side contains one: the pass records the divergence, which only
- * affects cost.
+ * mask flag is set. A recursive extend is never a probe-to-build target, but a probe side may hold
+ * one: the mask only drops build rows no probe row matches, so it keeps a pushed limit's rows.
  */
 final class HashJoinSipOptimizer implements OptimizerRule {
 
@@ -190,10 +189,6 @@ final class HashJoinSipOptimizer implements OptimizerRule {
     }
     if (probe == join.probe()) {
       context.reason(what + ": probe-to-build SIP declined, no target on the build side");
-      return join;
-    }
-    if (containsRecursiveExtend(join.probe())) {
-      context.reason("probe-to-build into recursive extend not applied (equal results)");
       return join;
     }
     context.reason(
@@ -565,19 +560,6 @@ final class HashJoinSipOptimizer implements OptimizerRule {
               extend.walkRows(),
               null);
         });
-  }
-
-  /** Whether the subtree holds a recursive extend. */
-  private static boolean containsRecursiveExtend(LogicalOperator root) {
-    if (root instanceof RecursiveExtend) {
-      return true;
-    }
-    for (LogicalOperator child : root.children()) {
-      if (containsRecursiveExtend(child)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** The table IDs of the first plain scan of {@code key}'s node in {@code root}, or null. */

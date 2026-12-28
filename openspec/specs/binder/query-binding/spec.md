@@ -764,3 +764,19 @@ An in-query `CALL` SHALL resolve its function in the database's table-function r
 #### Scenario: Parameters
 - **WHEN** `MATCH (n:N) WHERE n.u = $u AND n.b = $b RETURN n.id` runs over `special-types-db` with a `java.util.UUID` and a `byte[]` of row 10
 - **THEN** it returns row 10
+
+### Requirement: Path values read in parts
+Before binding, the binder SHALL find, by variable name across the whole statement, how each named path and recursive relationship is used. A use that reads only parts is `length(v)`, `v IS NULL`, `v IS NOT NULL`, `is_trail(v)`, `is_acyclic(v)`, `size(nodes(v))`, `size(rels(v))`, `properties(nodes(v), 'x')` and `properties(rels(v), 'x')` with a literal key, `id`, `label` or a property of `nodes(v)[k]` or `rels(v)[k]`, and a bare `v` carried by a `WITH` that neither deduplicates nor aggregates. Every other use is a whole use, and so is every name when a `RETURN *` or a deduplicating or aggregating `WITH *` appears. When neither a recursive relationship nor its path has a whole use, and its comprehension has no projection lists, the relationship and intermediate node values SHALL carry only the properties the part reads name (matched case-insensitively), as if projection lists named them. The path's end nodes and fixed-length relationships SHALL carry only those properties inside the path value, while the variables themselves keep every property. A null test of a recursive relationship SHALL test its `_LENGTH`, and a null test of a named path SHALL test its first recursive relationship's `_LENGTH`, else its first relationship's internal ID, else its first node's internal ID, so the test reads no value. Results and errors SHALL equal those of the whole value, except that an unsupported property type that is not read no longer fails the value.
+
+#### Scenario: Only read properties are carried
+- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH p, properties(rels(p), 'w') AS ws RETURN ws, length(p), properties(nodes(p), 'name')` is planned
+- **THEN** the node build side scans only `name`, the relationship build side only `w` and `_ID`, no scan reads `id`, and the rows equal those of reading the whole value
+
+#### Scenario: A whole use keeps every property
+- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN length(p), nodes(p)` is planned
+- **THEN** the node build side scans every property of `P`
+
+#### Scenario: Null tests read the length
+- **WHEN** `OPTIONAL MATCH p = (a:P {id: 1})-[:KNOWS* SHORTEST 1..3]->(b:P {id: 2}) RETURN CASE WHEN p IS NULL THEN -1 ELSE length(p) END` or `MATCH (a:P) OPTIONAL MATCH (a)-[e:KNOWS*1..2]->(b:P) RETURN e IS NOT NULL` is planned
+- **THEN** the plan has no path-property probe and no recursive extend tracks paths
+

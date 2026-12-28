@@ -221,7 +221,7 @@ The optimizer SHALL fold a literal `LIMIT` above a multiplicity reducer above an
 - **THEN** each order-by carries limit 1, no `LIMIT` or multiplicity reducer remains above it, and the interpreter returns the reference sequence
 
 ### Requirement: Semi-mask SIP selection
-For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds the SIP ratio times the build's; otherwise, unless `PROHIBIT_PROBE_TO_BUILD` or the probe contains a recursive extend, probe-to-build SIP to an inner, left, mark or count join when probe qualification holds and the probe is the smaller side.
+For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds the SIP ratio times the build's; otherwise, unless `PROHIBIT_PROBE_TO_BUILD`, probe-to-build SIP (also over a probe side holding a recursive extend) to an inner, left, mark or count join when probe qualification holds and the probe is the smaller side.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** a query whose hash-join build sides filter on names is optimized with fixture statistics
@@ -243,9 +243,9 @@ For each hash join not marked `PROHIBIT` whose probe child is not an accumulate,
 - **WHEN** a correlated expressions-scan optional leg or subquery is optimized
 - **THEN** the SIP pass adds no semi masker for its join
 
-#### Scenario: Probe-to-build is not chosen over a recursive extend
-- **WHEN** a recursive pattern's join qualifies for probe-to-build SIP and not for build-to-probe SIP
-- **THEN** no accumulate is added, the trace names the reason, and results equal the reference
+#### Scenario: Probe-to-build over a recursive extend
+- **WHEN** a recursive pattern's join qualifies for probe-to-build SIP and not for build-to-probe SIP, with and without a tracked path
+- **THEN** the probe side's accumulate holds the recursive extend, a semi masker below it masks the build side's scan, and the results equal those of the plan without SIP for 1 and 4 workers in every execution tier
 
 ### Requirement: Semi-mask targets
 Targets SHALL be, in the owning join's opposite subtree: recursive extends whose bound node is the key node (`RECURSIVE_EXTEND_INPUT_NODE`), else whose neighbour is (`RECURSIVE_EXTEND_OUTPUT_NODE`); then plain key-node scans and extensions to it, never primary-key scans. A masker's tables SHALL be its targets' tables as the plan validator reads them: a scan's tables, an extension's or recursive extend's node entries (not every table an unlabeled node's internal ID lists). For probe-to-build SIP, extensions below the minimum extend output (default 10,000) are dropped and untargeted. Intersections get probe-to-build node-scan masks, or build-to-probe probe-side masks when `PROHIBIT_PROBE_TO_BUILD`.

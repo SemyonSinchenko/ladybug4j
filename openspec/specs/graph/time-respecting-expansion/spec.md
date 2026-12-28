@@ -7,7 +7,7 @@ Evaluates the time-respecting conditions of variable-length paths (an order, a g
 ## Requirements
 
 ### Requirement: Recognized time-respecting forms
-Over a path `p` of one recursive relationship and one property `x` (`X[k]` = `properties(rels(p), 'x')[k]`), the planner SHALL recognize the pairwise conjunct `all(i IN range(1, length(p) - 1) WHERE ...)` or `all(i IN range(2, length(p)) WHERE ...)` with at most one order and one gap, and the window `X[length(p)] - X[1] <op> <bound>`, in either operand order. Bounds are `INTERVAL` literals or parameters, read once per execution; a null parameter makes its conjunct null.
+Over a path `p` of one recursive relationship and one property `x` (`X[k]` = `properties(rels(p), 'x')[k]`), the planner SHALL recognize the pairwise conjunct `all(i IN range(1, length(p) - 1) WHERE ...)` or `all(i IN range(2, length(p)) WHERE ...)` with at most one order and one gap, and the window `X[length(p)] - X[1] <op> <bound>`, in either operand order. `size(rels(p))` and `size(properties(rels(p), 'y'))` SHALL count as `length(p)`. The conjuncts SHALL be recognized in the predicate of a non-optional `MATCH`, and in the predicate of the `WITH` that closes the match's query part when that `WITH` neither deduplicates, aggregates, orders, skips nor limits; there `X` may be read through an alias of `properties(rels(p), 'x')` that the `WITH` projects. When a condition applies, an item of a `WITH` that reads the path value (the carried path or such an alias) and that no later part and no remaining predicate reads SHALL be dropped; a later `length(p)` reads the carried length. Bounds are `INTERVAL` literals or parameters, read once per execution; a null parameter makes its conjunct null.
 
 #### Scenario: Windowed increasing order is recognized
 - **WHEN** a query with an increasing `ts` order and a 24-hour window is explained, also in the `range(2, length(p))` index form
@@ -17,16 +17,28 @@ Over a path `p` of one recursive relationship and one property `x` (`X[k]` = `pr
 - **WHEN** a predicate holds a second pairwise conjunct, a window over another property, or a bound that is neither a literal nor a parameter
 - **THEN** those conjuncts stay in the post-filter
 
+#### Scenario: Forms in the next WITH
+- **WHEN** `MATCH p = (a)-[:T* TRAIL 1..3]->(b) WITH p, b, properties(rels(p), 'ts') AS ts WHERE all(i IN range(1, size(ts) - 1) WHERE ts[i] < ts[i + 1]) WITH DISTINCT b, length(p) AS d RETURN b.id, d`, a backward form with the `range(2, size(ts))` index and a window over the alias, and a carried path read through `size(rels(p))` are explained and run over seeded graphs, interpreted and eager, with one and four workers
+- **THEN** each `RECURSIVE_EXTEND` line shows its applied condition and tracks no path, and each result equals the query's enumerate-then-filter result
+
+#### Scenario: WITH forms that are not moved
+- **WHEN** the same predicate follows a `WITH DISTINCT`, a `WITH ... ORDER BY ... LIMIT`, or an `OPTIONAL MATCH`, or a later part reads `nodes(p)`
+- **THEN** no condition applies and the `FILTER` stays
+
 #### Scenario: Parameter window
 - **WHEN** a prepared query with an increasing order and window `< $window` runs with 24 hours, 1 hour and a null `$window`
 - **THEN** the first two results equal enumerate-then-filter with those literals, and the third is empty
 
 ### Requirement: Error-free rewrite only
-The rewrite SHALL take only conjuncts that cannot raise: comparisons of `TIMESTAMP`, `DATE`, `INT64` or `INT32` values, in-range list extracts, `TIMESTAMP` differences, and `DATE` differences only where they cannot fail. It SHALL decline, keeping the conjuncts, for `TRAIL` or `ACYCLIC`, a node predicate, a lower bound of 0, another property type, an integer gap or window, a relationship table without the property, or a path value read elsewhere.
+The rewrite SHALL take only conjuncts that cannot raise: comparisons of `TIMESTAMP`, `DATE`, `INT64` or `INT32` values, in-range list extracts, `TIMESTAMP` differences, and `DATE` differences only where they cannot fail. A `TRAIL` pattern SHALL be rewritten, and searched as a walk, when the condition holds a strict order (`<` or `>`): every relationship of a passing path then has a distinct value, so no relationship repeats. It SHALL decline, keeping the conjuncts, for `ACYCLIC`, for `TRAIL` without a strict order, a node predicate, a lower bound of 0, another property type, an integer gap or window, a relationship table without the property, or a path value read elsewhere.
 
 #### Scenario: A declined form says why
-- **WHEN** a `TRAIL` pattern, a lower bound of 0, a node predicate, a `STRING` property, an `INT64` window, or a query that also returns `p` carries a recognized form
+- **WHEN** a `TRAIL` pattern with a non-strict order or only a window, an `ACYCLIC` pattern, a lower bound of 0, a node predicate, a `STRING` property, an `INT64` window, or a query that also returns `p` carries a recognized form
 - **THEN** its `RECURSIVE_EXTEND` line keeps `trackPath`, shows `declined: <reason>`, and the post-filter stays
+
+#### Scenario: A strict order rewrites a trail
+- **WHEN** `TRAIL` patterns with an increasing order, and with a decreasing order and a window, run over seeded graphs, interpreted and eager, with one and four workers
+- **THEN** each `RECURSIVE_EXTEND` line shows `semantic=WALK` with its applied condition and tracks no path, and each result equals the query's enumerate-then-filter result
 
 #### Scenario: Integer and date orders are rewritten
 - **WHEN** an increasing order over an `INT32` property and an increasing order over a `DATE` property are explained

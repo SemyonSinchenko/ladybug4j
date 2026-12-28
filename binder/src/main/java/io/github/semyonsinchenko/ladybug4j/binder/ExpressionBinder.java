@@ -297,8 +297,10 @@ final class ExpressionBinder {
       case NOT -> bindNot(children.get(0), parsed.span());
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
-      case IS_NOT_NULL -> bindNullTest(ExpressionType.IS_NOT_NULL, children.get(0), parsed.span());
-      case IS_NULL -> bindNullTest(ExpressionType.IS_NULL, children.get(0), parsed.span());
+      case IS_NOT_NULL ->
+          bindNullTest(ExpressionType.IS_NOT_NULL, nullnessOf(children.get(0)), parsed.span());
+      case IS_NULL ->
+          bindNullTest(ExpressionType.IS_NULL, nullnessOf(children.get(0)), parsed.span());
       case PROPERTY,
           LITERAL,
           STAR,
@@ -596,6 +598,38 @@ final class ExpressionBinder {
         || id == LogicalTypeId.STRUCT
         || id == LogicalTypeId.MAP
         || id == LogicalTypeId.UNION;
+  }
+
+  /**
+   * The operand whose nullness a null test of {@code value} reads: for a recursive relationship its
+   * {@code _LENGTH}, and for a named path its first recursive relationship's {@code _LENGTH}, else
+   * its first relationship's internal ID, else its first node's; {@code value} itself otherwise.
+   * The elements of a path are null exactly together (an unmatched optional leg), so the test keeps
+   * its result without reading, and so tracking, the whole value.
+   */
+  private BoundExpression nullnessOf(BoundExpression value) {
+    if (value instanceof RelExpression rel && rel.recursive().isPresent()) {
+      return rel.recursive().get().length();
+    }
+    if (!(value instanceof PathExpression path)) {
+      return value;
+    }
+    for (BoundExpression element : path.elements()) {
+      if (element instanceof RelExpression rel && rel.recursive().isPresent()) {
+        return rel.recursive().get().length();
+      }
+    }
+    for (BoundExpression element : path.elements()) {
+      if (element instanceof RelExpression rel) {
+        return internalId(rel);
+      }
+    }
+    for (BoundExpression element : path.elements()) {
+      if (element instanceof NodeExpression node) {
+        return node.internalId();
+      }
+    }
+    return value;
   }
 
   /**

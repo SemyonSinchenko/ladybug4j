@@ -164,6 +164,93 @@ class PathValuePlanTest {
     }
   }
 
+  /**
+   * A path read only in parts keeps only the properties those parts name: the node build side and
+   * the relationship build side scan just them, and the end nodes carry just them into the value.
+   */
+  @Test
+  void partReadsKeepOnlyTheReadProperties() {
+    LogicalPlan plan =
+        plan(
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH p, properties(rels(p), 'w') AS ws"
+                + " RETURN ws, length(p), properties(nodes(p), 'name')");
+    LogicalOperator.PathPropertyProbe probe =
+        find(plan.root(), LogicalOperator.PathPropertyProbe.class).getFirst();
+    LogicalOperator.ScanNodeTable nodes =
+        assertInstanceOf(LogicalOperator.ScanNodeTable.class, probe.nodeBuild().orElseThrow());
+    assertEquals(List.of("name"), propertyNames(nodes.properties()));
+    LogicalOperator.Extend rels =
+        find(probe.relBuild().orElseThrow(), LogicalOperator.Extend.class).getFirst();
+    assertEquals(List.of("w", "_ID"), propertyNames(rels.properties()));
+    for (LogicalOperator.ScanNodeTable scan :
+        find(plan.root(), LogicalOperator.ScanNodeTable.class)) {
+      assertFalse(propertyNames(scan.properties()).contains("id"), plan.explain());
+    }
+
+    LogicalOperator.PathPropertyProbe lengthAndIds =
+        find(
+                plan("MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN id(nodes(p)[2]), length(p)")
+                    .root(),
+                LogicalOperator.PathPropertyProbe.class)
+            .getFirst();
+    assertTrue(lengthAndIds.nodeBuild().isEmpty());
+    assertTrue(lengthAndIds.relBuild().isEmpty());
+  }
+
+  /** A whole read keeps every property, also when other uses read parts. */
+  @Test
+  void aWholeReadKeepsEveryProperty() {
+    LogicalOperator.PathPropertyProbe probe =
+        find(
+                plan("MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN length(p), nodes(p)").root(),
+                LogicalOperator.PathPropertyProbe.class)
+            .getFirst();
+    LogicalOperator.ScanNodeTable nodes =
+        assertInstanceOf(LogicalOperator.ScanNodeTable.class, probe.nodeBuild().orElseThrow());
+    assertEquals(List.of("id", "name"), propertyNames(nodes.properties()));
+  }
+
+  /** A null test of a path or recursive relationship reads its length, so nothing is tracked. */
+  @Test
+  void nullTestsTrackNothing() {
+    for (String query :
+        List.of(
+            "OPTIONAL MATCH p = (a:P {id: 1})-[:KNOWS* SHORTEST 1..3]->(b:P {id: 2})"
+                + " RETURN CASE WHEN p IS NULL THEN -1 ELSE length(p) END",
+            "MATCH (a:P) OPTIONAL MATCH (a)-[e:KNOWS*1..2]->(b:P) RETURN e IS NOT NULL")) {
+      LogicalOperator root = plan(query).root();
+      assertTrue(find(root, LogicalOperator.PathPropertyProbe.class).isEmpty(), query);
+      for (LogicalOperator.RecursiveExtend extend :
+          find(root, LogicalOperator.RecursiveExtend.class)) {
+        assertFalse(extend.trackPath(), query);
+      }
+    }
+  }
+
+  /**
+   * The relationship build side keeps only relationships that pass the recursive predicate when the
+   * predicate cannot fail; any other predicate leaves the build side unfiltered.
+   */
+  @Test
+  void theRelationshipBuildSideIsFilteredBySafePredicates() {
+    LogicalOperator.PathPropertyProbe filtered =
+        find(
+                plan("MATCH p = (a:P)-[:KNOWS*1..2 (r, _ | WHERE r.w > 1 AND r.since IS NOT"
+                        + " NULL)]->(b:P) RETURN properties(rels(p), 'w')")
+                    .root(),
+                LogicalOperator.PathPropertyProbe.class)
+            .getFirst();
+    assertEquals(1, find(filtered.relBuild().orElseThrow(), LogicalOperator.Filter.class).size());
+    LogicalOperator.PathPropertyProbe unfiltered =
+        find(
+                plan("MATCH p = (a:P)-[:KNOWS*1..2 (r, _ | WHERE 10 / r.w > 1)]->(b:P)"
+                        + " RETURN properties(rels(p), 'w')")
+                    .root(),
+                LogicalOperator.PathPropertyProbe.class)
+            .getFirst();
+    assertTrue(find(unfiltered.relBuild().orElseThrow(), LogicalOperator.Filter.class).isEmpty());
+  }
+
   private static List<String> propertyNames(List<BoundExpression.PropertyExpression> properties) {
     List<String> out = new ArrayList<>();
     for (BoundExpression.PropertyExpression property : properties) {

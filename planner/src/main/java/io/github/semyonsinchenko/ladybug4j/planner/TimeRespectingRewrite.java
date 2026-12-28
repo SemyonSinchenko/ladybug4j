@@ -10,12 +10,14 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpre
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.VariableExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundUnwindClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition;
@@ -23,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition.
 import io.github.semyonsinchenko.ladybug4j.binder.bound.TimeRespectingCondition.IntervalBound;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -32,14 +35,17 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Recognizes the time-respecting conjuncts of a {@code MATCH} predicate over the path of a
- * recursive relationship and moves them out of the predicate, onto the match clause's {@link
+ * Recognizes the time-respecting conjuncts over the path of a recursive relationship, in a {@code
+ * MATCH} predicate or in the predicate of the {@code WITH} closing the match's part when that
+ * {@code WITH} keeps its rows, and moves them onto the match clause's {@link
  * BoundMatchClause#timeRespecting()}, where the planner hands them to the relationship's recursive
- * extend. Every other conjunct keeps native evaluation order.
+ * extend. Every other conjunct keeps native evaluation order. {@code WITH} items that read the
+ * value of a rewritten path and that nothing later reads are dropped.
  *
  * <p>A path {@code p = (a)-[*l..u]->(b)} over one recursive relationship qualifies with two
  * conjunct forms over one relationship property {@code x}, written {@code X[k]} for {@code
- * properties(rels(p), 'x')[k]}:
+ * properties(rels(p), 'x')[k]}, possibly through a {@code WITH} alias, with {@code size(rels(p))}
+ * or {@code size(properties(rels(p), 'y'))} accepted for {@code length(p)}:
  *
  * <ul>
  *   <li>pairwise: {@code all(i IN range(1, length(p) - 1) WHERE <atoms>)}, the atoms an {@code AND}
@@ -54,11 +60,12 @@ import java.util.Set;
  *
  * <p>The rewrite takes only error-free conjuncts: the comparisons, the in-range list extracts of a
  * lower bound of at least 1, and {@code TIMESTAMP} and {@code DATE} differences, which never fail.
- * It declines, keeping the conjuncts and recording why, for a {@code TRAIL} or {@code ACYCLIC}
- * pattern, a node predicate, a lower bound of 0, a property type other than {@code TIMESTAMP},
- * {@code DATE}, {@code INT64} or {@code INT32} (gap and window: other than {@code TIMESTAMP} or
- * {@code DATE}), a relationship table without the property, and a path whose value something else
- * still reads.
+ * A {@code TRAIL} pattern under a strict order is searched as a walk, since every passing path then
+ * has distinct relationships. It declines, keeping the conjuncts and recording why, for an {@code
+ * ACYCLIC} pattern, a {@code TRAIL} without a strict order, a node predicate, a lower bound of 0, a
+ * property type other than {@code TIMESTAMP}, {@code DATE}, {@code INT64} or {@code INT32} (gap and
+ * window: other than {@code TIMESTAMP} or {@code DATE}), a relationship table without the property,
+ * and a path whose value something else still reads.
  */
 final class TimeRespectingRewrite {
 
@@ -91,10 +98,21 @@ final class TimeRespectingRewrite {
     boolean any = false;
     for (NormalizedQueryPart part : single.queryParts()) {
       List<Map<String, TimeRespectingCondition>> perClause = new ArrayList<>();
+      List<BoundExpression> withConjuncts =
+          part != single.queryParts().getLast()
+                  && keepsRows(part.projectionBody())
+                  && part.projectionBodyPredicate().isPresent()
+              ? PropertyCollector.splitOnAnd(part.projectionBodyPredicate().get())
+              : List.of();
       for (BoundReadingClause reading : part.readingClauses()) {
         Map<String, TimeRespectingCondition> found =
             switch (reading) {
-              case BoundMatchClause clause -> recognize(clause);
+              case BoundMatchClause clause ->
+                  recognize(
+                      clause,
+                      clause.matchClauseType() == MatchClauseType.MATCH
+                          ? withConjuncts
+                          : List.of());
               case BoundUnwindClause _, BoundCallClause _ -> Map.of();
             };
         any |= !found.isEmpty();
@@ -133,6 +151,7 @@ final class TimeRespectingRewrite {
     for (int p = 0; p < single.queryParts().size(); p++) {
       NormalizedQueryPart part = single.queryParts().get(p);
       List<BoundReadingClause> clauses = new ArrayList<>();
+      Set<BoundExpression> partRemoved = new HashSet<>();
       for (int c = 0; c < part.readingClauses().size(); c++) {
         BoundReadingClause reading = part.readingClauses().get(c);
         Map<String, TimeRespectingCondition> found = candidates.get(p).get(c);
@@ -146,6 +165,7 @@ final class TimeRespectingRewrite {
             removed.addAll(condition.conjuncts());
           }
         }
+        partRemoved.addAll(removed);
         Optional<BoundExpression> predicate =
             clause
                 .predicate()
@@ -157,10 +177,137 @@ final class TimeRespectingRewrite {
                 clause.matchClauseType(),
                 List.copyOf(found.values())));
       }
-      parts.add(
-          new NormalizedQueryPart(clauses, part.projectionBody(), part.projectionBodyPredicate()));
+      Optional<BoundExpression> withPredicate =
+          part.projectionBodyPredicate()
+              .flatMap(expression -> Optional.ofNullable(prune(expression, partRemoved)));
+      parts.add(new NormalizedQueryPart(clauses, part.projectionBody(), withPredicate));
     }
-    return new NormalizedSingleQuery(parts, single.statementResult());
+    Set<String> appliedRels = new HashSet<>();
+    for (List<Map<String, TimeRespectingCondition>> perClause : candidates) {
+      for (Map<String, TimeRespectingCondition> found : perClause) {
+        for (TimeRespectingCondition condition : found.values()) {
+          if (condition.applied()) {
+            appliedRels.add(condition.rel());
+          }
+        }
+      }
+    }
+    return new NormalizedSingleQuery(
+        withoutUnreadPathCarries(parts, appliedRels), single.statementResult());
+  }
+
+  /**
+   * Whether a {@code WITH} projection passes every row through unchanged, so a filter on its
+   * predicate can move below it: no {@code DISTINCT}, aggregate, order, skip or limit.
+   */
+  private static boolean keepsRows(BoundProjectionBody body) {
+    return !body.distinct()
+        && !body.hasAggregates()
+        && body.orderByExpressions().isEmpty()
+        && body.skip().isEmpty()
+        && body.limit().isEmpty();
+  }
+
+  /**
+   * {@code parts} without the {@code WITH} items that read the value of an applied condition's path
+   * (the path itself, or {@code properties(rels(p), 'x')}) when no later part and no remaining
+   * predicate of their part reads them: a length read after the {@code WITH} reads the carried
+   * {@code _LENGTH} item, which stays.
+   */
+  private static List<NormalizedQueryPart> withoutUnreadPathCarries(
+      List<NormalizedQueryPart> parts, Set<String> appliedRels) {
+    if (appliedRels.isEmpty()) {
+      return parts;
+    }
+    List<NormalizedQueryPart> result = new ArrayList<>(parts);
+    for (int p = 0; p < parts.size() - 1; p++) {
+      NormalizedQueryPart part = parts.get(p);
+      BoundProjectionBody body = part.projectionBody();
+      if (body.hasAggregates() || body.distinct()) {
+        continue;
+      }
+      List<BoundExpression> kept = new ArrayList<>();
+      for (BoundExpression item : body.projectionExpressions()) {
+        Set<String> tracked = new HashSet<>();
+        PathTracking.collectTracked(item, tracked);
+        boolean dropped =
+            !tracked.isEmpty()
+                && appliedRels.containsAll(tracked)
+                && !readLater(item, parts, p)
+                && !body.orderByExpressions().contains(item)
+                && part.projectionBodyPredicate().map(e -> !contains(e, item)).orElse(true);
+        if (!dropped) {
+          kept.add(item);
+        }
+      }
+      if (kept.size() == body.projectionExpressions().size() || kept.isEmpty()) {
+        continue;
+      }
+      result.set(
+          p,
+          new NormalizedQueryPart(
+              part.readingClauses(),
+              new BoundProjectionBody(
+                  body.distinct(),
+                  kept,
+                  body.groupByExpressions(),
+                  body.aggregateExpressions(),
+                  body.orderByExpressions(),
+                  body.ascending(),
+                  body.skip(),
+                  body.limit()),
+              part.projectionBodyPredicate()));
+    }
+    return result;
+  }
+
+  /** Whether a part after {@code index} reads {@code item}. */
+  private static boolean readLater(
+      BoundExpression item, List<NormalizedQueryPart> parts, int index) {
+    for (int p = index + 1; p < parts.size(); p++) {
+      NormalizedQueryPart part = parts.get(p);
+      for (BoundReadingClause reading : part.readingClauses()) {
+        List<BoundExpression> expressions =
+            switch (reading) {
+              case BoundMatchClause clause -> clause.predicate().stream().toList();
+              case BoundUnwindClause unwind -> List.of(unwind.inExpression());
+              case BoundCallClause call -> call.predicate().stream().toList();
+            };
+        for (BoundExpression expression : expressions) {
+          if (contains(expression, item)) {
+            return true;
+          }
+        }
+      }
+      BoundProjectionBody body = part.projectionBody();
+      List<BoundExpression> expressions = new ArrayList<>(body.projectionExpressions());
+      expressions.addAll(body.orderByExpressions());
+      expressions.addAll(body.groupByExpressions());
+      expressions.addAll(body.aggregateExpressions());
+      part.projectionBodyPredicate().ifPresent(expressions::add);
+      for (BoundExpression expression : expressions) {
+        if (contains(expression, item)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code expression} is or holds {@code item}, by equality or unique name. */
+  private static boolean contains(BoundExpression expression, BoundExpression item) {
+    if (expression.equals(item) || expression.uniqueName().equals(item.uniqueName())) {
+      return true;
+    }
+    if (expression instanceof LambdaExpression lambda && contains(lambda.body(), item)) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (contains(child, item)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** {@code expression} without the conjuncts in {@code removed}; null when nothing is left. */
@@ -198,13 +345,20 @@ final class TimeRespectingRewrite {
         ExpressionType.AND, and.overload(), kept, and.type(), nullable, and.alias(), and.span());
   }
 
-  /** The conditions recognized over the recursive relationships of {@code clause}. */
-  private static Map<String, TimeRespectingCondition> recognize(BoundMatchClause clause) {
+  /**
+   * The conditions recognized over the recursive relationships of {@code clause}, in its predicate
+   * or in {@code withConjuncts}, the conjuncts of the predicate of the {@code WITH} that closes its
+   * part when that {@code WITH} keeps rows as they are.
+   */
+  private static Map<String, TimeRespectingCondition> recognize(
+      BoundMatchClause clause, List<BoundExpression> withConjuncts) {
     Map<String, TimeRespectingCondition> result = new LinkedHashMap<>();
-    if (clause.predicate().isEmpty()) {
+    List<BoundExpression> conjuncts = new ArrayList<>();
+    clause.predicate().ifPresent(p -> conjuncts.addAll(PropertyCollector.splitOnAnd(p)));
+    conjuncts.addAll(withConjuncts);
+    if (conjuncts.isEmpty()) {
       return result;
     }
-    List<BoundExpression> conjuncts = PropertyCollector.splitOnAnd(clause.predicate().get());
     for (QueryGraph graph : clause.collection().graphs()) {
       for (RelExpression rel : graph.rels()) {
         if (!rel.isRecursive() || rel.entries().isEmpty() || result.containsKey(rel.uniqueName())) {
@@ -277,9 +431,61 @@ final class TimeRespectingRewrite {
     return reason == null ? condition : condition.decline(reason);
   }
 
+  /**
+   * {@code rel} with walk semantics: an applied condition over a {@code TRAIL} pattern holds a
+   * strict order, under which every walk is a trail, so its extend searches walks.
+   */
+  static RelExpression asWalk(RelExpression rel) {
+    RecursiveInfo info = rel.recursive().orElseThrow();
+    if (info.semantic() == PathSemantic.WALK) {
+      return rel;
+    }
+    RecursiveInfo walk =
+        new RecursiveInfo(
+            info.lowerBound(),
+            info.upperBound(),
+            PathSemantic.WALK,
+            info.node(),
+            info.rel(),
+            info.relPredicate(),
+            info.nodePredicate(),
+            info.length(),
+            info.nodeProperties(),
+            info.relProperties(),
+            info.valueType(),
+            info.search(),
+            info.weight(),
+            info.cost());
+    return new RelExpression(
+        rel.uniqueName(),
+        rel.variableName(),
+        rel.entries(),
+        rel.srcNodeName(),
+        rel.dstNodeName(),
+        rel.leftNodeName(),
+        rel.rightNodeName(),
+        rel.undirected(),
+        rel.directionVariableName(),
+        rel.properties(),
+        rel.internalId(),
+        rel.relType(),
+        rel.label(),
+        Optional.of(walk),
+        rel.alias(),
+        rel.span(),
+        rel.optional());
+  }
+
   private static String declineReason(
       TimeRespectingCondition condition, RelExpression rel, RecursiveInfo info) {
-    if (info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.bound.PathSemantic.WALK) {
+    // A strict order over one property gives every step a distinct value, so no relationship
+    // repeats: a trail is then exactly a walk.
+    boolean strict =
+        condition.order().isPresent()
+            && (condition.order().get() == Comparison.LESS
+                || condition.order().get() == Comparison.GREATER);
+    if (info.semantic() != PathSemantic.WALK
+        && !(info.semantic() == PathSemantic.TRAIL && strict)) {
       return info.semantic().name() + " keeps path enumeration";
     }
     if (info.nodePredicate().isPresent()) {
@@ -342,9 +548,11 @@ final class TimeRespectingRewrite {
     }
     // range(1, length(p) - 1) pairs X[i + 1] with X[i]; range(2, length(p)) X[i] with X[i - 1].
     boolean fromTwo;
-    if (isInteger(range.children().get(0), 1) && isLengthMinusOne(range.children().get(1), info)) {
+    if (isInteger(range.children().get(0), 1)
+        && isLengthMinusOne(range.children().get(1), rel, info)) {
       fromTwo = false;
-    } else if (isInteger(range.children().get(0), 2) && isLength(range.children().get(1), info)) {
+    } else if (isInteger(range.children().get(0), 2)
+        && isLength(range.children().get(1), rel, info)) {
       fromTwo = true;
     } else {
       return null;
@@ -437,7 +645,9 @@ final class TimeRespectingRewrite {
   private static final int FIRST = 4;
 
   /**
-   * {@code properties(rels(p), 'x')[k]}: the property, its type, and which element {@code k} is.
+   * {@code properties(rels(p), 'x')[k]}, possibly through a {@code WITH} alias, with {@code
+   * size(rels(p))} or {@code size(properties(rels(p), 'y'))} accepted for {@code length(p)}: the
+   * property, its type, and which element {@code k} is.
    */
   private record Element(String property, LogicalTypeId type, int index) {}
 
@@ -494,7 +704,7 @@ final class TimeRespectingRewrite {
         || !isPathOf(path, rel)) {
       return null;
     }
-    int index = index(extract.children().get(1), variable, info);
+    int index = index(extract.children().get(1), variable, rel, info);
     if (index == 0) {
       return null;
     }
@@ -513,7 +723,8 @@ final class TimeRespectingRewrite {
   /**
    * Which element an index names: {@link #NEXT}, {@link #PREVIOUS}, {@link #LAST}, {@link #FIRST}.
    */
-  private static int index(BoundExpression index, Index variable, RecursiveInfo info) {
+  private static int index(
+      BoundExpression index, Index variable, RelExpression rel, RecursiveInfo info) {
     if (variable != null) {
       String name = variable.variable();
       if (index instanceof VariableExpression v && v.uniqueName().equals(name)) {
@@ -538,8 +749,7 @@ final class TimeRespectingRewrite {
       }
       return 0;
     }
-    if (index instanceof PropertyExpression length
-        && length.uniqueName().equals(info.length().uniqueName())) {
+    if (isLength(index, rel, info)) {
       return LAST;
     }
     return isInteger(index, 1) ? FIRST : 0;
@@ -549,19 +759,40 @@ final class TimeRespectingRewrite {
     return expression instanceof VariableExpression v && v.uniqueName().equals(variable);
   }
 
-  /** {@code length(p)}: the length property. */
-  private static boolean isLength(BoundExpression expression, RecursiveInfo info) {
-    return expression instanceof PropertyExpression length
-        && length.uniqueName().equals(info.length().uniqueName());
+  /**
+   * {@code length(p)}: the length property, or {@code size(rels(p))} or {@code
+   * size(properties(rels(p), 'x'))}, lists with one element per relationship of the path.
+   */
+  private static boolean isLength(
+      BoundExpression expression, RelExpression rel, RecursiveInfo info) {
+    if (expression instanceof PropertyExpression length) {
+      return length.uniqueName().equals(info.length().uniqueName());
+    }
+    ScalarFunctionExpression size = function(expression, "SIZE");
+    if (size == null || size.children().size() != 1) {
+      return false;
+    }
+    BoundExpression list = size.children().getFirst();
+    ScalarFunctionExpression properties = function(list, "PROPERTIES");
+    if (properties != null
+        && properties.children().size() == 2
+        && properties.children().get(1) instanceof LiteralExpression) {
+      list = properties.children().get(0);
+    }
+    ScalarFunctionExpression rels = function(list, "RELS");
+    return rels != null
+        && rels.children().size() == 1
+        && rels.children().getFirst() instanceof PathExpression path
+        && isPathOf(path, rel);
   }
 
-  /** {@code length(p) - 1}: the length property minus the integer 1. */
-  private static boolean isLengthMinusOne(BoundExpression expression, RecursiveInfo info) {
+  /** {@code length(p) - 1}, with {@link #isLength}'s forms of the length. */
+  private static boolean isLengthMinusOne(
+      BoundExpression expression, RelExpression rel, RecursiveInfo info) {
     ScalarFunctionExpression minus = function(expression, "-");
     return minus != null
         && minus.children().size() == 2
-        && minus.children().get(0) instanceof PropertyExpression length
-        && length.uniqueName().equals(info.length().uniqueName())
+        && isLength(minus.children().get(0), rel, info)
         && isInteger(minus.children().get(1), 1);
   }
 

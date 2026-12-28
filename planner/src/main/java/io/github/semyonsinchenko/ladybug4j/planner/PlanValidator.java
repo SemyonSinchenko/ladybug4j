@@ -725,10 +725,12 @@ public final class PlanValidator {
       throw new PlannerInvariantException(
           "PATH_PROPERTY_PROBE has a node build side exactly when the node value has properties");
     }
-    if (probe.relBuild().isPresent() == info.relProperties().isEmpty()) {
+    // An undirected pattern's build side also orients each relationship by its stored source.
+    if (probe.relBuild().isPresent()
+        != (!info.relProperties().isEmpty() || probe.rel().undirected())) {
       throw new PlannerInvariantException(
           "PATH_PROPERTY_PROBE has a relationship build side exactly when the relationship value"
-              + " has properties");
+              + " has properties or the pattern is undirected");
     }
     probe.nodeBuild().ifPresent(build -> requireInScope(build.schema(), info.node().internalId()));
     probe.relBuild().ifPresent(build -> requireInScope(build.schema(), info.rel().internalId()));

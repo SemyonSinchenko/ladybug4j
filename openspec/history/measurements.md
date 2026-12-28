@@ -2841,3 +2841,31 @@ Scope: maintainer laptop, dev container, Python package (`execute` with the quer
 | tsr1 | n/a / 1.85 | 0.05 / 0.72 |
 
 A hit costs the text lookup and one statistics collection. The run phase is unchanged (drafts 398-401). Re-open with the AWS matrix (`aws-all-main` setup) for absolute numbers.
+
+### 398 — path values read in parts (2026-12-28)
+Scope: the 323 setup (maintainer laptop, Python package, FinBench SF0.1, 12 workers, interpreted, default rules, 60 warm-up + 40 measured executions, one session, CPU frequency not pinned); smoke, proportions only. Total ms per execution; all runs return the same rows.
+
+| Query | After 323 | After 398 |
+|---|---|---|
+| tcr1 | 17.2 | 12.0 |
+| tcr2 | 15.3 | 6.6 |
+| tcr3 | 13.6 | 1.5 |
+| tcr5 | 13.7 | 5.3 |
+| tcr8 | 23.4 | 6.5 |
+| tsr1 | 0.72 | 0.75 |
+
+Left in tcr1: the SIGN_IN build scanning every account (draft 400) and the windowed TRANSFER relationship build (draft 401 avoids tracking). Re-open with the AWS matrix.
+
+### 400/401 — FinBench after probe-to-build over recursive probes and the TRAIL/WITH time-respecting rewrite (2026-12-28)
+Scope: the 398 setup (laptop, Python package, FinBench SF0.1, 12 workers, interpreted, default rules, 60 warm-up + 40 measured executions, one session, CPU frequency not pinned, about 4 GHz seen); smoke, proportions only, no HEAD-vs-HEAD cell. Total ms; same row counts.
+
+| Query | After 398 | After 401 |
+|---|---|---|
+| tcr1 | 12.0 | 10.3 |
+| tcr2 | 6.6 | 4.9 |
+| tcr3 | 1.5 | 2.1 |
+| tcr5 | 5.3 | 6.9 |
+| tcr8 | 6.5 | 6.6 |
+
+400 changes no FinBench plan (see draft 405). 401 applies to tcr1 and tcr2 only, so the tcr3 and tcr5 differences are session noise. What remains in tcr1 and tcr2 is the build that scans every account (draft 405). Re-open with the AWS matrix.
+

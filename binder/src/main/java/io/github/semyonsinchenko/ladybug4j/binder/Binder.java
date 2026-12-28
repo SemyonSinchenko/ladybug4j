@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionKind;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -115,6 +116,15 @@ public final class Binder {
             parameters);
     state.timeZoneId = timeZone;
     state.timeZone = TimeZones.resolve(timeZone);
+    state.pathValueUses =
+        PathValueUses.of(
+            query,
+            name ->
+                registry.nativeEntryKind(name).map("AGGREGATE_FUNCTION_ENTRY"::equals).orElse(false)
+                    || registry
+                        .lookup(name)
+                        .map(descriptor -> descriptor.kind() == FunctionKind.AGGREGATE)
+                        .orElse(false));
     try {
       return new QueryBinder(state).bind(query, snapshot);
     } finally {

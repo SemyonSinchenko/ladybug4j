@@ -79,6 +79,16 @@ final class GraphPatternBinder {
   }
 
   private QueryGraphState bindPatternElement(PatternElement element, boolean optional) {
+    String savedPathName = state.currentPathName;
+    state.currentPathName = element.pathName().orElse("");
+    try {
+      return bindPatternElementIn(element, optional);
+    } finally {
+      state.currentPathName = savedPathName;
+    }
+  }
+
+  private QueryGraphState bindPatternElementIn(PatternElement element, boolean optional) {
     QueryGraphState graph = new QueryGraphState();
     NodeState left = bindQueryNode(element.firstNode(), graph, optional);
     List<BoundExpression> nodeAndRels = new ArrayList<>();
@@ -94,7 +104,11 @@ final class GraphPatternBinder {
       String pathName = element.pathName().get();
       BoundExpression path =
           PathExpression.of(
-              state.uniqueName(pathName), pathName, nodeAndRels, pathName, element.span());
+              state.uniqueName(pathName),
+              pathName,
+              readPartsOf(nodeAndRels, pathName),
+              pathName,
+              element.span());
       state.scope.add(pathName, path);
     }
     return graph;
@@ -352,14 +366,14 @@ final class GraphPatternBinder {
       nodeProperties =
           details.hasProjectionLists()
               ? projectionList(details.nodeProjections())
-              : node.snapshot().properties();
+              : readParts(node.snapshot().properties(), pattern, true);
       comprehensionRel =
           createComprehensionRel(details.relName().orElse(""), entries, undirected, pattern.span());
       state.scope.add(comprehensionRel.variableName, comprehensionRel.snapshot());
       relProperties =
           details.hasProjectionLists()
               ? projectionList(details.relProjections())
-              : nonInternal(comprehensionRel.snapshot().properties());
+              : readParts(nonInternal(comprehensionRel.snapshot().properties()), pattern, false);
       for (PropertyEntry entry : pattern.properties()) {
         PropertyExpression lhs =
             expressions.nodeOrRelProperty(comprehensionRel.snapshot(), entry.key(), pattern.span());
@@ -542,6 +556,108 @@ final class GraphPatternBinder {
       properties.add(property);
     }
     return properties;
+  }
+
+  /**
+   * The element properties of a recursive relationship's value without projection lists: every
+   * property, as native binds it, unless every use of the relationship's variable and of its path's
+   * variable reads only parts ({@link PathValueUses}); then only the properties those parts name,
+   * in {@code all}'s order. A value read only in parts never shows its other fields, so leaving
+   * them out changes no result and no error.
+   */
+  private List<PropertyExpression> readParts(
+      List<PropertyExpression> all, RelPattern pattern, boolean nodes) {
+    PathValueUses uses = state.pathValueUses;
+    if (uses == null) {
+      return all;
+    }
+    PathValueUses.Parts rel = uses.parts(pattern.variable().orElse(""));
+    PathValueUses.Parts path = uses.parts(state.currentPathName);
+    if (rel.whole() || path.whole()) {
+      return all;
+    }
+    Set<String> read = new java.util.HashSet<>(nodes ? rel.nodeProperties() : rel.relProperties());
+    read.addAll(nodes ? path.nodeProperties() : path.relProperties());
+    List<PropertyExpression> result = new ArrayList<>();
+    for (PropertyExpression property : all) {
+      if (read.contains(property.propertyName().toUpperCase(java.util.Locale.ROOT))) {
+        result.add(property);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The elements of path {@code pathName} as its value holds them: when every use of the path reads
+   * only parts ({@link PathValueUses}), its nodes and fixed-length relationships keep only the
+   * properties those parts name, so reading the path does not read the others; the nodes and
+   * relationships themselves, bound in scope, keep every property. Recursive relationships were
+   * narrowed when they were bound.
+   */
+  private List<BoundExpression> readPartsOf(List<BoundExpression> elements, String pathName) {
+    PathValueUses uses = state.pathValueUses;
+    if (uses == null) {
+      return elements;
+    }
+    PathValueUses.Parts parts = uses.parts(pathName);
+    if (parts.whole()) {
+      return elements;
+    }
+    List<BoundExpression> result = new ArrayList<>(elements.size());
+    for (BoundExpression element : elements) {
+      if (element instanceof NodeExpression node) {
+        List<PropertyExpression> kept = kept(node.properties(), parts.nodeProperties());
+        result.add(
+            new NodeExpression(
+                node.uniqueName(),
+                node.variableName(),
+                node.entries(),
+                kept,
+                node.internalId(),
+                BoundExpression.nodeValueType(kept),
+                node.label(),
+                node.alias(),
+                node.span(),
+                node.optional()));
+      } else if (element instanceof RelExpression rel && rel.recursive().isEmpty()) {
+        List<PropertyExpression> kept = kept(rel.properties(), parts.relProperties());
+        result.add(
+            new RelExpression(
+                rel.uniqueName(),
+                rel.variableName(),
+                rel.entries(),
+                rel.srcNodeName(),
+                rel.dstNodeName(),
+                rel.leftNodeName(),
+                rel.rightNodeName(),
+                rel.undirected(),
+                rel.directionVariableName(),
+                kept,
+                rel.internalId(),
+                BoundExpression.relValueType(kept, rel.internalId()),
+                rel.label(),
+                rel.recursive(),
+                rel.alias(),
+                rel.span(),
+                rel.optional()));
+      } else {
+        result.add(element);
+      }
+    }
+    return result;
+  }
+
+  /** The properties named in {@code read} (upper-case), and every internal one, in list order. */
+  private static List<PropertyExpression> kept(
+      List<PropertyExpression> properties, Set<String> read) {
+    List<PropertyExpression> result = new ArrayList<>();
+    for (PropertyExpression property : properties) {
+      if (property.propertyName().startsWith("_")
+          || read.contains(property.propertyName().toUpperCase(java.util.Locale.ROOT))) {
+        result.add(property);
+      }
+    }
+    return result;
   }
 
   /** Native {@code bindRecursivePatternRelProjectionList} without a list: internal IDs skipped. */
