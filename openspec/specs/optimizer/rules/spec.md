@@ -448,7 +448,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten` and `MaskedClosingBuilds` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -478,8 +478,8 @@ The database options SHALL run the built-in rules that are on by default unless 
 - **THEN** the database open fails naming the rule and the anchor, before any query runs
 
 #### Scenario: Rules on by default switch off by name
-- **WHEN** a database is opened with default options, one with `TopKBoundaryFlatten` switched off, and one with both rules on by default switched off
-- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten`, the second's `WeightedRecursiveWalks`, and the third's pass list equals the default sequence
+- **WHEN** a database is opened with default options, one with `TopKBoundaryFlatten` switched off, and one with every rule on by default switched off
+- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds`, the second's `WeightedRecursiveWalks;MaskedClosingBuilds`, and the third's pass list equals the default sequence
 
 #### Scenario: A rule switched on and off
 - **WHEN** a database is opened with `TopKBoundaryFlatten` both switched on and switched off, or with an unknown name switched off
@@ -945,3 +945,26 @@ The native pass `AggKeyDependencyOptimizer` SHALL, bottom-up, carry as payloads 
 #### Scenario: Keys that do not determine stay keys
 - **WHEN** `MATCH (n) RETURN n.id, n.name, count(*)` runs over two tables sharing `id` values, and `RETURN a.name, b.name, count(*)` and `RETURN DISTINCT a.name, a.id` run
 - **THEN** no key becomes a payload and the rows equal those of the plan without the pass
+
+### Requirement: Masked closing builds rule
+The built-in rule `MaskedClosingBuilds`, on by default and switched off by name, placed before `JoinOrder`, SHALL change no plan itself and SHALL make the join-order step's native costs, and the hash-join candidate gate, count the build of a qualifying join at its masked share. A join qualifies when it is an inner hash join on two node keys without SIP yet, its build is flattens and extensions over a plain scan of one key node, its probe is not a recursive extend, holds no expressions scan of an earlier query part and is selective as the SIP optimizer's probe-to-build rule requires, and the SIP optimizer's direction test picks probe-to-build (the probe cardinality is below the build's and not above it by the SIP ratio). Its cost SHALL subtract `max(0, (1 - s) * (C + 2 * B) - P)`, where `C` is the build's cost, `B` its flat key tuples, `P` the probe's flat key tuples and `s = min(1, P / D)` with `D` the domain of the scanned key node. Every other cost, the cardinalities, and the estimates attached to the final plan SHALL stay native's; `BatchAndByteJoinCost` and `SemiMaskedJoinCost` SHALL take precedence when switched on. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
+
+#### Scenario: Hand-checked credit
+- **WHEN** the closing join of `MATCH (t:Tag)<-[:hasInterest]-(p:Person)-[:knows]->(q:Person)-[:hasInterest]->(t) WHERE p.firstName = "Ann" RETURN count(*)` probed by the filtered `p` side, with the build scanning the 1,000 persons `q` (cost 3,000, 2,000 key tuples) or the 300 tags `t` (cost 2,300), is costed with fixed statistics and a probe of 250 key tuples
+- **THEN** native's cost 7,476 drops by `0.75 * 7,000 - 250` for the person build and by `(1/6) * 6,300 - 250` for the tag build, and the gate's credit equals the joined plan's credit
+
+#### Scenario: A probe reading an earlier part keeps native's plan
+- **WHEN** `MATCH (p:Person)-[:knows]->(q:Person) WHERE p.firstName = "Ann" OPTIONAL MATCH (p)<-[:commentHasCreator]-(c:Comment)-[:replyOfPost]->(m:Post)-[:postHasCreator]->(q) RETURN count(*)` is optimized with fixed statistics with the rule on and off
+- **THEN** the plan reads the first part through an expressions scan and both plans are equal
+
+#### Scenario: One-key joins keep native's costs
+- **WHEN** every enumerated plan of a filtered person-knows-person-interest-tag path is costed with and without the credit
+- **THEN** every cost is equal
+
+#### Scenario: The rule moves the selective side to the probe
+- **WHEN** the tag cycle above is optimized with fixed statistics with the rule on and off
+- **THEN** the plan without the rule is `HJ(p._ID,t._ID){E(p)S(t)}{E(t)E(q)Filter()S(p)}`, the rule's plan is `HJ(p._ID,t._ID){E(t)E(q)Filter()S(p)}{E(p)S(t)}`, and the rule's trace says join order counts probe-masked closing builds at their masked share
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** a tag cycle, a filtered tag cycle and a filtered knows triangle run over an in-memory graph with the rule on and off
+- **THEN** the rows are equal and not empty

@@ -2987,3 +2987,28 @@ Scope: maintainer laptop, dev container, JDK 25, SNB SF0.1, 16 workers, warm, tw
 | bi17 | 211.3 / 207.8 | 226.9 / 209.4 | yes (not its cost) |
 
 ic3, ic5, ic11, ic12, bi4 and bi9 never reverse and move within noise (ic12 checked per binding over 15 warm rounds).
+
+### 429 — re-planning after one-row results, SNB SF0.1 (2026-12-28)
+Scope: maintainer laptop, dev container, JDK 25, SNB SF0.1, 16 workers, warm, `time2.py` (4 rounds of 5 passes over up to 5 bindings, minimum), the tree with 427 against the tree with 429, two passes, same session; same rows; not an AWS gate.
+
+| Query | before ms | after ms | split |
+|---|---|---|---|
+| bi4 | 624.0 / 587.9 | 158.8 / 154.8 | `collect(forum.id)` |
+| ic12 | 200.7 / 209.4 | 66.2 / 68.9 | `collect(tag.id)` |
+| bi1 | 9.7 / 10.2 | 8.2 / 8.6 | `count(message)` |
+
+bi10, bi12 and is6 within noise. Row digests equal on every SNB Interactive, SNB BI, FinBench and LSQB SF0.1 query (bi15, bi19 and bi20 do not parse in either build).
+
+### 428 — masked closing builds, SNB SF0.1 (2026-12-28)
+
+Laptop, 16 workers, warm, mean over 5 bindings, min of 3 rounds of 5; base = the tree after 429; two sessions each. Plans changed across the 70-query corpus: bi17, bi18 only; row digests equal.
+
+| Query | base ms | rule ms |
+|---|---|---|
+| bi17 | 60.6 / 74.5 | 30.1 / 31.2 |
+| bi18 | 29.7 / 33.5 | 21.6 / 21.9 |
+| ic14 (control) | 52.8 / 61.6 | 52.6 / 54.3 |
+| bi14 (control) | 92.8 / 99.5 | 91.3 / 94.8 |
+
+Without the earlier-part exclusion: ic14 276 ms, bi14 182 ms (20-million-row probe). Scope: one laptop session; AWS and SF1 not run.
+

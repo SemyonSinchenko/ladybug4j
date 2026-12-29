@@ -40,7 +40,8 @@ public final class PreparedStatement {
   /**
    * One physical plan with its code generation state, for one parameter signature and zone, with
    * the bound statement and the planner statistics it was optimized with, which a plan cache hit
-   * re-collects and compares; both {@code null} for a statement over an already mapped plan.
+   * re-collects and compares; both {@code null} for a statement over an already mapped plan. {@code
+   * adaptive} is the one-row split an execution re-plans at, or {@code null}.
    */
   record Planned(
       ParameterSignature signature,
@@ -49,7 +50,11 @@ public final class PreparedStatement {
       StageBackend.Prepared stages,
       String timeZone,
       BoundStatement bound,
-      PlannerStatistics statistics) {}
+      PlannerStatistics statistics,
+      AdaptivePlans.Split adaptive) {}
+
+  /** The statements an execution derives from one split: its prefix and its re-planned rest. */
+  record Derived(AdaptivePlans.Split split, PreparedStatement prefix, PreparedStatement rest) {}
 
   private final long statementId;
   private final String query;
@@ -60,6 +65,8 @@ public final class PreparedStatement {
   // Executions so far, and the retained-chunk cache opened at the second one.
   private final AtomicInteger executions = new AtomicInteger();
   private volatile RetainedChunks retained;
+  // The statements derived from the newest split; replaced when a re-plan yields another split.
+  private final AtomicReference<Derived> derived = new AtomicReference<>();
 
   PreparedStatement(
       long statementId,
@@ -182,6 +189,20 @@ public final class PreparedStatement {
   void publish(Planned planned) {
     plannings.incrementAndGet();
     newest.set(planned);
+  }
+
+  /**
+   * The prefix and rest statements of {@code split}, created by {@code create} on first use and
+   * kept while the split stays the newest, so their plans and code generation state are reused.
+   */
+  Derived derived(AdaptivePlans.Split split, java.util.function.Supplier<Derived> create) {
+    Derived current = derived.get();
+    if (current != null && current.split() == split) {
+      return current;
+    }
+    Derived created = create.get();
+    derived.set(created);
+    return created;
   }
 
   /** How many times the statement was bound and planned, for tests of plan reuse. */

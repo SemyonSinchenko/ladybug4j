@@ -2699,6 +2699,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "MaskedClosingBuilds",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-masked-closing-builds",
+      "ownership": [],
+      "supportedScope": "built-in rule, on by default, switched off by name, before JoinOrder: under native's costs, a two-key cycle-closing inner hash join whose build is a bare scan of a key node under extensions, to which the SIP optimizer would give probe-to-build masks, and whose probe reads no earlier query part, counts its build cost and build penalty at the share of the scanned node's domain the probe's flat key tuples name, plus those tuples; estimates attached to the final plan stay native's; preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "NotNullAndInequalityShares",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-not-null-and-inequality-shares",

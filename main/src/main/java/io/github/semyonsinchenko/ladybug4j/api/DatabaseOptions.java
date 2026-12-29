@@ -36,6 +36,8 @@ import java.util.Map;
  *   <tr><td>{@code plan_cache_entries}</td><td>how many distinct query texts keep their plans,
  *       so running the same text again skips planning. {@code 0} to plan every time</td>
  *       <td>{@code 256}</td></tr>
+ *   <tr><td>{@code adaptive_plans}</td><td>{@code true} to let a query plan its remaining steps
+ *       again once an earlier step has produced a single row</td><td>{@code true}</td></tr>
  *   <tr><td>{@code threads}</td><td>worker threads; {@code 0} for one per processor</td>
  *       <td>{@code 0}</td></tr>
  *   <tr><td>{@code codegen}</td><td>{@code INTERPRETED}, {@code EAGER}, {@code TIERED},
@@ -84,7 +86,8 @@ public final class DatabaseOptions {
     STORAGE_PROVIDER(Kind.TEXT),
     MAX_RUNNING_QUERIES(Kind.INT),
     MAX_QUEUED_QUERIES(Kind.INT),
-    PLAN_CACHE_ENTRIES(Kind.INT);
+    PLAN_CACHE_ENTRIES(Kind.INT),
+    ADAPTIVE_PLANS(Kind.BOOLEAN);
 
     private final Kind kind;
 
@@ -424,6 +427,10 @@ public final class DatabaseOptions {
       }
       if (settings.containsKey(Key.PLAN_CACHE_ENTRIES.text())) {
         engine = engine.withPlanCacheEntries((int) longOr(Key.PLAN_CACHE_ENTRIES, 0));
+      }
+      if (settings.containsKey(Key.ADAPTIVE_PLANS.text())) {
+        engine =
+            engine.withAdaptivePlans(Boolean.parseBoolean(settings.get(Key.ADAPTIVE_PLANS.text())));
       }
       if (sharedBudget != null) {
         engine = engine.withSharedBudget(sharedBudget.engineBudget());

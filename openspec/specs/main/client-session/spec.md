@@ -487,3 +487,32 @@ A database SHALL keep, for at most `plan_cache_entries` query texts (256 by defa
 #### Scenario: Cache off and bounded
 - **WHEN** a database opens with `plan_cache_entries` `0` and prepares one text twice, and another with `plan_cache_entries` `2` prepares texts A, B, C and then A again
 - **THEN** both preparations of the first database plan, and the second database plans A twice and B and C once
+
+### Requirement: Adaptive re-planning after a one-row part
+A `WITH` whose items are all aliased `collect` or `count` results, without grouping keys, `WHERE`, `ORDER BY`, `SKIP` or `LIMIT`, yields exactly one row. When a part with a reading clause follows such a part, an execution of a single query (no `UNION`) SHALL run the query up to that part first, then bind, plan and run the rest preceded by `WITH $p AS alias` per item, with that row's values as parameters, and return the rest's result, equal to the initial plan's. The first such part splits; the rest may split again. The database option `adaptive_plans` (`true` by default) SHALL switch this off.
+
+#### Scenario: Top forum members after the list is known
+- **WHEN** `MATCH (f:Forum) WHERE f.score > 1 WITH f ORDER BY f.score DESC, f.id LIMIT 3 WITH collect(f.id) AS top UNWIND top AS tid MATCH (t:Forum {id: tid})-[:HAS_MEMBER]->(p:Person) WITH DISTINCT top, p OPTIONAL MATCH (g:Forum)-[:HAS_MEMBER]->(p) WHERE g.id IN top RETURN p.id, count(g)` runs over a small in-memory graph, interpreted and with eager code generation, at one and three workers, with adaptive plans on and off
+- **THEN** both return the hand-derived rows
+
+#### Scenario: Parts that may not yield one row do not split
+- **WHEN** a one-row candidate has `WHERE n > 100`, a grouping key, `LIMIT 0`, a `max` item, or no reading clause after it
+- **THEN** the query runs its initial plan and lists no plan version
+
+### Requirement: One-row values become parameters of their own type
+A synthetic parameter SHALL take its alias's name, prefixed with `_` until it differs from every parameter of the query. Only `count` and `collect` of `BOOL`, `INT64`, `DOUBLE` and `STRING` values SHALL split, and when a value's parameter form has another type than its item (an empty list of numbers), the execution SHALL run the initial plan instead.
+
+#### Scenario: Counts, string lists, colliding aliases and consecutive parts
+- **WHEN** a part closed by `WITH count(p) AS n`, one closed by `WITH collect(p.name) AS names`, one whose alias `top` is also a parameter of the query run in every mode, interpreted and with eager code generation, at one and three workers
+- **THEN** each returns the hand-derived rows and lists three plan versions
+
+#### Scenario: An empty list of numbers runs the initial plan
+- **WHEN** `MATCH (f:Forum) WHERE f.score > 100 WITH collect(f.id) AS ids MATCH (p:Person) WHERE p.id IN ids RETURN p.id` runs
+- **THEN** it returns no row and lists no plan version
+
+### Requirement: Plan versions
+An adaptively re-planned result SHALL list its plan versions in order: the initial plan, not run; each prefix with its plan and profile; each re-planned rest that split again, not run; and the final rest, whose profile is the result's. Its rendered profile SHALL print every version in that order. `EXPLAIN` SHALL show the initial plan, and a result that ran its initial plan SHALL list no version.
+
+#### Scenario: Versions of a split query
+- **WHEN** the top-forum query and a query with two one-row parts in a row run with adaptive plans on and off
+- **THEN** with adaptive plans the first lists three versions (the initial plan, the prefix of part 2, the re-planned rest) and its rendered profile starts with the initial plan's version, the second lists five (the initial plan, the first prefix, the first rest not run, the second prefix, the second rest), and without adaptive plans neither lists a version

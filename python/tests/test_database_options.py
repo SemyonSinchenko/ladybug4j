@@ -105,6 +105,7 @@ def test_opt_in_optimizer_rules(jvm):
         "ClosureSampleEstimates",
         "GreedyJoinOrderBound",
         "UncappedCorrelatedDomains",
+        "MaskedClosingBuilds",
     )
     with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
         connection = ladybug4j.Connection(database)
@@ -121,7 +122,11 @@ WALK_COUNT = "MATCH (a:person)-[:knows*1..2]->(b:person) RETURN count(*)"
 
 
 def test_default_optimizer_rules_switch_off_by_name(jvm):
-    assert _bridge.default_optimizer_rules() == ("WeightedRecursiveWalks", "TopKBoundaryFlatten")
+    assert _bridge.default_optimizer_rules() == (
+        "WeightedRecursiveWalks",
+        "TopKBoundaryFlatten",
+        "MaskedClosingBuilds",
+    )
     with ladybug4j.Database(BULK_DB) as database:
         connection = ladybug4j.Connection(database)
         assert "weighted-walks" in connection.explain(WALK_COUNT)

@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
@@ -33,6 +36,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -310,6 +314,30 @@ class OptionalMatchPlanningTest {
     HashJoin left = leftJoins(plan).getFirst();
     assertEquals(List.of("_0_a._ID"), names(left.joinNodeIds()));
     assertTrue(left.valueConditions().isEmpty());
+  }
+
+  /**
+   * A constant an earlier {@code WITH} projected, here a parameter, is no correlated expression:
+   * the leg's expressions scan and left join carry only the shared node, and the filter on the
+   * constant stays in the leg.
+   */
+  @Test
+  void aProjectedConstantIsNoCorrelatedExpression() {
+    LogicalPlan plan =
+        PlannerFixtures.plan(
+            "WITH $k AS k MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.ID > k"
+                + " RETURN a.ID, b.ID",
+            ParameterValues.of(
+                Map.of("k", new BoundValue.IntegerValue(Types.LogicalTypeId.INT64, 3))));
+    List<LogicalOperator> scans = all(plan, ExpressionsScan.class);
+    assertEquals(1, scans.size());
+    assertEquals(List.of("_0_a._ID"), names(((ExpressionsScan) scans.getFirst()).expressions()));
+    HashJoin left = leftJoins(plan).getFirst();
+    assertEquals(List.of("_0_a._ID"), names(left.joinNodeIds()));
+    assertTrue(left.valueConditions().isEmpty(), plan.explain());
+    List<LogicalOperator> filters = all(plan, Filter.class);
+    assertEquals(1, filters.size());
+    assertTrue(containsSame(left.build(), filters.getFirst()), plan.explain());
   }
 
   /**

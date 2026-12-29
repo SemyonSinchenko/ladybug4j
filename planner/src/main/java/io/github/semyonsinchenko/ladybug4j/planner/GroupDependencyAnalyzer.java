@@ -99,7 +99,10 @@ public final class GroupDependencyAnalyzer {
 
   /**
    * Native {@code GroupDependencyAnalyzer} with {@code collectDependentExpr}: the in-scope
-   * expressions {@code expression} reads, in visit order, each once.
+   * expressions {@code expression} reads, in visit order, each once. A parameter or literal is a
+   * constant of the execution, never a dependency, even when an earlier {@code WITH} projected it
+   * into scope (native lists such a projection): a subquery or optional match that reads only
+   * constants is not correlated on them, and a conjunct reading one is not pulled up for it.
    */
   public static List<BoundExpression> dependentExpressions(
       Schema schema, BoundExpression expression) {
@@ -110,6 +113,10 @@ public final class GroupDependencyAnalyzer {
 
   private static void collect(
       Schema schema, BoundExpression expression, List<BoundExpression> out) {
+    if (expression instanceof LiteralExpression
+        || expression instanceof BoundExpression.ParameterExpression) {
+      return;
+    }
     if (schema.inScope(expression)) {
       if (!out.contains(expression)) {
         out.add(expression);

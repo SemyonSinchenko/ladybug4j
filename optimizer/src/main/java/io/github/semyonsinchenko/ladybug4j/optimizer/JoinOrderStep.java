@@ -85,8 +85,14 @@ final class JoinOrderStep implements OptimizerRule {
    */
   private final boolean uncappedDomains;
 
+  /**
+   * Whether native's costs count a two-key closing join's masked build at its share ({@link
+   * MaskedClosingBuilds}).
+   */
+  private final boolean maskedClosingBuilds;
+
   JoinOrderStep() {
-    this(false, false, false, false, false, false, false, false, false, false);
+    this(false, false, false, false, false, false, false, false, false, false, false);
   }
 
   JoinOrderStep(
@@ -99,7 +105,8 @@ final class JoinOrderStep implements OptimizerRule {
       boolean degreeMoments,
       boolean cycleCounts,
       boolean greedyBound,
-      boolean uncappedDomains) {
+      boolean uncappedDomains,
+      boolean maskedClosingBuilds) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
     this.batchesAndBytes = batchesAndBytes;
@@ -110,6 +117,7 @@ final class JoinOrderStep implements OptimizerRule {
     this.cycleCounts = cycleCounts;
     this.greedyBound = greedyBound;
     this.uncappedDomains = uncappedDomains;
+    this.maskedClosingBuilds = maskedClosingBuilds;
   }
 
   /** This step with the subplan trace on. */
@@ -124,7 +132,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
@@ -139,7 +148,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
@@ -154,7 +164,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /** This step crediting semi-masked probes in native's costs, for {@link SemiMaskedJoinCost}. */
@@ -169,7 +180,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /**
@@ -187,7 +199,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /**
@@ -204,7 +217,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /** This step estimating with degree moments, for {@link DegreeMomentEstimates}. */
@@ -219,7 +233,8 @@ final class JoinOrderStep implements OptimizerRule {
         true,
         cycleCounts,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /** This step estimating with sampled cycle counts, for {@link ClosureSampleEstimates}. */
@@ -234,7 +249,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         true,
         greedyBound,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /** This step bounding enumeration by a greedy plan's cost, for {@link GreedyJoinOrderBound}. */
@@ -249,7 +265,8 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         true,
-        uncappedDomains);
+        uncappedDomains,
+        maskedClosingBuilds);
   }
 
   /**
@@ -266,6 +283,23 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
+        true,
+        maskedClosingBuilds);
+  }
+
+  /** This step counting masked closing builds at their share, for {@link MaskedClosingBuilds}. */
+  JoinOrderStep withMaskedClosingBuilds() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
+        greedyBound,
+        uncappedDomains,
         true);
   }
 
@@ -292,11 +326,13 @@ final class JoinOrderStep implements OptimizerRule {
             ? new BatchByteCostModel(costed)
             : semiMaskedShares
                 ? new SemiMaskedNativeCostModel(costed)
-                : new NativeCostModel(costed);
+                : new NativeCostModel(costed, maskedClosingBuilds);
     if (batchesAndBytes) {
       context.reason("join order costed by estimated batches and bytes");
     } else if (semiMaskedShares) {
       context.reason("join order costed with semi-masked probe pipelines at their masked share");
+    } else if (maskedClosingBuilds) {
+      context.reason("join order counts probe-masked closing builds at their masked share");
     }
     if (predicateShares) {
       context.reason("join-order estimates keep 0.9 for IS NOT NULL and 1 - 1/distinct for <>");

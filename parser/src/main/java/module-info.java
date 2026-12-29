@@ -10,6 +10,7 @@ module io.github.semyonsinchenko.ladybug4j.parser {
       io.github.semyonsinchenko.ladybug4j.main;
   exports io.github.semyonsinchenko.ladybug4j.parser.expression to
       io.github.semyonsinchenko.ladybug4j.binder,
+      io.github.semyonsinchenko.ladybug4j.main,
       io.github.semyonsinchenko.ladybug4j.planner;
   exports io.github.semyonsinchenko.ladybug4j.parser.query to
       io.github.semyonsinchenko.ladybug4j.binder,

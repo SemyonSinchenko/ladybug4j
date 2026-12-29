@@ -32,15 +32,18 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.time.DateTimeException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
@@ -265,7 +268,8 @@ public final class Connection implements AutoCloseable {
               stages,
               zone,
               bound,
-              statistics);
+              statistics,
+              database.options().adaptivePlans() ? AdaptivePlans.split(parsed, bound) : null);
       cache.countPlanning();
       cache.putPlanned(query, parsed, planned);
       return planned;
@@ -300,6 +304,7 @@ public final class Connection implements AutoCloseable {
             physical,
             database.stageBackend().prepare(physical),
             timeZone,
+            null,
             null,
             null));
   }
@@ -409,6 +414,110 @@ public final class Connection implements AutoCloseable {
     database.requireOpen();
     ParameterValues merged = statement.defaults().overriddenBy(values).toParameterValues();
     PreparedStatement.Planned planned = plannedFor(statement, merged);
+    if (planned.adaptive() != null) {
+      QueryResult adaptive =
+          executeAdaptive(
+              statement, planned, statement.defaults().overriddenBy(values), profile, awaitFirst);
+      if (adaptive != null) {
+        return adaptive;
+      }
+    }
+    return execute(statement, planned, merged, profile, awaitFirst);
+  }
+
+  /**
+   * Runs {@code planned}'s one-row prefix, then the rest of the query planned again with the
+   * prefix's row as parameters, and returns the rest's result with every plan version; {@code null}
+   * when the row's values cannot be parameters of the items' types, after which the caller runs the
+   * initial plan. The prefix runs to its end on the calling thread before the rest starts, also for
+   * a call that does not wait for the first batch; each part is its own execution with its own
+   * admission, memory governor and snapshot of the read-only database.
+   */
+  private QueryResult executeAdaptive(
+      PreparedStatement statement,
+      PreparedStatement.Planned planned,
+      QueryParameters values,
+      boolean profile,
+      boolean awaitFirst) {
+    AdaptivePlans.Split split = planned.adaptive();
+    PreparedStatement.Derived derived =
+        statement.derived(
+            split,
+            () ->
+                new PreparedStatement.Derived(
+                    split,
+                    new PreparedStatement(
+                        database.nextStatementId(),
+                        statement.query() + "\u0000adaptive prefix",
+                        split.prefix(),
+                        QueryParameters.empty(),
+                        null),
+                    new PreparedStatement(
+                        database.nextStatementId(),
+                        statement.query() + "\u0000adaptive rest",
+                        split.rest(),
+                        QueryParameters.empty(),
+                        null)));
+    QueryParameters restValues;
+    PhysicalPlan prefixPlan;
+    QueryProfile prefixProfile;
+    try (QueryResult prefix = execute(derived.prefix(), values, profile, true)) {
+      prefixPlan = prefix.plan();
+      ResultBatch row = null;
+      long rows = 0;
+      try {
+        for (ResultBatch batch = prefix.next(); batch != null; batch = prefix.next()) {
+          rows += batch.rowCount();
+          if (row == null && batch.rowCount() > 0) {
+            row = batch;
+          } else {
+            batch.close();
+          }
+        }
+        if (rows != 1) {
+          throw new IllegalStateException(
+              "the one-row prefix of " + split.reason() + " returned " + rows + " rows");
+        }
+        restValues = AdaptivePlans.bind(split, row, values);
+      } finally {
+        if (row != null) {
+          row.close();
+        }
+      }
+      if (!prefix.awaitProductionEnded(database.options().execution().queryTimeout().toNanos())) {
+        throw new IllegalStateException("the one-row prefix did not end within the query timeout");
+      }
+      prefixProfile = prefix.profile();
+    }
+    if (restValues == null) {
+      return null;
+    }
+    QueryResult rest = execute(derived.rest(), restValues, profile, awaitFirst);
+    List<QueryResult.PlanVersion> versions = new ArrayList<>();
+    versions.add(new QueryResult.PlanVersion("initial plan, not run", planned.plan(), null));
+    versions.add(new QueryResult.PlanVersion("runs " + split.reason(), prefixPlan, prefixProfile));
+    if (rest.planVersions().isEmpty()) {
+      versions.add(
+          new QueryResult.PlanVersion(
+              "re-planned with the values of " + split.reason(), rest.plan(), null));
+    } else {
+      versions.add(
+          new QueryResult.PlanVersion(
+              "re-planned with the values of " + split.reason() + ", not run",
+              rest.planVersions().getFirst().plan(),
+              null));
+      versions.addAll(rest.planVersions().subList(1, rest.planVersions().size()));
+    }
+    rest.planVersions(versions);
+    return rest;
+  }
+
+  private QueryResult execute(
+      PreparedStatement statement,
+      PreparedStatement.Planned planned,
+      ParameterValues merged,
+      boolean profile,
+      boolean awaitFirst) {
     // The format may have changed since the statement was prepared; one read keeps the checked
     // format and the written one the same.
     ResultFormat format = resultFormat;

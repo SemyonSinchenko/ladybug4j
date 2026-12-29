@@ -500,7 +500,19 @@ public final class OptimizerContracts {
                 + " the nodes a match clause shares with the plan before it instead of native's cap"
                 + " at that plan's cardinality, which assumes the plan before masks the clause's"
                 + " scans of those nodes; a correlated optional leg's expressions scan keeps its"
-                + " native estimate; preserves results"));
+                + " native estimate; preserves results"),
+        implemented(
+            "optimizer",
+            "MaskedClosingBuilds",
+            "LBJ-optimizer-rule-masked-closing-builds",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before JoinOrder: under native's"
+                + " costs, a two-key cycle-closing inner hash join whose build is a bare scan of a"
+                + " key node under extensions, to which the SIP optimizer would give probe-to-build"
+                + " masks, and whose probe reads no earlier query part, counts its build cost and"
+                + " build penalty at the share of the scanned node's domain the probe's flat key"
+                + " tuples name, plus those tuples;"
+                + " estimates attached to the final plan stay native's; preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

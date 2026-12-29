@@ -54,6 +54,8 @@ import java.time.Duration;
  * @param planCacheEntries how many query texts the database keeps plans for, shared by its
  *     connections, the least recently used evicted: {@value #DEFAULT_PLAN_CACHE_ENTRIES} by
  *     default; {@code 0} caches no plan
+ * @param adaptivePlans whether an execution may re-plan the rest of its query once a one-row result
+ *     is known ({@code AdaptivePlans}): on by default
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -72,7 +74,8 @@ public record DatabaseOptions(
     int maxRunningQueries,
     int maxQueuedQueries,
     SharedMemoryBudget sharedBudget,
-    int planCacheEntries) {
+    int planCacheEntries,
+    boolean adaptivePlans) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -152,7 +155,8 @@ public record DatabaseOptions(
         0,
         0,
         null,
-        DEFAULT_PLAN_CACHE_ENTRIES);
+        DEFAULT_PLAN_CACHE_ENTRIES,
+        true);
   }
 
   /**
@@ -216,7 +220,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -238,7 +243,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -260,7 +266,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -282,7 +289,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code codegen}. */
@@ -304,7 +312,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -326,7 +335,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
@@ -348,7 +358,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code optimizerRules}; see {@link OptimizerRules}. */
@@ -370,7 +381,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code resultFormats}; see {@link ResultFormats}. */
@@ -392,7 +404,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code storageProviders}; see {@link StorageProviders}. */
@@ -414,7 +427,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code spill}. */
@@ -436,7 +450,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code byteSources}; see {@link ByteSources}. */
@@ -458,7 +473,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with {@code functionLibraries}; see {@link FunctionLibraries}. */
@@ -480,7 +496,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with at most {@code maxRunningQueries} executions running at once. */
@@ -502,7 +519,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options with at most {@code maxQueuedQueries} executions waiting for a slot. */
@@ -524,7 +542,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /**
@@ -549,7 +568,8 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
   }
 
   /** These options keeping plans for at most {@code planCacheEntries} query texts; 0 for none. */
@@ -571,6 +591,30 @@ public record DatabaseOptions(
         maxRunningQueries,
         maxQueuedQueries,
         sharedBudget,
-        planCacheEntries);
+        planCacheEntries,
+        adaptivePlans);
+  }
+
+  /** These options with adaptive re-planning on or off; see {@code adaptivePlans}. */
+  public DatabaseOptions withAdaptivePlans(boolean adaptivePlans) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries,
+        maxRunningQueries,
+        maxQueuedQueries,
+        sharedBudget,
+        planCacheEntries,
+        adaptivePlans);
   }
 }

@@ -705,7 +705,7 @@ final class HashJoinSipOptimizer implements OptimizerRule {
    * Native {@code isProbeSideQualified}, which also takes a probe side under a constant limit: the
    * limit selects as a filter does, and the cardinality check still decides.
    */
-  private static boolean probeQualified(LogicalOperator probe) {
+  static boolean probeQualified(LogicalOperator probe) {
     if (probe instanceof Accumulate) {
       return false;
     }

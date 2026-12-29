@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultUnit;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -37,6 +38,7 @@ public final class QueryResult implements AutoCloseable {
   private final AtomicBoolean closed = new AtomicBoolean();
   private final AtomicBoolean exported = new AtomicBoolean();
   private volatile boolean batchTaken;
+  private volatile List<PlanVersion> planVersions = List.of();
 
   QueryResult(ResultStream stream, ResultHolder holder, PhysicalPlan plan, long executionId) {
     this.stream = stream;
@@ -166,19 +168,60 @@ public final class QueryResult implements AutoCloseable {
 
   /**
    * The physical plan this execution ran: the prepared statement's planned form for this
-   * execution's parameter types.
+   * execution's parameter types, or, after adaptive re-planning, the last plan version.
    */
   public PhysicalPlan plan() {
     return plan;
   }
 
   /**
-   * The profile rendered next to the physical plan's operators.
+   * One version of an adaptively re-planned query, in the order the execution produced them: {@code
+   * why} says what the version is, {@code plan} is its physical plan, and {@code profile} is the
+   * profile of a version that ran to its end before the next one started, {@code null} for a
+   * version that did not run and for the last version, whose profile is {@link #profile()}.
+   */
+  public record PlanVersion(String why, PhysicalPlan plan, QueryProfile profile) {}
+
+  /**
+   * Every plan version of an adaptively re-planned query, the initial plan first and the plan of
+   * this result last; empty when the query ran the plan it was prepared with.
+   */
+  public List<PlanVersion> planVersions() {
+    return planVersions;
+  }
+
+  /** Records the plan versions an adaptive execution produced before this result. */
+  void planVersions(List<PlanVersion> versions) {
+    planVersions = List.copyOf(versions);
+  }
+
+  /**
+   * The profile rendered next to the physical plan's operators; after adaptive re-planning, every
+   * plan version in order, each with its explanation or, for a version that ran, its profile.
    *
    * @throws IllegalStateException until production ended
    */
   public String renderProfile() {
-    return stream.profile().render(plan);
+    if (planVersions.isEmpty()) {
+      return stream.profile().render(plan);
+    }
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < planVersions.size(); i++) {
+      PlanVersion version = planVersions.get(i);
+      out.append("Plan version ").append(i).append(": ").append(version.why()).append('\n');
+      boolean last = i == planVersions.size() - 1;
+      if (last) {
+        out.append(stream.profile().render(plan));
+      } else if (version.profile() != null) {
+        out.append(version.profile().render(version.plan()));
+      } else {
+        out.append(version.plan().explain());
+      }
+      if (out.charAt(out.length() - 1) != '\n') {
+        out.append('\n');
+      }
+    }
+    return out.toString();
   }
 
   /** Whether production ended, by any outcome, and released its resources. */

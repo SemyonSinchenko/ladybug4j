@@ -26,8 +26,8 @@ class Database:
     long enough so it switches to the compiled form while the query runs, and ``"verify"``
     eagerly with every compiled batch checked against the scalar evaluators.
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
-    ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks`` and
-    ``TopKBoundaryFlatten`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks``,
+    ``TopKBoundaryFlatten`` and ``MaskedClosingBuilds`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
@@ -81,6 +81,11 @@ class Database:
     ``["UncappedCorrelatedDomains"]`` changes the order in which a ``MATCH`` that continues from
     earlier clauses reads its nodes: it starts from the nodes its own filters keep few. It makes
     many such queries faster and some slower; it is experimental.
+    ``MaskedClosingBuilds`` (on by default) helps patterns that close a cycle, such as two people
+    who are both members of the same forum: when one side of the pattern keeps few rows, the
+    query starts there and checks the closing relationship only for the nodes it reached.
+    If such a query gets slower, switch it off with
+    ``disabled_optimizer_rules=["MaskedClosingBuilds"]``.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

@@ -47,7 +47,7 @@ import org.junit.jupiter.api.Timeout;
 class ClosureSampleEstimatesTest {
 
   private static final PassSequence CLOSURES =
-      OptimizerRules.none().withOptIn("ClosureSampleEstimates").sequence();
+      OptimizerRules.only(List.of("ClosureSampleEstimates")).sequence();
 
   private static final String REPLY_TO_OWN_POST =
       "MATCH (c:Comment)-[:commentHasCreator]->(p:Person),"

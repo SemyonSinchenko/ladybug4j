@@ -306,7 +306,8 @@ class ClientSessionOpenOptionsTest {
           "DegreeMomentEstimates",
           "ClosureSampleEstimates",
           "GreedyJoinOrderBound",
-          "UncappedCorrelatedDomains"
+          "UncappedCorrelatedDomains",
+          "MaskedClosingBuilds"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =
@@ -321,11 +322,11 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten",
+          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds",
           session.database().options().optimizerRules().identity());
     }
     assertArrayEquals(
-        new String[] {"WeightedRecursiveWalks", "TopKBoundaryFlatten"},
+        new String[] {"WeightedRecursiveWalks", "TopKBoundaryFlatten", "MaskedClosingBuilds"},
         ClientSession.defaultOptimizerRules());
     try (ClientSession session =
         ClientSession.open(
@@ -339,7 +340,7 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "WeightedRecursiveWalks;TopKBoundaryFlatten",
+          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds",
           session.database().options().optimizerRules().identity());
     }
     try (ClientSession session =
@@ -349,7 +350,7 @@ class ClientSessionOpenOptionsTest {
             1,
             "INTERPRETED",
             new String[0],
-            new String[] {"WeightedRecursiveWalks", "TopKBoundaryFlatten"},
+            new String[] {"WeightedRecursiveWalks", "TopKBoundaryFlatten", "MaskedClosingBuilds"},
             "",
             0L,
             false)) {

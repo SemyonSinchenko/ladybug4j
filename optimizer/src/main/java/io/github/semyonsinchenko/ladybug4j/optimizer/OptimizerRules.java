@@ -40,11 +40,12 @@ public final class OptimizerRules {
           new DegreeMomentEstimates(),
           new ClosureSampleEstimates(),
           new GreedyJoinOrderBound(),
-          new UncappedCorrelatedDomains());
+          new UncappedCorrelatedDomains(),
+          new MaskedClosingBuilds());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
-      Set.of("WeightedRecursiveWalks", "TopKBoundaryFlatten");
+      Set.of("WeightedRecursiveWalks", "TopKBoundaryFlatten", "MaskedClosingBuilds");
 
   private static final OptimizerRules DEFAULTS =
       new OptimizerRules(List.of(), List.of(), List.of());
@@ -280,6 +281,10 @@ public final class OptimizerRules {
     if (used.contains("UncappedCorrelatedDomains")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withUncappedCorrelatedDomains());
+    }
+    if (used.contains("MaskedClosingBuilds")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withMaskedClosingBuilds());
     }
     return sequence;
   }

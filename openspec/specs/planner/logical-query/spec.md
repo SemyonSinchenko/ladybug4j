@@ -639,7 +639,7 @@ An `OPTIONAL_MATCH` SHALL be planned without a mark or hint: over an empty previ
 - **THEN** the second optional leg's left join has the first optional leg's left join in its probe side
 
 ### Requirement: Correlated expressions
-The correlated expressions of an optional leg or subquery SHALL be every expression in the outer plan's scope that its predicates depend on, followed by the internal ID of every one of its nodes the outer plan already projects, each once. A predicate that reads only an outer property makes it correlated.
+The correlated expressions of an optional leg or subquery SHALL be every expression in the outer plan's scope that its predicates depend on, followed by the internal ID of every one of its nodes the outer plan already projects, each once. A predicate that reads only an outer property makes it correlated. A parameter or literal SHALL NOT be a correlated expression, nor make a conjunct of a later match depend on the plan before it, even when an earlier `WITH` projected it into scope: it is the same for every row of an execution.
 
 #### Scenario: Shared nodes
 - **WHEN** the leg of `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN b.ID` and the subquery of `MATCH (a:Person)-[:knows]->(b:Person) WHERE NOT (b)-[:knows]->(a) RETURN COUNT(*)` are analysed
@@ -648,6 +648,10 @@ The correlated expressions of an optional leg or subquery SHALL be every express
 #### Scenario: Outer properties
 - **WHEN** the leg of `MATCH (a:Person) OPTIONAL MATCH (b:Person) WHERE b.ID = a.ID RETURN b.ID` and the subquery of `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > a.ID } RETURN a.ID` are analysed
 - **THEN** the first's correlated expressions are `a.ID`, correlated although it shares no node, and the second's include `a.ID` and `a._ID`
+
+#### Scenario: A projected parameter is not correlated
+- **WHEN** `WITH $k AS k MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.ID > k RETURN a.ID, b.ID` is planned with an `INT64` `k`
+- **THEN** the leg's expressions scan and left join carry only `a._ID`, the left join has no value condition, and the filter on `k` stays in the leg
 
 ### Requirement: Decorrelation strategy
 A subquery without correlated expressions SHALL be planned standalone, followed by a keyless aggregate of its `COUNT_STAR` (and for `EXISTS` a projection `COUNT_STAR() > 0`), joined by a `REGULAR` cross product. A correlated one SHALL be unnested when the predicate pull-up analysis allows it (an optional leg also needs every correlated node constant-filtered or a join condition between variables; a side that reads an `UNWIND` variable or a `WITH` alias is not constant); a leg eligible for a primary-key lookup is unsupported; others use an expressions scan.
