@@ -17,6 +17,9 @@ follow-up ("drop it or design an image-safe memory model") was never numbered.
 - An assessment of what a non-FFM buffer layer and an image-safe memory model would need and cost,
   with the native-image measurement re-run fairly (PGO, no contract-violating arena hack) before
   any conclusion.
+- Moved here from the codegen block on 2026-12-29 (native image is out of focus for now): whether
+  the default `adaptive` code-generation mode falls back to `interpreted` automatically where run-time
+  class definition is unavailable.
 
 ## Non-goals
 

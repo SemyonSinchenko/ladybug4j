@@ -1,7 +1,7 @@
-# Proposal: Keep what is known about generated stages across processes
+# Proposal: Keep generated-stage profiles across processes
 
-Status: draft stub from the maintainer's request of 2026-12-28, a follow-up to draft
-`411-make-hybrid-execution-the-default`. Scope to be designed. Revised the same day: the first
+Status: draft stub. Codegen block, part 11 of 11 (the former draft 412), from the maintainer's request of 2026-12-28,
+a follow-up to the hybrid default (part 10). Scope to be designed. Revised the same day: the first
 version stored class bytes; this one stores a profile of the stage keys, and keeps class bytes as an
 alternative that has to pass a bound first.
 
@@ -37,7 +37,7 @@ persistent memory) cost about as much as compiling it (5-10 ms).
 ## What Changes
 
 1. **A persisted stage profile.** When a database closes, and at a bounded interval while it is open,
-   write one small record per stage key, from draft 411's by-key memory and from the winners of the
+   write one small record per stage key, from part 5's by-key memory and from the winners of the
    planned forms that used the key:
    - the SHA-256 digest of the canonical key (`StageCacheKey.digest()`);
    - the accumulated interpreted time;
@@ -47,7 +47,7 @@ persistent memory) cost about as much as compiling it (5-10 ms).
    digest is written, so the file holds no user data.
 2. **Use of the profile.** When a plan is prepared and one of its stages has a digest whose recorded
    time already reached the budget, its first execution requests the compilation at once instead of
-   after 200 ms. Prepare itself still compiles nothing. Everything after the request is draft 411: the
+   after 200 ms. Prepare itself still compiles nothing. Everything after the request is parts 6 and 7: the
    stage is warmed, measured, and used only if it wins.
    - The file is a hint. A missing, stale, truncated or wrong record changes when a stage is
      compiled, never a result. A digest collision causes at most one useless compilation.
@@ -84,7 +84,7 @@ Kept only if the bound below shows that emission matters.
 ## To measure
 
 - The time from the first execution until the generated path wins, for a repeated workload in a new
-  process: today, with draft 411, and with draft 411 plus the profile.
+  process: today, with parts 5-7, and with parts 5-7 plus the profile.
 - Whether the JDK AOT cache of draft 406 can hold profiles for the shared definition methods and
   runtime kernels that stages call. They are ordinary engine classes, so they are the better
   candidates. Expect hidden stage classes not to be archived on JDK 25; confirm and record it.
@@ -93,7 +93,7 @@ Kept only if the bound below shows that emission matters.
 
 ## Gate
 
-Cold first execution and first-N-executions latency on SF0.1 and SF1 LDBC/LSQB against draft 411
+Cold first execution and first-N-executions latency on SF0.1 and SF1 LDBC/LSQB against parts 5-10
 without the persisted profile:
 
 - first-N latency (N = 10) improves beyond noise on the queries whose stages win in the steady state;
@@ -105,7 +105,7 @@ without the persisted profile:
 
 ## Order
 
-After draft 411, which defines the by-key memory this change persists. Independent of draft 406, but
+After parts 5-10; part 5 defines the by-key memory this change persists. Independent of draft 406, but
 measured together with it.
 
 ## Capabilities
