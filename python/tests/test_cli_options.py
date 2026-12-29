@@ -59,7 +59,7 @@ def mapping(tmp_path: Path) -> dict[str, tuple[list[str], Callable]]:
     return {
         "--max-memory": (["--max-memory", "1GiB"], lambda c: start(c, max_memory=GIB)),
         "--threads": (["--threads", "3"], lambda c: dataclasses.replace(c, threads=3)),
-        "--codegen": (["--codegen", "verify"], lambda c: dataclasses.replace(c, codegen="verify")),
+        "--codegen": (["--codegen", "interpreted"], lambda c: dataclasses.replace(c, codegen="interpreted")),
         "--spill-dir": (["--spill-dir", str(tmp_path)], lambda c: dataclasses.replace(c, spill_dir=tmp_path)),
         "--max-spill": (
             ["--spill-dir", str(tmp_path), "--max-spill", "1G"],

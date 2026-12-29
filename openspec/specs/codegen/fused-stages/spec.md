@@ -75,7 +75,7 @@ Generated stage classes SHALL be emitted only by the kernel emitter, as bytecode
 - **THEN** no class other than the emitter builds generated class bytes, no hand-written template class remains, and no runtime dependency compiles Java source
 
 ### Requirement: Parameters are execution constants
-A query parameter in a generated region SHALL read its value from a typed constant slot filled for each execution. The cache key SHALL contain the parameter's slot type and never its value; a parameter node SHALL NOT be merged with a literal or another parameter, and parameter values MUST NOT appear in a generated class.
+A query parameter in a generated region SHALL read its value from a typed constant slot filled for each execution from the region's own IR. The cache key SHALL contain the parameter's slot type and never its value or its parameter index, so the same region over another parameter index shares a class; a parameter node SHALL NOT be merged with a literal or another parameter, and parameter values MUST NOT appear in a generated class.
 
 #### Scenario: Values share a class across executions
 - **WHEN** a prepared statement whose fused filter compares a column with `$id` runs with `id` = 1 and then `id` = 2, both `INT64`
@@ -88,6 +88,10 @@ A query parameter in a generated region SHALL read its value from a typed consta
 #### Scenario: Parameter type is part of the key
 - **WHEN** the same query text runs once with an `INT64` parameter and once with a `STRING` parameter in a fusable position
 - **THEN** the two regions have different cache keys
+
+#### Scenario: Parameter index is not part of the key
+- **WHEN** the same filter compares a column with parameter 0 in one region and with parameter 3 in another, both `INT64`
+- **THEN** the two regions have the same canonical form and cache key, and each fills its slot from its own parameter
 
 ### Requirement: Borrowing stage ABI
 A compiled region or operator stage SHALL borrow the worker's chunks, vectors, selections and operator state for one call, in the layout the interpreted operator uses. It MUST NOT close, retain beyond the call, or publish ownership of any argument, and SHALL own nothing beyond worker-local scratch sized at setup, released exactly once when the worker state closes. Table mechanics with no per-type work SHALL run one shared implementation on both paths.
@@ -264,31 +268,8 @@ The stage cache SHALL be bounded, owned by the database, and hold only compiled 
 - **WHEN** two connections of one database prepare the same query
 - **THEN** the second preparation reports a cache hit
 
-### Requirement: Compilation modes
-The database SHALL support interpreted, eager, tiered and adaptive compilation modes for regions and operator stages, interpreted being the default. Interpreted mode SHALL never compile. Eager mode SHALL compile at prepare. Tiered mode SHALL run scalar until a prepared statement reaches an execution-count threshold, then compile. Adaptive mode SHALL compile in the background on its trigger. Eager, tiered, adaptive and verification modes SHALL be selectable by explicit configuration.
-
-#### Scenario: Default interpreted mode
-- **WHEN** a database is opened with default options, and a statement with an eligible filter region is prepared and executed
-- **THEN** no class is compiled, every region runs on the scalar evaluators, the region's status and cache status are `NOT_COMPILED`, and the result equals the eager-mode result
-
-#### Scenario: Explicit eager mode
-- **WHEN** a database is opened with eager mode selected explicitly, and the same statement is prepared
-- **THEN** the eligible region is compiled at prepare and runs generated
-
-#### Scenario: Tiered threshold
-- **WHEN** a statement with tiered threshold 2 is executed three times
-- **THEN** the first two executions run scalar, the third runs generated, and all three results are equal
-
-#### Scenario: Explicit adaptive mode
-- **WHEN** a database is opened with adaptive mode and an adaptive time budget of zero, and a statement whose region evaluates 64 batches over several morsels is executed with one worker
-- **THEN** the region requests compilation during the execution, the result equals the interpreted result, and the next execution runs the region generated
-
-#### Scenario: Unsupported operator schema falls back
-- **WHEN** an aggregate's key or argument type, or a fused argument node, has no generated form
-- **THEN** the operator runs interpreted, and the report names the operator and the fallback reason
-
 ### Requirement: Adaptive compile trigger by measured time
-In adaptive mode a region or operator stage SHALL start interpreted and request compilation once the time its own scalar operators or per-batch operator work spent on interpreted batches, without the input they pulled, summed over every execution of its prepared statement, reaches the adaptive time budget (default 200 ms). A cached stage SHALL start generated. Adaptive mode MUST NOT compile at prepare or make an execution wait.
+In adaptive mode a region or operator stage SHALL start interpreted and request compilation once the time its own scalar operators or per-batch operator work spent on interpreted batches, without the input they pulled, reaches the adaptive time budget (default 200 ms). For a region the time SHALL be summed over every execution of every prepared statement whose region has the same stage cache key, in a bounded per-database record of the key that outlives the eviction of the key's class; for an operator stage over every execution of its prepared statement. A cached stage SHALL be published at prepare. Adaptive mode MUST NOT compile at prepare or make an execution wait.
 
 #### Scenario: Short query never compiles
 - **WHEN** a statement whose eligible region or aggregate sink spends less interpreted time than the budget is executed once in adaptive mode
@@ -302,9 +283,13 @@ In adaptive mode a region or operator stage SHALL start interpreted and request 
 - **WHEN** a prepared statement whose region spends 40 % of the budget per execution under a deterministic test clock is executed three times in adaptive mode
 - **THEN** the third execution requests the compilation, and the first two request none
 
+#### Scenario: Time accumulates over texts of one key
+- **WHEN** query texts that differ only in a literal each spend less than the budget and together more, in adaptive mode without a plan cache entry shared between them
+- **THEN** exactly one compilation is requested for their shared key
+
 #### Scenario: Stage already cached
 - **WHEN** a statement is prepared in adaptive mode while the stage cache holds a compiled stage for its region's key
-- **THEN** the region runs generated from its first batch, and no compilation is requested
+- **THEN** the stage is published at prepare, no compilation is requested, and workers choose their path as for any published stage
 
 #### Scenario: Prepare does not compile
 - **WHEN** a statement with an eligible region is prepared in adaptive mode on a cold cache
@@ -315,7 +300,7 @@ In adaptive mode a region or operator stage SHALL start interpreted and request 
 - **THEN** no compilation is requested for the probe's stage, and the profile shows only the probe's own measured time
 
 ### Requirement: Measured time without per-row cost
-The measured time SHALL be taken with one clock read pair per interpreted batch around the region's scalar operators and one per input pull, accumulated in worker-local primitives, and added to the region's shared total at most once per morsel or per flush interval (default 1,024 batches). The profile SHALL report each adaptive region's measured time.
+The measured time SHALL be sampled: one region call or operator batch in a fixed number per path (16, the first always) is timed with one clock read pair around the running path and one per input pull, with its input rows (a region over flat values only counts one row per batch); untimed calls read no clock and count no rows. Samples accumulate in worker-local primitives per path and are added to the shared averages at most once per morsel or per flush interval (default 1,024 batches). The interpreted time, with every untimed call priced at the worker's average timed call, SHALL also feed the compile trigger. The profile SHALL report each adaptive region's interpreted and generated measured time and its switches back.
 
 #### Scenario: Measured time in the profile
 - **WHEN** an adaptive region runs interpreted batches under a test clock
@@ -341,19 +326,19 @@ In interpreted, eager and tiered modes one execution SHALL use one fixed choice 
 - **THEN** the region and the aggregate both run interpreted, and the report shows the region's fallback reason on both lines
 
 ### Requirement: Morsel-boundary switch
-When a compiled region or operator stage is published during an adaptive execution, each worker running it interpreted SHALL switch before the first batch of its next morsel, into the same worker state. Every batch of a morsel SHALL run on one path; a worker SHALL switch at most once per stage, only from interpreted to generated; a single-morsel pipeline stays interpreted; results SHALL equal a run without a switch.
+When a region's warm compiled stage or an operator's compiled stage is published during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement, wins only by a relative margin over the running path, and every 32nd morsel of the region's stage key or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. Every batch of a morsel SHALL run on one path; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
 
 #### Scenario: Switch in multi-worker execution
-- **WHEN** a long adaptive query with an eligible filter and projection region, or an aggregate sink, runs with 4 workers and the compiled stage is published while the scan has morsels left
+- **WHEN** a long adaptive query with an eligible filter and projection region, or an aggregate sink, runs with 4 workers with the generated path forced, and the compiled stage is published while the scan has morsels left
 - **THEN** the result multiset equals the interpreted result, at least one worker evaluates batches on both paths, and no morsel has batches on both paths
 
 #### Scenario: Published binding observed once per morsel
 - **WHEN** a compiled stage is published while a worker is inside a morsel
-- **THEN** the worker finishes that morsel interpreted and runs every batch of its next morsel generated
+- **THEN** the worker finishes that morsel interpreted and chooses the path of its next morsel at that morsel's first batch
 
 #### Scenario: Single-morsel pipeline
 - **WHEN** a region's pipeline has one morsel and its compilation finishes during the execution
-- **THEN** the execution stays interpreted for that region, and the statement's next execution runs it generated
+- **THEN** the execution stays interpreted for that region, and the statement's next execution chooses its path at start
 
 #### Scenario: Fused aggregate arguments across a switch
 - **WHEN** a grouped aggregate with fused arguments runs in adaptive mode with a zero time budget until its region runs generated
@@ -362,6 +347,14 @@ When a compiled region or operator stage is published during an adaptive executi
 #### Scenario: Cleanup after a switch
 - **WHEN** an execution whose region switched ends by success, error or cancellation
 - **THEN** the interpreted and generated worker states each release every buffer they own exactly once, and no leak is reported
+
+#### Scenario: Short executions explore
+- **WHEN** a statement whose pipeline has fewer than 32 morsels is executed repeatedly after its stage was published and warmed
+- **THEN** some later execution runs a morsel on the path the averages do not prefer
+
+#### Scenario: A slower generated path switches back
+- **WHEN** a worker runs a morsel generated and the region's averages then show the generated path slower per input row than the interpreted one beyond the margin
+- **THEN** the worker runs its next morsel interpreted, the sink of a fused region updates itself again, the profile counts one switch back, and the result equals the interpreted result
 
 ### Requirement: Background compile service
 Each database SHALL own one compile service with a bounded worker pool separate from query workers, a bounded request queue and a finite per-compile timeout. Requests for one cache key SHALL share one compilation. A queued request SHALL be cancelled when every execution waiting for it was cancelled, and every request when the database closes. A full queue, timeout or failure MUST leave the region interpreted and MUST NOT fail the query.
@@ -532,3 +525,45 @@ Lowering SHALL lower `LIST_CONTAINS(LIST_CREATION(c1, ..., cn), x)`, with 1 to 1
 #### Scenario: Longer and null-element lists keep the boundary
 - **WHEN** the list holds 17 constants or a null element
 - **THEN** the root stays the unsupported `LIST_CONTAINS` node with its reason
+
+### Requirement: Warm-up of a published stage
+In adaptive mode a newly compiled class SHALL start cold, and no morsel SHALL run on it until it is warm. While a published class is cold, a worker running the region interpreted SHALL, at a morsel boundary, evaluate the boundary batch a bounded number of times on a dry generated state whose results are discarded, as long as the key's foreground warm-up time stays within a fixed share of the interpreted time its regions spent. The class SHALL become warm once enough evaluations ran, enough wall time passed after C2's compile threshold for the compile to finish, and the time per input row of the last evaluations is within a fixed factor of the best seen; a class already warm when a statement is prepared (a stage-cache hit) SHALL stay warm. The profile SHALL report each region's warm-up evaluations and time.
+
+#### Scenario: A cold class runs no morsel
+- **WHEN** a region's class is published cold and the region's input has several morsels
+- **THEN** every morsel runs interpreted, the profile reports warm-up evaluations above zero, and the result equals the interpreted result
+
+#### Scenario: Warm-up is bounded by the interpreted time
+- **WHEN** a short execution of a region whose class is cold ends
+- **THEN** the region's warm-up time is at most its share of the key's interpreted time plus one quantum
+
+#### Scenario: Warm-up failures stay silent
+- **WHEN** a dry warm-up evaluation of a batch raises an evaluation error
+- **THEN** the warm-up quantum ends, and the batch's error, if any, is raised by the interpreted path in its own order
+
+### Requirement: Code generation modes
+The database SHALL support interpreted, eager, tiered and adaptive compilation modes for regions and operator stages, adaptive being the default. Interpreted mode SHALL never compile. Eager mode SHALL compile at prepare. Tiered mode SHALL run scalar until a prepared statement reaches an execution-count threshold, then compile. Adaptive mode SHALL compile in the background on its trigger and choose each morsel's path by measured time. Interpreted and adaptive modes SHALL be selectable by clients by name; eager, tiered and verification modes SHALL be execution options of tests and benchmarks only, which client option names do not reach.
+
+#### Scenario: Default adaptive mode
+- **WHEN** a database is opened with default options, and a short statement with an eligible filter region is prepared and executed
+- **THEN** the explain report names adaptive mode, no class is compiled at prepare, every batch runs on the scalar evaluators, and the result equals the eager-mode result
+
+#### Scenario: Explicit eager mode
+- **WHEN** a database is opened with eager mode selected explicitly through the engine's execution options, and the same statement is prepared
+- **THEN** the eligible region is compiled at prepare and runs generated
+
+#### Scenario: Tiered threshold
+- **WHEN** a statement with tiered threshold 2 is executed three times
+- **THEN** the first two executions run scalar, the third runs generated, and all three results are equal
+
+#### Scenario: Explicit adaptive mode
+- **WHEN** a database is opened with adaptive mode, an adaptive time budget of zero and the generated path forced, and a statement whose region evaluates 64 batches over several morsels is executed with one worker
+- **THEN** the region requests compilation during the execution, the result equals the interpreted result, and the next execution runs the region generated
+
+#### Scenario: Unsupported operator schema falls back
+- **WHEN** an aggregate's key or argument type, or a fused argument node, has no generated form
+- **THEN** the operator runs interpreted, and the report names the operator and the fallback reason
+
+#### Scenario: Client mode names
+- **WHEN** a client opens a database with the mode names `INTERPRETED`, `ADAPTIVE`, `EAGER`, `TIERED` and `VERIFY`
+- **THEN** the first two open, and the others fail as invalid arguments naming the two accepted names

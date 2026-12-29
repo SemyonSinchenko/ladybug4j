@@ -43,13 +43,24 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
   private volatile OperatorStage.Factory published;
   private volatile long compileNanos;
   private volatile long queueWaitNanos;
+  private final StageDemand demand;
+
+  // Per path, decaying sums of timed nanos and batches; the averages are read without the lock.
+  private static final double DECAY = 0.9;
+  private final double[] pathNanos = new double[2];
+  private final double[] pathBatches = new double[2];
+  private volatile double interpretedAverage = Double.NaN;
+  private volatile double generatedAverage = Double.NaN;
+  private final AtomicLong morsels = new AtomicLong();
 
   AdaptiveOperator(
       OperatorCompilation compilation,
       CompileService service,
       StageCache cache,
-      CodegenOptions options) {
+      CodegenOptions options,
+      StageDemand demand) {
     this.compilation = compilation;
+    this.demand = demand;
     this.service = service;
     this.options = options;
     this.clock = service.clock();
@@ -78,6 +89,36 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
   @Override
   public boolean timed() {
     return published == null;
+  }
+
+  @Override
+  public boolean measured() {
+    return demand == null || !demand.forcesGenerated();
+  }
+
+  @Override
+  public long nextMorsel() {
+    return morsels.incrementAndGet();
+  }
+
+  @Override
+  public synchronized void addPath(int path, long nanos, long batches) {
+    if (batches <= 0) {
+      return;
+    }
+    pathNanos[path] = pathNanos[path] * DECAY + nanos;
+    pathBatches[path] = pathBatches[path] * DECAY + batches;
+    double average = pathNanos[path] / pathBatches[path];
+    if (path == INTERPRETED) {
+      interpretedAverage = average;
+    } else {
+      generatedAverage = average;
+    }
+  }
+
+  @Override
+  public double average(int path) {
+    return path == INTERPRETED ? interpretedAverage : generatedAverage;
   }
 
   @Override

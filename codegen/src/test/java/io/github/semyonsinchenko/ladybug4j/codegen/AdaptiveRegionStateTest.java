@@ -91,6 +91,8 @@ class AdaptiveRegionStateTest {
                   pull++;
                   if (pull == 2) {
                     adaptive.finished(outcome(compiled), 0, StageCache.Status.HIT);
+                    // A stage-cache hit of a class this process already warmed.
+                    adaptive.demand().markWarm();
                   }
                   return true;
                 }
@@ -111,6 +113,123 @@ class AdaptiveRegionStateTest {
         state.close();
       }
       assertEquals(2, bench.morselCount(), "each pull claimed one morsel");
+    }
+  }
+
+  /** An input of {@code morsels} one-batch morsels whose rows all pass {@code x > 5}. */
+  private static OperatorLocalState passingMorsels(
+      RegionHarness.Bench bench, int morsels, java.util.function.IntConsumer beforeMorsel) {
+    return new OperatorLocalState() {
+      private int pull;
+
+      @Override
+      public boolean getNextTuple() {
+        if (pull == morsels) {
+          return false;
+        }
+        beforeMorsel.accept(pull);
+        bench.claimMorsel();
+        ValueVector values = bench.worker().chunk(0).vector(0);
+        for (int row = 0; row < 2048; row++) {
+          values.setLong(row, 10L);
+        }
+        bench.reselect();
+        pull++;
+        return true;
+      }
+
+      @Override
+      public void close() {}
+    };
+  }
+
+  private static ExpressionStageRegion passingFilter() {
+    return region(
+        filter(
+            1,
+            call("GREATER_THAN", ref(LogicalTypeId.INT64, 0, 0), literal(LogicalTypeId.INT64, 5L)),
+            0));
+  }
+
+  /** A published class that is not warm yet is warmed on dry evaluations; no morsel runs it. */
+  @Test
+  void aColdStageIsWarmedOnDryEvaluationsAndRunsNoMorsel() {
+    ExpressionStageRegion region = passingFilter();
+    CodegenOptions options = adaptive();
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      adaptive.finished(outcome(compiled), 0, StageCache.Status.MISS);
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state =
+          stage.createLocalState(bench.worker(), passingMorsels(bench, 4, pull -> {}));
+      try {
+        int produced = 0;
+        while (state.getNextTuple()) {
+          produced++;
+        }
+        var profile = bench.worker().profile();
+        assertEquals(4, produced);
+        assertEquals(0, profile.get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+        assertEquals(4, profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, 1));
+        assertTrue(profile.get(QueryProfile.Metric.WARMUP_RUNS, 1) > 0, "warmed");
+      } finally {
+        state.close();
+      }
+    }
+  }
+
+  /** A warm stage that measures slower than the interpreter hands the next morsel back. */
+  @Test
+  void aSlowerGeneratedPathSwitchesBackAtTheNextMorsel() {
+    ExpressionStageRegion region = passingFilter();
+    CodegenOptions options = adaptive();
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      adaptive.finished(outcome(compiled), 0, StageCache.Status.HIT);
+      adaptive.demand().markWarm();
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state =
+          stage.createLocalState(
+              bench.worker(),
+              passingMorsels(
+                  bench,
+                  2,
+                  pull -> {
+                    if (pull == 1) {
+                      // Measurements of other workers: generated is far slower per row.
+                      adaptive.addPath(AdaptiveRegion.GENERATED, 1_000_000_000L, 1);
+                      adaptive.addPath(AdaptiveRegion.INTERPRETED, 1, 1_000_000);
+                    }
+                  }));
+      try {
+        int produced = 0;
+        while (state.getNextTuple()) {
+          produced++;
+        }
+        var profile = bench.worker().profile();
+        assertEquals(2, produced);
+        assertEquals(1, profile.get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+        assertEquals(1, profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, 1));
+        assertEquals(1, profile.get(QueryProfile.Metric.SWITCHED_BACK, 1));
+      } finally {
+        state.close();
+      }
     }
   }
 
@@ -223,6 +342,7 @@ class AdaptiveRegionStateTest {
             interpreted <= OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
             interpreted + " bytes per interpreted batch");
         adaptive.finished(outcome(compiled), 0, StageCache.Status.HIT);
+        adaptive.demand().markWarm();
         bench.claimMorsel();
         bench.reselect();
         state.getNextTuple();

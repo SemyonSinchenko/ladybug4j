@@ -9,6 +9,7 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.string;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -293,7 +294,7 @@ class StageIRTest {
   }
 
   @Test
-  void parametersAreSlotsFilledPerExecutionNamedByIndexNeverByValue() {
+  void parametersAreSlotsFilledPerExecutionNamedNeitherByIndexNorByValue() {
     StageIR ir = StageIRBuilder.build(parameterized(LogicalTypeId.STRING));
     List<StageIR.Node> parameters =
         ir.nodes().stream().filter(node -> node.op() == StageIR.Op.PARAMETER).toList();
@@ -304,7 +305,8 @@ class StageIRTest {
     assertEquals(null, first.value());
     assertEquals(StageIR.SlotType.UTF8, ir.slots().get(parameters.get(1).slot()).type());
     assertTrue(
-        ir.canonical().contains("PARAMETER s" + parameters.get(0).slot() + " p0"), ir.canonical());
+        ir.canonical().contains("PARAMETER s" + parameters.get(0).slot() + " "), ir.canonical());
+    assertFalse(ir.canonical().contains(" p0"), ir.canonical());
     assertEquals(StageIR.ValiditySource.CONSTANT, parameters.get(0).validitySource());
     // A literal of the same value and a parameter of another type are other regions.
     StageIR literal =
@@ -325,6 +327,33 @@ class StageIRTest {
         ir.canonical(), StageIRBuilder.build(parameterized(LogicalTypeId.INT64)).canonical());
     assertEquals(
         ir.canonical(), StageIRBuilder.build(parameterized(LogicalTypeId.STRING)).canonical());
+  }
+
+  @Test
+  void theSameFilterOverAnotherParameterIndexHasTheSameCanonicalForm() {
+    StageIR first =
+        StageIRBuilder.build(
+            region(
+                filter(
+                    1,
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        parameter(LogicalTypeId.INT64, 0)),
+                    0)));
+    StageIR fourth =
+        StageIRBuilder.build(
+            region(
+                filter(
+                    1,
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        parameter(LogicalTypeId.INT64, 3)),
+                    0)));
+    assertEquals(first.canonical(), fourth.canonical());
+    assertEquals(0, first.slots().get(0).parameter());
+    assertEquals(3, fourth.slots().get(0).parameter());
   }
 
   @Test

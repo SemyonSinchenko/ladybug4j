@@ -1,9 +1,37 @@
 # Proposal: Choose extend predicate variants by measured time
 
-Status: draft stub. Codegen block, part 8 of 11 (new, from the maintainer discussion of 2026-12-28:
+Status: draft stub, kept by the maintainer (2026-12-29): its open questions (E2, E3) are worth checking. Codegen block, part 8 of 11 (new, from the maintainer discussion of 2026-12-28:
 "add fused extend kernels, maybe two or three variants, to the shadow execution"). Needs parts 6 and
 7; part 3 for the row order. Each variant is an audit first; a variant whose bound is within noise
 is closed with its numbers.
+
+**Audit note (2026-12-29, laptop, not a gate):** the E1 losses in the table above no longer
+reproduce on the working tree. Fan-out `filter-10` queries, 1 worker on CPUs 2,3, one fork, 10+
+runs after a 5-10 s warm-up, median ms, interpreted (E0) vs eager (E1):
+
+| Degree | 1 | 4 | 16 | 64 | 256 | 1,024 |
+|---|---|---|---|---|---|---|
+| E0 | 28.3 | 18.3 | 12.6 | 9.4 | 8.3 | 7.0 |
+| E1 | 26.0 | 15.6 | 10.2 | 7.0 | 6.0 | 5.2 |
+| E1 / E0 | 0.92 | 0.85 | 0.81 | 0.74 | 0.72 | 0.74 |
+
+So a per-window E0/E1 choice has nothing to win on this grid; the AWS confirmation (four forks)
+is pending. If it holds, the E0/E1 selector is dropped and the part reduces to E2 and E3, each
+audit first.
+
+AWS (gate v3 of 411-10, c7i.4xlarge, C1E/C6 off, 1 worker on CPUs 2,3, one fork per query per
+round, rounds 1-2 of 4, eager round 1 only; ratio of medians; all four rounds: adaptive / E0 0.874, E1 / E0 0.877, per-round 0.860-0.888, no query above 1.05), E1 (eager) and the adaptive default against E0
+(interpreted):
+
+| Degree | 1 | 4 | 16 | 64 | 256 | 1,024 |
+|---|---|---|---|---|---|---|
+| E1 / E0, filter-10 | 0.90 | 0.82 | 0.78 | 0.71 | 0.69 | 0.82 |
+| adaptive / E0, filter-10 | 0.89 | 0.82 | 0.77 | 0.71 | 0.68 | 0.69 |
+
+Over all 24 fan-out queries (count, filter-10, sum, two-hop) E1 / E0 is 0.901 and adaptive / E0
+0.874. The only E1 losses above 5% are d1024-sum (1.09) and d1024-two-hop (1.03); adaptive does not
+lose there (0.93, 1.01). The E1 losses of the table above are confirmed gone. The per-window E0/E1
+selector is dropped from this part. Re-open if a later round or host disagrees.
 
 ## Why
 

@@ -116,7 +116,7 @@ Fused and generated operator stages SHALL compute each node, key hash, combine, 
 - **THEN** the region runs on the scalar evaluators with the reason `EMIT_FAILED`, and the result equals interpreted mode
 
 ### Requirement: Plain Java generated stage classes
-Fused stages and build-time kernels SHALL be plain Java, one class per region, with no Vector API type, species or mask in kernel sources or stage constant pools; a Vector API kernel exists only as a separate hand-written `codegen.runtime` kernel a stage MAY call as a loop flavour. A stage's loop flavour SHALL be chosen once per batch from exact batch facts (input flatness and may-have-nulls flags, selection form, exact count or density), never per row or from an estimate.
+Fused stages and build-time kernels SHALL be plain Java, one class per region, with no Vector API type, species or mask in kernel sources or stage constant pools; a Vector API kernel exists only as a separate hand-written `codegen.runtime` kernel a stage MAY call as a loop flavour. A stage's loop flavour SHALL be chosen once per batch from exact batch facts (input flatness and may-have-nulls flags, selection form, exact count or density), never per row or from an estimate. A stage's path (generated or interpreted) MAY also be chosen per morsel from known facts: values measured on earlier batches, morsels or executions of stages with the same cache key.
 
 #### Scenario: No Vector API in generated code
 - **WHEN** the class bytes of the fused stages of the codegen test regions and every build-time kernel source are scanned

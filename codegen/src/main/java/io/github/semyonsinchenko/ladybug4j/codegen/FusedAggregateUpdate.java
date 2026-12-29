@@ -32,6 +32,11 @@ final class FusedAggregateUpdate implements FusedUpdate {
     this.region = state;
   }
 
+  /** Detaches the region's state: the sink updates itself again, from the interpreted outputs. */
+  void detach() {
+    this.region = null;
+  }
+
   @Override
   public boolean active() {
     return region != null;

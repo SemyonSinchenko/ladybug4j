@@ -29,26 +29,26 @@ def test_options_reach_the_engine(jvm):
         rows = profile(database, FILTERS)
         assert generated_batches(rows) == 0
         assert workers(rows) <= 2
-    with ladybug4j.Database(BENCHMARK_DB, codegen="eager") as database:
-        assert generated_batches(profile(database, FILTERS)) > 0
+    with ladybug4j.Database(BENCHMARK_DB, codegen="adaptive") as database:
+        report = ladybug4j.Connection(database).explain(FILTERS, codegen=True)
+        assert report.startswith("CODEGEN mode=adaptive ")
     with ladybug4j.Database(BULK_DB, threads=2) as database:
         assert workers(profile(database, BULK_QUERY)) == 2
     with ladybug4j.Database(BULK_DB, threads=3) as database:
         assert workers(profile(database, BULK_QUERY)) == 3
 
 
-def test_default_codegen_mode_compiles_nothing(jvm):
-    # Without the option the database follows the engine default, today interpreted.
-    assert _bridge.default_codegen_mode() == "INTERPRETED"
+def test_default_codegen_mode_is_adaptive(jvm):
+    # Without the option the database follows the engine default, adaptive; a short query
+    # finishes interpreted before any part has run long enough to compile.
+    assert _bridge.default_codegen_mode() == "ADAPTIVE"
     with ladybug4j.Database(BENCHMARK_DB) as database:
         report = ladybug4j.Connection(database).explain(FILTERS, codegen=True)
-        assert report.startswith("CODEGEN mode=interpreted ")
-        assert "cache NOT_COMPILED" in report
-        assert " cache MISS " not in report and " cache HIT " not in report
+        assert report.startswith("CODEGEN mode=adaptive ")
         assert generated_batches(profile(database, FILTERS)) == 0
 
 
-@pytest.mark.parametrize("codegen", ["tiered", "adaptive", "verify", "eager"])
+@pytest.mark.parametrize("codegen", ["adaptive"])
 def test_every_mode_runs_the_query(jvm, codegen):
     with ladybug4j.Database(BENCHMARK_DB, codegen=codegen) as database:
         compiled = ladybug4j.Connection(database).execute(FILTERS).get_as_arrow()
@@ -67,13 +67,13 @@ def test_invalid_threads_open_nothing(threads):
     assert len(_jvm._open_databases) == opened
 
 
-@pytest.mark.parametrize("codegen", ["fast", "EAGER", "", 1])
+@pytest.mark.parametrize("codegen", ["fast", "EAGER", "eager", "tiered", "verify", "", 1])
 def test_invalid_codegen_opens_nothing(codegen):
     opened = len(_jvm._open_databases)
     with pytest.raises(ladybug4j.Ladybug4jError) as raised:
         ladybug4j.Database(BENCHMARK_DB, codegen=codegen)
     assert raised.value.code == "LBJ-python-invalid-argument"
-    assert "interpreted, eager, tiered, adaptive, verify" in raised.value.message
+    assert "interpreted, adaptive" in raised.value.message
     assert len(_jvm._open_databases) == opened
 
 

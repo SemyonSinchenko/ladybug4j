@@ -3,12 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The shared adaptive state of one eligible region of one prepared statement: the stage cache key,
- * the batch count accumulated over every execution of the statement, the compilation state machine,
- * and the published compiled stage.
+ * the demand record its key shares with every other statement's region of that key (batches and
+ * interpreted time over all their executions), the compilation state machine, and the published
+ * compiled stage.
  *
  * <p>A worker adds its local batch deltas at most once per morsel or per 1 024 batches. When the
  * accumulated count reaches the threshold, exactly one request is made through the database's
@@ -33,16 +33,21 @@ final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
 
   final RegionCompilation compilation;
   private final CodegenOptions options;
-  private final AtomicLong batches = new AtomicLong();
-  private final AtomicLong nanos = new AtomicLong();
+  private final StageDemand.Record demand;
   private final AtomicInteger state = new AtomicInteger(State.IDLE.ordinal());
   private volatile GeneratedRegionStage published;
   private volatile long compileNanos;
   private volatile long queueWaitNanos;
 
   AdaptiveRegion(RegionCompilation compilation, CodegenOptions options) {
+    this(compilation, options, new StageDemand.Record());
+  }
+
+  /** A region whose interpreted demand adds to the shared {@code demand} record of its key. */
+  AdaptiveRegion(RegionCompilation compilation, CodegenOptions options, StageDemand.Record demand) {
     this.compilation = compilation;
     this.options = options;
+    this.demand = demand;
   }
 
   /** The stage cache key of the region; computed at prepare. */
@@ -61,30 +66,72 @@ final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
     return State.values()[state.get()];
   }
 
-  /** The region's accumulated evaluated-batch count over every execution of the statement. */
+  /**
+   * The evaluated-batch count accumulated by every region with this region's key, over every
+   * execution of their statements.
+   */
   long batches() {
-    return batches.get();
+    return demand.batches();
   }
 
   /** Adds the worker's unreported batch delta and returns the new count. */
   long addBatches(long delta) {
-    return batches.addAndGet(delta);
+    return demand.addBatches(delta);
   }
 
-  /** The region's accumulated measured interpreted time over every execution of the statement. */
+  /** The measured interpreted time accumulated by every region with this region's key. */
   long nanos() {
-    return nanos.get();
+    return demand.nanos();
   }
 
   /** Adds the worker's unreported time delta and returns the new total. */
   long addNanos(long delta) {
-    return nanos.addAndGet(delta);
+    return demand.addNanos(delta);
+  }
+
+  /** The demand record of the region's key, shared with every region of that key. */
+  StageDemand.Record demand() {
+    return demand;
+  }
+
+  /** Index of the interpreted path in the path averages. */
+  static final int INTERPRETED = 0;
+
+  /** Index of the generated path in the path averages. */
+  static final int GENERATED = 1;
+
+  // Decaying sums of measured time and input rows per path. Each flush multiplies the path's sums
+  // by DECAY first, so the average follows a changed selectivity or a deoptimized stage.
+  private static final double DECAY = 0.9;
+  private final double[] pathNanos = new double[2];
+  private final double[] pathRows = new double[2];
+  // Read by every worker at every morsel boundary without the lock.
+  private volatile double interpretedAverage = Double.NaN;
+  private volatile double generatedAverage = Double.NaN;
+
+  /** Adds a worker's measured time and input rows on {@code path} since its last flush. */
+  synchronized void addPath(int path, long nanos, long rows) {
+    if (rows <= 0) {
+      return;
+    }
+    pathNanos[path] = pathNanos[path] * DECAY + nanos;
+    pathRows[path] = pathRows[path] * DECAY + rows;
+    double average = pathNanos[path] / pathRows[path];
+    if (path == INTERPRETED) {
+      interpretedAverage = average;
+    } else {
+      generatedAverage = average;
+    }
+  }
+
+  /** The decaying average nanoseconds per input row of {@code path}, or NaN before any sample. */
+  double average(int path) {
+    return path == INTERPRETED ? interpretedAverage : generatedAverage;
   }
 
   /** Resets the counts after a rejected request, so the next request waits another budget. */
   void resetBatches() {
-    batches.set(0);
-    nanos.set(0);
+    demand.reset();
   }
 
   /**
@@ -135,6 +182,9 @@ final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
     this.queueWaitNanos = queueWaitNanos;
     boolean bound = compilation.bind(outcome, options, status, queueWaitNanos);
     this.compileNanos = compilation.compileNanos;
+    if (bound && status != StageCache.Status.HIT) {
+      demand.newClass();
+    }
     if (bound) {
       published = compilation.stage;
       state.set(State.GENERATED.ordinal());

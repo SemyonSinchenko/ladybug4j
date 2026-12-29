@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -114,6 +115,11 @@ class OperatorStageTest {
     final boolean timed;
     final long budget;
     volatile boolean published;
+    // A measured binding: fixed path averages, and the shared morsel count.
+    boolean measured;
+    double interpretedAverage = Double.NaN;
+    double generatedAverage = Double.NaN;
+    final AtomicLong boundaries = new AtomicLong();
 
     FakeBinding(boolean timed, long budget) {
       this.timed = timed;
@@ -145,6 +151,21 @@ class OperatorStageTest {
     @Override
     public long nanoTime() {
       return ++clock.get()[0];
+    }
+
+    @Override
+    public boolean measured() {
+      return measured;
+    }
+
+    @Override
+    public long nextMorsel() {
+      return boundaries.incrementAndGet();
+    }
+
+    @Override
+    public double average(int path) {
+      return path == INTERPRETED ? interpretedAverage : generatedAverage;
     }
 
     @Override
@@ -215,7 +236,8 @@ class OperatorStageTest {
 
   @ParameterizedTest
   @ValueSource(ints = {1, 4})
-  void aPublishedStageIsAdoptedAtAMorselBoundaryAndTimeIsOneClockPairPerBatch(int threads) {
+  void aPublishedStageIsAdoptedAtAMorselBoundaryAndUntimedBatchesArePricedAtTheTimedAverage(
+      int threads) {
     Outcome interpreted = run(threads, StageBindings.NONE);
     // A budget of 10 ticks: one tick per interpreted batch, flushed per morsel (one batch each).
     FakeBinding binding = new FakeBinding(true, 10);
@@ -228,7 +250,7 @@ class OperatorStageTest {
     assertEquals(BATCHES, generated + interpretedBatches, "every batch ran on one path");
     assertTrue(generated > 0, "the published stage ran");
     assertTrue(interpretedBatches >= 10, "nothing was published before the budget");
-    // One clock pair per interpreted batch on a tick clock: exactly one tick each.
+    // A timed batch reads one tick on the tick clock; untimed batches are priced at that average.
     assertEquals(interpretedBatches, binding.measuredNanos.get());
     assertEquals(interpretedBatches, binding.measuredBatches.get());
     assertEquals(
@@ -240,5 +262,28 @@ class OperatorStageTest {
     // Each morsel is one batch, so a stage adopted at morsel m hashes morsels m, m+1, ... only:
     // the morsels it saw are exactly its generated batches, none before its adoption.
     assertEquals(generated, binding.morsels.size());
+  }
+
+  /**
+   * A measured binding whose generated path is slower runs interpreted, except every 32nd morsel of
+   * the binding, which explores the generated path and then switches back.
+   */
+  @Test
+  void aMeasuredBindingRunsTheFasterPathAndExploresTheOther() {
+    Outcome interpreted = run(1, StageBindings.NONE);
+    FakeBinding binding = new FakeBinding(false, 0);
+    binding.measured = true;
+    binding.interpretedAverage = 1;
+    binding.generatedAverage = 1_000;
+    Outcome adaptive = run(1, bound(binding));
+
+    assertEquals(interpreted.rows(), adaptive.rows());
+    QueryProfile profile = adaptive.profile();
+    long explored = binding.boundaries.get() / 32;
+    assertTrue(explored > 0, "the run had a 32nd morsel");
+    assertEquals(explored, profile.get(QueryProfile.Metric.GENERATED_BATCHES, SINK));
+    assertEquals(BATCHES - explored, profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, SINK));
+    // Every explored morsel but a last one switches back at the next boundary.
+    assertTrue(profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK) >= explored - 1);
   }
 }

@@ -18,15 +18,15 @@ A client session SHALL be opened either from a database path with engine options
 - **THEN** opening fails with `LBJ-client-open`, and no session or database stays open
 
 ### Requirement: Opening a session with engine options
-Opening a session from a path SHALL take exactly these primitive arguments, the current session-exposed options: memory budget in bytes; worker count, 0 meaning the engine default; codegen mode name, one of `INTERPRETED`, `EAGER`, `TIERED`, `ADAPTIVE`, `VERIFY` (eager compilation with scalar verification); names of built-in optimizer rules to switch on; names of built-in optimizer rules to switch off, empty keeping the rules on by default; spill directory, empty meaning spilling off; spill quota in bytes, 0 meaning none; whether the database shares the process budget. Every other engine option SHALL keep its default. The process budget is one shared budget ("Shared process budget" of common/memory) per JVM for the sessions opened with sharing: the first such open sizes it at its memory budget, and a later sharing open with another memory budget SHALL fail with `LBJ-client-invalid-argument` before any file is opened.
+Opening a session from a path SHALL take exactly these primitive arguments, the current session-exposed options: memory budget in bytes; worker count, 0 meaning the engine default; codegen mode name, one of `INTERPRETED` and `ADAPTIVE`; names of built-in optimizer rules to switch on; names of built-in optimizer rules to switch off, empty keeping the rules on by default; spill directory, empty meaning spilling off; spill quota in bytes, 0 meaning none; whether the database shares the process budget. Every other engine option SHALL keep its default. The process budget is one shared budget ("Shared process budget" of common/memory) per JVM for the sessions opened with sharing: the first such open sizes it at its memory budget, and a later sharing open with another memory budget SHALL fail with `LBJ-client-invalid-argument` before any file is opened.
 
 #### Scenario: Options are applied
 - **WHEN** a session is opened with a budget of 256 MiB, 2 workers, and mode `INTERPRETED`, and another with a worker count of 0
 - **THEN** the first database's memory status reports a budget of 268,435,456 bytes, its queries run with 2 workers, and no stage is compiled; the second's queries run with the engine's default worker count
 
 #### Scenario: Codegen modes
-- **WHEN** sessions are opened with mode `VERIFY` and with mode `ADAPTIVE`
-- **THEN** the first database compiles eagerly and verifies every compiled batch against the scalar evaluators, and the second runs in the engine's adaptive codegen mode
+- **WHEN** sessions are opened with mode `ADAPTIVE`, and with the modes `EAGER`, `TIERED` and `VERIFY`
+- **THEN** the first database runs in the engine's adaptive codegen mode, and the others fail with `LBJ-client-invalid-argument` naming `INTERPRETED, ADAPTIVE`
 
 #### Scenario: Spill options are applied
 - **WHEN** a session is opened with a writable spill directory and a quota of 1 GiB, and another with an empty spill directory

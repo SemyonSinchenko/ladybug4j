@@ -1,6 +1,6 @@
 # Proposal: Choose filter and probe order per morsel by measured time
 
-Status: draft stub. Codegen block, part 9 of 11 (the former draft 413, items 1-4; its item 5 is part 4
+Status: draft stub, approved by the maintainer (2026-12-29): the per-morsel choice is the plan. Codegen block, part 9 of 11 (the former draft 413, items 1-4; its item 5 is part 4
 and its row-order delta part 3). Needs parts 2, 3 and 7.
 
 Source: Schmidt, Neumann (TUM), "Efficiently Compiling Dynamic Code for Adaptive Query Processing"
@@ -53,6 +53,11 @@ Source: Schmidt, Neumann (TUM), "Efficiently Compiling Dynamic Code for Adaptive
    hash-join probes with flat keys, semi-mask checks, error-free filters. A step is reorderable only if
    its keys come from the pipeline input, it neither flattens a group another step reads nor changes
    multiplicity another step depends on, and it raises no error. The physical mapper marks the runs.
+5. **Projections after a later filter** (candidate, from [SML] §2.2, whose outer-product template
+   computes an expensive expression only where a sparse input is non-zero). In a region where a
+   projection step precedes a filter that does not read it, evaluate the projection only over the
+   rows the filter keeps. Only for projections that raise no error (error order stays as written).
+   Audit: count such regions in the corpora and their projection cost; close the item if none pays.
 
 ## Audit first
 

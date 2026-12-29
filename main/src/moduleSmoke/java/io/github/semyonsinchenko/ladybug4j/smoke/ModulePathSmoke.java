@@ -98,10 +98,10 @@ public final class ModulePathSmoke {
       check(
           ModuleLayer.boot().findModule("org.safere").isPresent() == generated,
           "the regex module is " + (generated ? "missing" : "resolved"));
-      publicApi(fixture, generated ? "EAGER" : "INTERPRETED");
+      publicApi(fixture, generated ? "ADAPTIVE" : "INTERPRETED");
       if (!generated) {
         try {
-          Database.open(fixture, DatabaseOptions.defaults().with("codegen", "EAGER")).close();
+          Database.open(fixture, DatabaseOptions.defaults().with("codegen", "ADAPTIVE")).close();
           throw new IllegalStateException("EAGER opened without the codegen module");
         } catch (ClientException refused) {
           check(
@@ -111,7 +111,7 @@ public final class ModulePathSmoke {
         regexRefused(fixture);
       }
       clientSession(fixture, generated);
-      answers = answers(fixture, generated ? "EAGER" : "INTERPRETED");
+      answers = answers(fixture, generated ? "ADAPTIVE" : "INTERPRETED");
     } catch (Throwable failure) {
       System.err.println("ModulePathSmoke: FAILED");
       failure.printStackTrace();
@@ -177,7 +177,7 @@ public final class ModulePathSmoke {
   }
 
   private static void clientSession(Path fixture, boolean generated) throws Exception {
-    String mode = generated ? "EAGER" : ClientSession.defaultCodegenMode();
+    String mode = generated ? "ADAPTIVE" : ClientSession.defaultCodegenMode();
     try (BufferAllocator consumer = new RootAllocator();
         ClientSession session =
             ClientSession.open(
@@ -201,9 +201,12 @@ public final class ModulePathSmoke {
       try (ArrowArrayStream profile = ArrowArrayStream.allocateNew(consumer)) {
         session.profile(handle, profile.memoryAddress());
         long batches = generatedBatches(consumer, profile);
+        // Adaptive mode runs a query this short interpreted; without the codegen module nothing
+        // can run generated.
+        check(batches == 0, "the profile reports " + batches + " generated batches");
         check(
-            generated ? batches > 0 : batches == 0,
-            "the profile reports " + batches + " generated batches");
+            ClientSession.defaultCodegenMode().equals(generated ? "ADAPTIVE" : "INTERPRETED"),
+            "the default codegen mode is " + ClientSession.defaultCodegenMode());
       }
       session.closeResult(handle);
     }

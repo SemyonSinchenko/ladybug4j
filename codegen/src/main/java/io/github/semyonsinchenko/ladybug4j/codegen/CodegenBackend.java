@@ -30,11 +30,15 @@ public final class CodegenBackend implements StageBackend {
   private final CodegenOptions options;
   private final StageCache cache;
   private final CompileService compileService;
+  private final StageDemand demand;
 
   /** A backend over {@code options}. */
   public CodegenBackend(CodegenOptions options) {
     this.options = options;
     this.cache = new StageCache(options.cacheCapacity());
+    // Demand records are a few longs each; keep four per cached class, so a key's demand survives
+    // its class's eviction and a burst of new keys.
+    this.demand = new StageDemand(4 * options.cacheCapacity());
     this.compileService =
         options.mode() == CodegenOptions.Mode.ADAPTIVE ? new CompileService(cache, options) : null;
   }
@@ -117,6 +121,11 @@ public final class CodegenBackend implements StageBackend {
     return cache;
   }
 
+  /** The compile demand by stage key of this database. */
+  StageDemand demand() {
+    return demand;
+  }
+
   /** The adaptive compile service, or {@code null} outside adaptive mode. */
   CompileService compileService() {
     return compileService;
@@ -140,6 +149,15 @@ public final class CodegenBackend implements StageBackend {
     if (compileService != null) {
       compileService.testClock(clock);
     }
+  }
+
+  /**
+   * Test seam: every class published from now on counts as warm at once, and workers always choose
+   * a published generated path instead of measuring, so a test can pin the switch. Production
+   * leaves it off; benchmarks use it to force the generated path.
+   */
+  public void testForceGenerated(boolean force) {
+    demand.forceGenerated(force);
   }
 
   /**

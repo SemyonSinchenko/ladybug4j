@@ -110,13 +110,14 @@ public record CodegenOptions(
   }
 
   /**
-   * Interpreted execution (no compilation), threshold 2, 256 cached classes, the {@link
-   * #HUGE_METHOD_LIMIT} bytecode budget, verification off. Eager, tiered, and verified compilation
-   * are opt-in through {@link #withMode} and {@link #withVerify}.
+   * Adaptive execution (interpreted until a region's measured time pays for a compile, then the
+   * faster of the two paths per morsel), threshold 2, 256 cached classes, the {@link
+   * #HUGE_METHOD_LIMIT} bytecode budget, verification off. Interpreted, eager, tiered, and verified
+   * compilation are chosen through {@link #withMode} and {@link #withVerify}.
    */
   public static CodegenOptions defaults() {
     return new CodegenOptions(
-        Mode.INTERPRETED,
+        Mode.ADAPTIVE,
         2,
         256,
         HUGE_METHOD_LIMIT,

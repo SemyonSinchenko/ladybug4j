@@ -22,7 +22,9 @@ import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTableS
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -1372,13 +1374,20 @@ class PipelineRuntimeTest {
   }
 
   @Test
-  void aSingleWorkerLimitIsDeterministicAndAPrefixOfTheUnlimitedPlan() {
+  void limitedRowsAreASubMultisetOfTheUnlimitedPlan() {
     List<List<Object>> unlimited = collect(limitedPlan(-1), ExecutionOptions.withThreads(1));
-    List<List<Object>> first = collect(limitedPlan(777), ExecutionOptions.withThreads(1));
-    List<List<Object>> second = collect(limitedPlan(777), ExecutionOptions.withThreads(1));
-    assertEquals(777, first.size());
-    assertEquals(first, second, "identical rows in identical order");
-    assertEquals(unlimited.subList(0, 777), first, "the first rows of the unlimited plan");
+    for (int threads : new int[] {1, 1, 4, 4}) {
+      List<List<Object>> limited = collect(limitedPlan(777), ExecutionOptions.withThreads(threads));
+      assertEquals(777, limited.size());
+      Map<List<Object>, Integer> remaining = new HashMap<>();
+      for (List<Object> row : unlimited) {
+        remaining.merge(row, 1, Integer::sum);
+      }
+      for (List<Object> row : limited) {
+        Integer left = remaining.merge(row, -1, Integer::sum);
+        assertTrue(left != null && left >= 0, row + " is not a row of the unlimited plan");
+      }
+    }
   }
 
   /** Source (50 batches of 100) → optional limit → result collector; no limit when negative. */

@@ -268,16 +268,21 @@ class OrderByOperatorTest {
   }
 
   @Test
-  void tiesKeepAppendOrderWithOneWorker() {
+  void tiedRowsWithOneWorkerAreAValidOrder() {
     List<Object[]> rows = new ArrayList<>();
     for (int i = 0; i < 500; i++) {
       rows.add(row((long) (i % 7), (long) i));
     }
     Source source = batched(List.of(INT64, INT64), rows, 64);
-    assertEquals(reference(rows, Key.asc(0, 0)), rows(sort(source, Key.asc(0, 0)), 1));
+    assertTieEquivalent(
+        reference(rows, Key.asc(0, 0)), 0, Long.MAX_VALUE, rows(sort(source, Key.asc(0, 0)), 1), 0);
     Source small = batched(List.of(INT64, INT64), rows.subList(0, 40), 10);
-    assertEquals(
-        reference(rows.subList(0, 40), Key.desc(0, 0)), rows(sort(small, Key.desc(0, 0)), 1));
+    assertTieEquivalent(
+        reference(rows.subList(0, 40), Key.desc(0, 0)),
+        0,
+        Long.MAX_VALUE,
+        rows(sort(small, Key.desc(0, 0)), 1),
+        0);
   }
 
   /** Seeded rows of every key type with nulls, ties, and long strings sharing prefixes. */
@@ -434,13 +439,17 @@ class OrderByOperatorTest {
   }
 
   @Test
-  void singleWorkerOrderIsStableAcrossRuns() {
+  void repeatedOneWorkerRunsAreValidOrdersUpToTies() {
     List<Object[]> rows = mixedRows(11, 5_000);
     Source source = batched(List.of(BOOL, INT64, DATE, STRING, INT64), rows, 700);
     PhysicalPlan plan = sort(source, Key.asc(0, 0));
-    assertEquals(rows(plan, 1), rows(plan, 1));
+    List<String> full = reference(rows, Key.asc(0, 0));
     PhysicalPlan top = OrderByTestPlans.topK(source, 3, 20, Key.desc(0, 2));
-    assertEquals(rows(top, 1), rows(top, 1));
+    List<String> fullDescending = reference(rows, Key.desc(0, 2));
+    for (int run = 0; run < 2; run++) {
+      assertTieEquivalent(full, 0, Long.MAX_VALUE, rows(plan, 1), 0);
+      assertTieEquivalent(fullDescending, 3, 20, rows(top, 1), 2);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
@@ -10,16 +11,26 @@ import java.util.List;
 
 /**
  * The worker-local state of one adaptive region: the region's scalar operator states over a {@link
- * HandOffTap}, the batch counting that feeds the adaptive trigger, and the switch to an adopt-mode
- * {@link GeneratedRegionState} at a morsel boundary.
+ * HandOffTap}, the measurements that feed the adaptive trigger and the path choice, and the
+ * switches between the scalar chain and an adopt-mode {@link GeneratedRegionState} at morsel
+ * boundaries, in both directions.
  *
- * <p>The interpreted path counts each batch it evaluates and measures the time the region's own
- * operators spend on it: one clock read pair per batch around the scalar chain, minus the time the
- * tap spent pulling the input. It adds the unreported deltas to the region's shared totals once per
- * morsel or per 1 024 batches, so no shared write happens per batch, and requests compilation once
- * the time reaches the adaptive time budget. The switch happens at most once per worker and region,
- * never inside a morsel. In verification mode the scalar chain keeps driving and a dry generated
- * state is compared on every later batch.
+ * <p>One call in {@link #TIME_EVERY} per path is timed: a clock read pair around the current path,
+ * minus the time the tap spent pulling the input, and the input rows of the batches it pulled. The
+ * time per input row comes from the timed calls; in the path's total time every untimed call is
+ * priced at the worker's average timed call. Untimed calls read no clock and count no rows. The
+ * worker adds its unreported deltas to the region's shared totals at a morsel boundary or once per
+ * 1 024 batches, so no shared write happens per batch. The interpreted time is the compile demand
+ * of the region's key; once it reaches the adaptive time budget, compilation is requested once.
+ *
+ * <p>A published stage starts cold. While its key's class is not warm, the worker stays interpreted
+ * and, at a morsel boundary, evaluates the boundary batch on a dry generated state a few times,
+ * whose results are discarded; the time this costs is bounded by a share of the key's interpreted
+ * time. Once the class is warm, the worker picks the path with the lower average time per input row
+ * (with a margin, so equal paths do not alternate), and runs every 32nd morsel of the key (over
+ * every worker and execution) on the other path so both averages stay current. Switches happen only
+ * at morsel boundaries, never inside a morsel. In verification mode the scalar chain keeps driving
+ * and a dry generated state is compared on every later batch.
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); {@link #close()} closes the generated
  * states first, then the scalar states in reverse order, exactly once.
@@ -27,6 +38,31 @@ import java.util.List;
 final class AdaptiveRegionState implements OperatorLocalState {
 
   private static final int FLUSH_BATCHES = 1_024;
+
+  /** Every this-many morsels run on the path that is currently slower. */
+  static final int EXPLORE_EVERY = 32;
+
+  /**
+   * One call of this many per path is timed (the first always is): batches of a few rows would
+   * otherwise pay several clock reads each. Time per row comes from the timed calls; a path's total
+   * time prices every untimed call at the worker's average timed call.
+   */
+  static final int TIME_EVERY = 16;
+
+  /** The relative gain a path needs over the current one before a worker switches to it. */
+  static final double SWITCH_MARGIN = 0.10;
+
+  /** Warm-up evaluations of one boundary batch, at most. */
+  private static final int WARM_RUNS_PER_QUANTUM = 64;
+
+  /** A warm-up quantum stops once it spent this long. */
+  private static final long WARM_QUANTUM_NANOS = 2_000_000L;
+
+  /**
+   * The foreground warm-up time of a key is at most this share of the interpreted time its regions
+   * spent, so a short query never pays for a warm-up it cannot use.
+   */
+  static final double WARM_SHARE = 0.25;
 
   private final AdaptiveRegionStage stage;
   private final AdaptiveRegion region;
@@ -39,20 +75,33 @@ final class AdaptiveRegionState implements OperatorLocalState {
   private final CompileService service;
   private final int firstOperator;
   private final int pipeline;
+  private final DataChunk[] domainChunks;
 
   private GeneratedRegionState generated;
   private GeneratedRegionState dry;
+  private GeneratedRegionState warmer;
 
   /** The fused update of the sink this region feeds, or {@code null}. */
   private FusedAggregateUpdate fusedUpdate;
 
   private OperatorLocalState current;
+  private int path = AdaptiveRegion.INTERPRETED;
   private final java.util.function.LongSupplier clock;
   private final long budgetNanos;
   private long localBatches;
   private long reportedBatches;
   private long localNanos;
   private long reportedNanos;
+  // Per path, since the last flush: time and input rows of the timed calls, all calls, timed calls.
+  private final long[] pathNanos = new long[2];
+  private final long[] pathRows = new long[2];
+  private final long[] windowCalls = new long[2];
+  private final long[] windowTimed = new long[2];
+  // Per path, every call so far: the sampling schedule; every timed call and its time, the average
+  // that prices untimed calls.
+  private final long[] pathCalls = new long[2];
+  private final long[] totalTimed = new long[2];
+  private final long[] totalNanos = new long[2];
   private boolean closed;
 
   AdaptiveRegionState(
@@ -77,6 +126,11 @@ final class AdaptiveRegionState implements OperatorLocalState {
     // A harness without a compile service measures with the system clock.
     this.clock = service == null ? System::nanoTime : service.clock();
     this.budgetNanos = options.adaptiveTimeBudget().toNanos();
+    List<Integer> domains = region.compilation.ir.domains();
+    this.domainChunks = new DataChunk[domains.size()];
+    for (int d = 0; d < domains.size(); d++) {
+      domainChunks[d] = worker.chunk(domains.get(d));
+    }
   }
 
   /** Sets the fused update the adopted generated state attaches to; before {@link #start()}. */
@@ -89,7 +143,15 @@ final class AdaptiveRegionState implements OperatorLocalState {
     return clock;
   }
 
-  /** Starts the worker on the published path, or on the scalar chain when nothing is published. */
+  /** The path the worker currently runs. */
+  int path() {
+    return path;
+  }
+
+  /**
+   * Starts the worker on the path the region's measurements choose, or on the scalar chain when
+   * nothing is published or the published class is not warm yet.
+   */
   void start() {
     GeneratedRegionStage published = region.published();
     if (published == null) {
@@ -97,7 +159,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
     }
     if (verify()) {
       tap.verifying(startVerification());
-    } else {
+    } else if (choose() == AdaptiveRegion.GENERATED) {
       adopt(published);
     }
   }
@@ -106,13 +168,20 @@ final class AdaptiveRegionState implements OperatorLocalState {
   public boolean getNextTuple() {
     while (true) {
       boolean produced;
+      int running = path;
+      boolean timed = (pathCalls[running]++ & (TIME_EVERY - 1)) == 0;
+      windowCalls[running]++;
+      tap.timed(timed);
       try {
-        if (current == scalarLast) {
+        if (timed) {
           long start = clock.getAsLong();
           produced = current.getNextTuple();
           long own = clock.getAsLong() - start - tap.takeInputNanos();
+          windowTimed[running]++;
+          totalTimed[running]++;
           if (own > 0) {
-            localNanos += own;
+            pathNanos[running] += own;
+            totalNanos[running] += own;
           }
         } else {
           produced = current.getNextTuple();
@@ -131,11 +200,12 @@ final class AdaptiveRegionState implements OperatorLocalState {
       }
       if (tap.handOff()) {
         tap.clearHandOff();
-        if (switchToGenerated()) {
+        if (tap.wanted() == AdaptiveRegion.GENERATED) {
+          // When the adopt mode rejects the installed layout, the stashed batch runs interpreted.
+          switchToGenerated();
           continue;
         }
-        // The adopt mode rejected the installed layout: the stashed batch runs interpreted.
-        interpretedBatch();
+        switchToInterpreted();
         continue;
       }
       // The last morsel's delta has no following boundary: add it once as the region ends.
@@ -144,21 +214,143 @@ final class AdaptiveRegionState implements OperatorLocalState {
     }
   }
 
-  /** The region's flush point at a morsel boundary; called by the tap before it reads the stage. */
-  void morselBoundary() {
+  /**
+   * The region's flush point at a morsel boundary, called by the tap before it reads the stage;
+   * returns the path the next morsel should run.
+   */
+  int morselBoundary() {
     flush();
+    return choose();
   }
 
-  /** One batch was evaluated by the scalar operator chain. */
-  void interpretedBatch() {
+  /** The path the next morsel runs: interpreted until a warm stage measures faster. */
+  private int choose() {
+    GeneratedRegionStage published = region.published();
+    if (published == null || verify()) {
+      return AdaptiveRegion.INTERPRETED;
+    }
+    if (region.demand().forced()) {
+      return AdaptiveRegion.GENERATED;
+    }
+    if (!region.demand().warm()) {
+      return AdaptiveRegion.INTERPRETED;
+    }
+    long morsels = region.demand().nextMorsel();
+    double interpreted = region.average(AdaptiveRegion.INTERPRETED);
+    double generatedAverage = region.average(AdaptiveRegion.GENERATED);
+    if (Double.isNaN(generatedAverage)) {
+      generatedAverage = region.demand().warmNanosPerRow();
+    }
+    int best;
+    if (Double.isNaN(generatedAverage)) {
+      best = AdaptiveRegion.GENERATED;
+    } else if (Double.isNaN(interpreted)) {
+      best = AdaptiveRegion.INTERPRETED;
+    } else if (generatedAverage <= interpreted * (1 - SWITCH_MARGIN)) {
+      best = AdaptiveRegion.GENERATED;
+    } else if (interpreted <= generatedAverage * (1 - SWITCH_MARGIN)) {
+      best = AdaptiveRegion.INTERPRETED;
+    } else {
+      best = path;
+    }
+    if (morsels % EXPLORE_EVERY == 0) {
+      return 1 - best;
+    }
+    return best;
+  }
+
+  /**
+   * Warms a published, cold stage on the batch the tap just pulled: a few dry evaluations whose
+   * results are discarded, while the foreground warm-up time of the key stays within its share of
+   * the key's interpreted time. Called by the tap at a morsel boundary on the interpreted path.
+   */
+  void warmUp() {
+    GeneratedRegionStage published = region.published();
+    StageDemand.Record demand = region.demand();
+    if (published == null || verify() || demand.warm()) {
+      return;
+    }
+    if (demand.warmNanos() > WARM_SHARE * demand.nanos()) {
+      return;
+    }
+    long rows = inputRows();
+    if (rows == 0) {
+      return;
+    }
+    if (warmer == null) {
+      warmer = new GeneratedRegionState(published, worker, null, false);
+    }
+    int runs = 0;
+    long start = clock.getAsLong();
+    long elapsed = 0;
+    try {
+      while (runs < WARM_RUNS_PER_QUANTUM && elapsed < WARM_QUANTUM_NANOS) {
+        warmer.evaluateBatch();
+        runs++;
+        elapsed = clock.getAsLong() - start;
+      }
+    } catch (ExpressionEvaluationException ignored) {
+      // The batch fails; the scalar chain raises the failure in its own order.
+      runs++;
+      elapsed = clock.getAsLong() - start;
+    }
+    profile.add(QueryProfile.Metric.WARMUP_RUNS, firstOperator, runs);
+    profile.add(QueryProfile.Metric.WARMUP_NANOS, firstOperator, elapsed);
+    demand.recordWarmUp(runs, rows, elapsed, clock.getAsLong());
+  }
+
+  /** The input rows of the batch the tap just pulled, over the region's row domains. */
+  long inputRows() {
+    if (domainChunks.length == 0) {
+      // A region over flat values only evaluates one row per batch.
+      return 1;
+    }
+    long rows = 0;
+    for (DataChunk chunk : domainChunks) {
+      rows += chunk.state().selection().selectedCount();
+    }
+    return rows;
+  }
+
+  /** One batch was evaluated by the scalar operator chain, in a timed call when {@code timed}. */
+  void interpretedBatch(boolean timed) {
     localBatches++;
+    if (timed) {
+      pathRows[AdaptiveRegion.INTERPRETED] += inputRows();
+    }
     profile.add(QueryProfile.Metric.INTERPRETED_BATCHES, firstOperator, 1);
     if (localBatches - reportedBatches >= FLUSH_BATCHES) {
       flush();
     }
   }
 
+  /** One batch was evaluated by the generated stage, in a timed call when {@code timed}. */
+  void generatedBatch(boolean timed) {
+    if (timed) {
+      pathRows[AdaptiveRegion.GENERATED] += inputRows();
+    }
+  }
+
   private void flush() {
+    for (int p = 0; p < 2; p++) {
+      if (windowCalls[p] == 0 || totalTimed[p] == 0) {
+        continue;
+      }
+      long untimed = windowCalls[p] - windowTimed[p];
+      long scaled = pathNanos[p] + untimed * totalNanos[p] / totalTimed[p];
+      if (pathRows[p] > 0) {
+        region.addPath(p, pathNanos[p], pathRows[p]);
+      }
+      if (p == AdaptiveRegion.GENERATED) {
+        profile.add(QueryProfile.Metric.GENERATED_REGION_NANOS, firstOperator, scaled);
+      } else {
+        localNanos += scaled;
+      }
+      pathNanos[p] = 0;
+      pathRows[p] = 0;
+      windowCalls[p] = 0;
+      windowTimed[p] = 0;
+    }
     long delta = localBatches - reportedBatches;
     if (delta <= 0) {
       return;
@@ -209,14 +401,33 @@ final class AdaptiveRegionState implements OperatorLocalState {
     return false;
   }
 
+  /**
+   * Switches this worker back to the scalar chain; the generated state stays for a later morsel.
+   */
+  private void switchToInterpreted() {
+    current = scalarLast;
+    path = AdaptiveRegion.INTERPRETED;
+    if (fusedUpdate != null) {
+      fusedUpdate.detach();
+    }
+    tap.path(AdaptiveRegion.INTERPRETED);
+    profile.add(QueryProfile.Metric.SWITCHED_BACK, firstOperator, 1);
+  }
+
   private boolean adopt(GeneratedRegionStage published) {
     try {
-      generated = new GeneratedRegionState(published, worker, tap, true, true);
+      if (generated == null || generated.plan() != published) {
+        if (generated != null) {
+          generated.close();
+        }
+        generated = new GeneratedRegionState(published, worker, tap, true, true);
+      }
       current = generated;
+      path = AdaptiveRegion.GENERATED;
       if (fusedUpdate != null) {
         fusedUpdate.attach(generated);
       }
-      tap.startedGenerated();
+      tap.path(AdaptiveRegion.GENERATED);
       return true;
     } catch (GeneratedRegionState.LayoutMismatch mismatch) {
       profile.recordSwitchFailure(firstOperator, mismatch.getMessage());
@@ -293,6 +504,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
     if (dry != generated) {
       failure = close(dry, failure);
     }
+    failure = close(warmer, failure);
     for (int i = scalar.size() - 1; i >= 0; i--) {
       failure = close(scalar.get(i), failure);
     }

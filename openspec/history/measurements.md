@@ -3012,3 +3012,31 @@ Laptop, 16 workers, warm, mean over 5 bindings, min of 3 rounds of 5; base = the
 
 Without the earlier-part exclusion: ic14 276 ms, bi14 182 ms (20-million-row probe). Scope: one laptop session; AWS and SF1 not run.
 
+
+### 411-1 — C2 of generated stage methods (2026-12-29)
+Scope: AWS c7i.4xlarge host C, C1E/C6 disabled, Temurin 25.0.4.1; 1 worker on CPUs 2,3; one fork per query, warm-up 10-30 s, 10+ runs; JFR `jdk.Compilation` (threshold 0), `jdk.Deoptimization`, `ladybug4j.RegionCompile`; tree before the 411 changes; one session, smoke scale, not a gate. Values are min / median / max over the forks that defined a generated class; "first C2" is from the stage's definition to the first level-4 compilation of a method of a `codegen.generated` class.
+
+| Set, mode | Forks | Classes per query | C2 time of one stage method | First C2 after definition | Deopts |
+|---|---|---|---|---|---|
+| LDBC SF1, eager | 25 | 1 / 1 / 3 | 0.3 / 7.2 / 30.8 ms | 0.61 / 1.42 / 15.4 s | 0 |
+| LDBC SF1, adaptive (before 411) | 29 | 1 / 2 / 5 | 0.3 / 6.9 / 32.5 ms | 0.12 / 2.33 / 15.8 s | 0 |
+| temporal-medium, eager | 28 | 1 / 2 / 6 | 0.2 / 8.5 / 130 ms | 0.20 / 0.92 / 4.65 s | 0 |
+| temporal-medium, adaptive (before 411) | 30 | 1 / 3 / 7 | 0.2 / 8.3 / 111 ms | 0.13 / 1.19 / 5.44 s | 0 |
+| scenario-medium, eager | 46 (5 without a C2) | 1 / 1 / 17 | 0.2 / 8.7 / 66 ms | 0.22 / 0.60 / 4.44 s | 0 |
+| scenario-medium, adaptive (before 411) | 47 (5 without a C2) | 1 / 1 / 17 | 0.2 / 8.7 / 56 ms | 0.13 / 0.66 / 3.97 s | 0 |
+| types-medium core, eager | 52 (3 without a C2) | 1 / 1 / 3 | 0.3 / 13.1 / 37 ms | 0.31 / 0.70 / 2.08 s | 0 |
+
+### 411-10 — adaptive default gate, run 3 (2026-12-29)
+Scope: AWS c7i.4xlarge (Xeon 8488C), C1E/C6 off, Temurin 25.0.4.1; one session per host; 1 worker on CPUs 2,3 and 8 workers on 0-15; warm (10-30 s warm-up, 10+ runs, 3-20 s measured); one fork per query per cell and round; ratio = geomean of per-query medians of round medians; "base" = the tree before 411-5/6/7/10, "new" = the tree with them. Not the maintainer's matrix (no SF0.1, no cold cells, one fork).
+
+| Set | new adaptive / new interpreted | new adaptive / base adaptive | base adaptive / base interpreted | eager / interpreted | 8 workers: adaptive / interpreted | noise twin |
+|---|---|---|---|---|---|---|
+| LSQB SF1 (9 queries) | 1.007 | 0.998 | 1.015 | 1.015 | 1.017 (q5 1.10) | 1.009 |
+| LDBC SF1 (30 queries), round 1 | 0.996 | 0.999 | 1.015 | 0.987 | 1.009 | 1.002 |
+| LDBC SF1, round 2, adjacent cells only | 1.002 | - | - | 0.982 | 0.999 | - |
+| Temporal medium (30 queries), round 2 | 0.813 | 0.982 | 0.831 | 0.824 | 0.836 | 0.999 |
+| Types medium (96 queries), round 1 | 0.910 | 0.997 | 0.910 | 0.910 (second host) | 0.922 (second host) | - |
+| Fan-out grid (24 queries), 4 rounds | 0.874 | 0.996 | - | 0.877 | - | - |
+| Scenario (49 queries), 1 round, drift-corrected estimate | ~0.85 (raw 0.818) | ~0.975 (raw 1.008) | ~0.91 (raw 0.876) | ~0.83 (raw 0.858) | ~0.92 (raw 0.890) | 1.176 (drift) |
+
+LDBC round 2 drifted 10-15 % after 05:40Z (noise twin included), so only adjacent cells are compared there; temporal round 1 drifted the other way and is not used. Types at 8 workers: `*-filter-10` lose 10-32 % (f 1.32, d 1.19, dn 1.17, u16 1.15, i16 1.13, i128 1.11, u32 1.10; i64 0.70): the scan's generated predicate always runs in adaptive mode; the interpreted dense kernel costs about a third less per execution at 8 workers than at 1 (cause not found). Scenario needs a rerun on a host without drift.

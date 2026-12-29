@@ -742,11 +742,9 @@ public final class StageIR {
       switch (node.op()) {
         case COLUMN -> out.append(" i").append(node.column());
         case LITERAL -> out.append(" s").append(node.slot());
-        case PARAMETER ->
-            out.append(" s")
-                .append(node.slot())
-                .append(" p")
-                .append(slots.get(node.slot()).parameter());
+        // The parameter index stays out of the key: the class reads a parameter slot as it reads
+        // a literal slot, and each bound region fills its slots from its own IR.
+        case PARAMETER -> out.append(" s").append(node.slot());
         case CALL -> {
           KernelDescriptor kernel = node.kernel();
           out.append(' ')

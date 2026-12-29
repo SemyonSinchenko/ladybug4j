@@ -49,7 +49,7 @@ A null key value SHALL sort after every non-null value of that key when the key 
 - **THEN** the result is `(5, 0)`, `(null, 1)`, `(null, 2)`
 
 ### Requirement: Tie contract
-Rows whose order keys are all equal are tied. Any arrangement of tied rows SHALL be correct, and a cut by `SKIP` or `LIMIT` through a tied run SHALL be correct with any members of that run. Tests and oracle comparisons SHALL accept every valid arrangement. With one worker, repeated runs SHALL give the same sequence; with several workers, results SHALL be valid orders equal to the single-worker result up to tied rows.
+Rows whose order keys are all equal are tied. Any arrangement of tied rows SHALL be correct, and a cut by `SKIP` or `LIMIT` through a tied run SHALL be correct with any members of that run. Tests and oracle comparisons SHALL accept every valid arrangement. With any number of workers, including one, repeated runs MAY arrange tied rows differently; every result SHALL be a valid order, equal to the others up to tied rows.
 
 #### Scenario: Ties in a full sort
 - **WHEN** a result holds several rows with equal keys and different payloads
@@ -61,7 +61,7 @@ Rows whose order keys are all equal are tied. Any arrangement of tied rows SHALL
 
 #### Scenario: Worker sweep
 - **WHEN** an ordered query with ties runs twice with one worker, and a full sort and a top-k over string and integer keys with ties run with 1 and 4 workers
-- **THEN** both single-worker runs list identical rows in identical order, and every result is a valid order equal to the others up to tied rows
+- **THEN** every result is a valid order equal to the others up to tied rows
 
 ### Requirement: Skip and limit window
 An order-by with a skip `s` and a limit `l` SHALL return rows `s` to `s + l − 1` of a valid full order of its input, or fewer when the input is shorter; a limit of 0 returns no row, and a skip without a limit every row from `s` on, whether the plan uses a top-k or a full sort. `SKIP` and `LIMIT` SHALL count result rows after expansion: a sorted row with an unflat payload group of `n` selected tuples and multiplicity `m` counts as `n × m` rows, and a window boundary inside it cuts its tuples.

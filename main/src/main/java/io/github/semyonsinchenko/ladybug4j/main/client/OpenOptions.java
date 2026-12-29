@@ -126,10 +126,7 @@ public final class OpenOptions {
     }
     return switch (mode) {
       case INTERPRETED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED);
-      case EAGER -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER);
-      case TIERED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED);
       case ADAPTIVE -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.ADAPTIVE);
-      case VERIFY -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true);
     };
   }
 
@@ -253,13 +250,13 @@ public final class OpenOptions {
       String storageProvider,
       boolean discover) {}
 
-  /** The code generation modes a client opens with; names are exact and case-sensitive. */
+  /**
+   * The code generation modes a client opens with; names are exact and case-sensitive. Eager and
+   * tiered compilation and verification are execution options of tests and benchmarks only.
+   */
   private enum OpenMode {
     INTERPRETED,
-    EAGER,
-    TIERED,
-    ADAPTIVE,
-    VERIFY;
+    ADAPTIVE;
 
     static OpenMode named(String name) {
       for (OpenMode mode : values()) {
@@ -271,7 +268,7 @@ public final class OpenOptions {
           ClientErrorCodes.INVALID_ARGUMENT,
           "codegen mode "
               + (name == null ? "null" : "'" + name + "'")
-              + " is not one of INTERPRETED, EAGER, TIERED, ADAPTIVE, VERIFY");
+              + " is not one of INTERPRETED, ADAPTIVE");
     }
   }
 }

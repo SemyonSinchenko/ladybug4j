@@ -32,6 +32,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -363,14 +364,26 @@ class PipelineExecutionTest {
   }
 
   @Test
-  void oneWorkerListsRowsInTheSameOrderEveryRun() {
+  void unorderedRunsHoldTheSameMultisetWithOneAndFourWorkers() {
     try (PipelineFixture fixture = PipelineFixture.open(nodeScanDatabase("scan-multi-group-db"))) {
       NodeTable big = fixture.nodeTables.values().iterator().next();
       PhysicalPlan plan = fixture.map("MATCH (n:big) RETURN n." + big.columnName(0));
       List<List<Object>> first = fixture.execute(plan, 1).rows();
-      assertEquals(first, fixture.execute(plan, 1).rows());
       assertEquals(big.cardinality(), first.size());
+      Map<List<Object>, Integer> expected = rowCounts(first);
+      for (int threads : new int[] {1, 4, 4}) {
+        assertEquals(
+            expected, rowCounts(fixture.execute(plan, threads).rows()), threads + " workers");
+      }
     }
+  }
+
+  private static Map<List<Object>, Integer> rowCounts(List<List<Object>> rows) {
+    Map<List<Object>, Integer> counts = new HashMap<>();
+    for (List<Object> row : rows) {
+      counts.merge(row, 1, Integer::sum);
+    }
+    return counts;
   }
 
   @Test

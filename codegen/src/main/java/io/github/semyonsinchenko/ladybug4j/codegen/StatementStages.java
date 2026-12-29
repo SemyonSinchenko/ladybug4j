@@ -86,7 +86,8 @@ public final class StatementStages implements StageBackend.Prepared {
           continue;
         }
         region.key = region.key(backend.options());
-        AdaptiveRegion adaptiveRegion = new AdaptiveRegion(region, backend.options());
+        AdaptiveRegion adaptiveRegion =
+            new AdaptiveRegion(region, backend.options(), backend.demand().of(region.key));
         StageCompiler.Outcome hit = backend.cache().peek(region.key);
         if (hit != null) {
           adaptiveRegion.finished(hit, 0, StageCache.Status.HIT);
@@ -109,7 +110,11 @@ public final class StatementStages implements StageBackend.Prepared {
         }
         AdaptiveOperator adaptiveOperator =
             new AdaptiveOperator(
-                operator, backend.compileService(), backend.cache(), backend.options());
+                operator,
+                backend.compileService(),
+                backend.cache(),
+                backend.options(),
+                backend.demand());
         operatorStages.put(operator.operatorId, adaptiveOperator);
         live.put(operator.operatorId, adaptiveOperator);
       }

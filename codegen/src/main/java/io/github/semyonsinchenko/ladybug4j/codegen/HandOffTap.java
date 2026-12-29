@@ -5,11 +5,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 
 /**
- * The tap between an adaptive region's input and its scalar operators. It forwards a batch, and
- * once per morsel it lets the region flush its batch count, request compilation, and look at the
- * published stage. When a stage is published and the worker is still interpreted, the batch is
- * stashed, the scalar chain is unwound with {@code false}, and the region replays the batch into
- * the adopt-mode generated state, so every batch of a morsel runs on one path.
+ * The tap between an adaptive region's input and its current path (the scalar operators or the
+ * adopt-mode generated state). It forwards a batch, and once per morsel it lets the region flush
+ * its measurements, request compilation, warm a cold stage, and choose the path of the morsel. When
+ * the chosen path is not the running one, the batch is stashed, the running path is unwound with
+ * {@code false}, and the region replays the batch into the other path, so every batch of a morsel
+ * runs on one path.
  *
  * <p>In verification mode the scalar chain keeps driving: the tap evaluates the dry generated state
  * on every batch after the switch and the region compares the outcomes.
@@ -24,7 +25,8 @@ final class HandOffTap implements OperatorLocalState {
   private long lastMorsel;
   private boolean stashed;
   private boolean handOff;
-  private boolean switched;
+  private int path = AdaptiveRegion.INTERPRETED;
+  private int wanted = AdaptiveRegion.INTERPRETED;
   private boolean disabled;
   private GeneratedRegionState dry;
   private boolean pending;
@@ -32,6 +34,7 @@ final class HandOffTap implements OperatorLocalState {
   private ExpressionEvaluationException error;
   private java.util.function.LongSupplier clock;
   private long inputNanos;
+  private boolean timed = true;
 
   HandOffTap(WorkerContext worker, OperatorLocalState input) {
     this.worker = worker;
@@ -50,18 +53,28 @@ final class HandOffTap implements OperatorLocalState {
     return taken;
   }
 
-  /** Whether the scalar chain was unwound to hand the stashed batch to the generated state. */
+  /** Whether the running path was unwound to hand the stashed batch to the other path. */
   boolean handOff() {
     return handOff;
+  }
+
+  /** The path the stashed batch of a hand-off is for. */
+  int wanted() {
+    return wanted;
   }
 
   void clearHandOff() {
     handOff = false;
   }
 
-  /** The worker starts generated from its first batch; the tap forwards without checking. */
-  void startedGenerated() {
-    switched = true;
+  /** Whether the region times its current call: the tap reads the clock only then. */
+  void timed(boolean timed) {
+    this.timed = timed;
+  }
+
+  /** The worker runs {@code path} from the next batch on. */
+  void path(int path) {
+    this.path = path;
   }
 
   /** Starts verification from the next batch on, over {@code dry}. */
@@ -78,31 +91,42 @@ final class HandOffTap implements OperatorLocalState {
   public boolean getNextTuple() {
     if (stashed) {
       stashed = false;
+      countBatch();
       return true;
     }
-    if (switched) {
-      return input.getNextTuple();
+    boolean pulled;
+    if (timed) {
+      long start = clock.getAsLong();
+      pulled = input.getNextTuple();
+      inputNanos += clock.getAsLong() - start;
+    } else {
+      pulled = input.getNextTuple();
     }
-    long start = clock.getAsLong();
-    boolean pulled = input.getNextTuple();
-    inputNanos += clock.getAsLong() - start;
     if (!pulled) {
       return false;
     }
     long morsel = worker.morselCount();
     if (morsel != lastMorsel) {
       lastMorsel = morsel;
-      state.morselBoundary();
+      int next = state.morselBoundary();
       if (!disabled) {
-        if (state.published() != null) {
-          if (state.verify()) {
-            if (dry == null) {
-              dry = state.startVerification();
-            }
+        if (state.verify()) {
+          if (dry == null && state.published() != null) {
+            dry = state.startVerification();
+          }
+        } else if (next != path) {
+          stashed = true;
+          handOff = true;
+          wanted = next;
+          return false;
+        } else if (path == AdaptiveRegion.INTERPRETED) {
+          if (timed) {
+            long warmStart = clock.getAsLong();
+            state.warmUp();
+            // The warm-up is reported apart, so it is excluded from the region's time.
+            inputNanos += clock.getAsLong() - warmStart;
           } else {
-            stashed = true;
-            handOff = true;
-            return false;
+            state.warmUp();
           }
         }
       }
@@ -110,8 +134,16 @@ final class HandOffTap implements OperatorLocalState {
     if (dry != null) {
       return evaluateDry();
     }
-    state.interpretedBatch();
+    countBatch();
     return true;
+  }
+
+  private void countBatch() {
+    if (path == AdaptiveRegion.INTERPRETED) {
+      state.interpretedBatch(timed);
+    } else {
+      state.generatedBatch(timed);
+    }
   }
 
   private boolean evaluateDry() {
@@ -126,7 +158,7 @@ final class HandOffTap implements OperatorLocalState {
       passed = false;
     }
     pending = true;
-    state.interpretedBatch();
+    state.interpretedBatch(timed);
     return true;
   }
 

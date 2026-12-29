@@ -137,10 +137,9 @@ OPTIONS: tuple[CliOption, ...] = (
         "--codegen",
         "MODE",
         f"query execution mode: {', '.join(CODEGEN_MODES)}",
-        "interpreted",
+        "adaptive",
         "database codegen mode (adaptive compiles a part in the background once it has run long"
-        " enough and switches to it while the query runs; verify is eager compilation with scalar"
-        " verification)",
+        " enough and uses the faster of the compiled and the interpreted form while the query runs)",
         _one_of("--codegen", CODEGEN_MODES),
     ),
     CliOption(

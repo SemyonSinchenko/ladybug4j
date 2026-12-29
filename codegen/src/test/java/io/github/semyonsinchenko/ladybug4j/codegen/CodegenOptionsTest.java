@@ -12,7 +12,7 @@ class CodegenOptionsTest {
   @Test
   void theDefaultsNameTheMeasuredTimeTrigger() {
     CodegenOptions options = CodegenOptions.defaults();
-    assertEquals(CodegenOptions.Mode.INTERPRETED, options.mode(), "interpreted stays the default");
+    assertEquals(CodegenOptions.Mode.ADAPTIVE, options.mode(), "adaptive is the default");
     assertEquals(CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET, options.adaptiveTimeBudget());
     assertEquals(Duration.ofMillis(200), options.adaptiveTimeBudget());
     assertEquals(1, options.compileThreads());
@@ -49,6 +49,6 @@ class CodegenOptionsTest {
     assertEquals(Duration.ZERO, options.withAdaptiveTimeBudget(Duration.ZERO).adaptiveTimeBudget());
     assertEquals(2, options.compileThreads());
     assertEquals(3, options.compileQueueCapacity());
-    assertEquals(CodegenOptions.Mode.INTERPRETED, options.mode());
+    assertEquals(CodegenOptions.Mode.ADAPTIVE, options.mode());
   }
 }

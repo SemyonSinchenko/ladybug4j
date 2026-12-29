@@ -13,18 +13,17 @@ from ._memory import parse_size
 from .errors import Ladybug4jError
 
 
-CODEGEN_MODES = ("interpreted", "eager", "tiered", "adaptive", "verify")
+CODEGEN_MODES = ("interpreted", "adaptive")
 
 
 class Database:
     """A Ladybug database file opened read-only.
 
     ``threads`` is the worker count of its queries, a positive int; by default the engine's,
-    the number of available processors. ``codegen`` is when expression stages are compiled:
-    ``"interpreted"`` (the default today) never, ``"eager"`` when a query is prepared, ``"tiered"``
-    after a few scalar executions, ``"adaptive"`` in the background once a query part has run
-    long enough so it switches to the compiled form while the query runs, and ``"verify"``
-    eagerly with every compiled batch checked against the scalar evaluators.
+    the number of available processors. ``codegen`` is how query parts run:
+    ``"adaptive"`` (the default) compiles a part in the background once it has run long enough,
+    and then uses the compiled or the uncompiled form, whichever measures faster, while the query
+    runs; ``"interpreted"`` never compiles.
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
     ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks``,
     ``TopKBoundaryFlatten`` and ``MaskedClosingBuilds`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship

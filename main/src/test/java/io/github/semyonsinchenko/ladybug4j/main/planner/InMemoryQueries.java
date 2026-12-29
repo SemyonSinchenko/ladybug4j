@@ -280,6 +280,8 @@ public final class InMemoryQueries {
       PassSequence sequence) {
     PhysicalPlan plan = map(storage, statistics, cypher, ParameterValues.empty(), "UTC", sequence);
     CodegenBackend backend = new CodegenBackend(codegen);
+    // In-memory tests pin when a stage is adopted, not which path measures faster.
+    backend.testForceGenerated(true);
     Prepared statement;
     try {
       statement =
@@ -347,6 +349,8 @@ public final class InMemoryQueries {
         ExpressionMapper.executionParameters(
             ((RegularQuery) Parser.parseQuery(cypher).getFirst()).parameterNames(), values);
     CodegenBackend backend = new CodegenBackend(codegen);
+    // In-memory tests pin when a stage is adopted, not which path measures faster.
+    backend.testForceGenerated(true);
     try {
       return new Prepared(storage, plan, parameters, backend, backend.prepare(plan));
     } catch (RuntimeException | Error failure) {

@@ -104,6 +104,11 @@ final class GeneratedRegionState implements OperatorLocalState {
   private boolean published;
   private boolean closed;
 
+  /** The generated stage this state evaluates. */
+  GeneratedRegionStage plan() {
+    return plan;
+  }
+
   /** One step's accounting facts, unboxed once. */
   private record Step(
       boolean filter,

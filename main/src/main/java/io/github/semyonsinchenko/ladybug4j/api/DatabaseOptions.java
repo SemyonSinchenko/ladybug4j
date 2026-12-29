@@ -40,8 +40,8 @@ import java.util.Map;
  *       again once an earlier step has produced a single row</td><td>{@code true}</td></tr>
  *   <tr><td>{@code threads}</td><td>worker threads; {@code 0} for one per processor</td>
  *       <td>{@code 0}</td></tr>
- *   <tr><td>{@code codegen}</td><td>{@code INTERPRETED}, {@code EAGER}, {@code TIERED},
- *       {@code ADAPTIVE} or {@code VERIFY}</td><td>the engine default</td></tr>
+ *   <tr><td>{@code codegen}</td><td>{@code ADAPTIVE} or {@code INTERPRETED}</td>
+ *       <td>the engine default, {@code ADAPTIVE}</td></tr>
  *   <tr><td>{@code optimizer_rules}</td><td>comma-separated optional rules to switch on</td>
  *       <td>none</td></tr>
  *   <tr><td>{@code disabled_optimizer_rules}</td><td>comma-separated rules to switch off</td>

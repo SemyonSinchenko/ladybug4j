@@ -502,7 +502,7 @@ class ClientExportTest {
             NativeFixtures.bulkDatabase().toString(),
             DatabaseOptions.defaultMemoryBudgetBytes(),
             1,
-            "EAGER",
+            "ADAPTIVE",
             new String[0],
             new String[0],
             "",

@@ -436,7 +436,7 @@ class ArrowBridgeStressTest {
               args[0],
               DatabaseOptions.defaultMemoryBudgetBytes(),
               0,
-              "EAGER",
+              "ADAPTIVE",
               new String[0],
               new String[0],
               "",

@@ -43,12 +43,22 @@ class CodegenModesTest {
           + " AND f.title CONTAINS \"e\" RETURN p.ID, f.ID";
 
   static Database openMidScale(Path path, CodegenOptions codegen, int threads) {
-    return Database.open(
-        path,
-        DatabaseOptions.defaults()
-            // One morsel per worker, so the mid-scale scans fan out to every thread.
-            .withExecution(ExecutionOptions.withThreads(threads).withRowsPerWorker(1))
-            .withCodegen(codegen));
+    return warmOnPublish(
+        Database.open(
+            path,
+            DatabaseOptions.defaults()
+                // One morsel per worker, so the mid-scale scans fan out to every thread.
+                .withExecution(ExecutionOptions.withThreads(threads).withRowsPerWorker(1))
+                .withCodegen(codegen)));
+  }
+
+  /**
+   * These tests pin when a stage is published and adopted, not how long it takes to warm or which
+   * path measures faster: workers always choose a published generated path.
+   */
+  private static Database warmOnPublish(Database database) {
+    database.codegen().testForceGenerated(true);
+    return database;
   }
 
   /**
@@ -56,8 +66,9 @@ class CodegenModesTest {
    * and the class cache, not the plan cache, serves a repeated query.
    */
   static Database open(Path path, CodegenOptions codegen) {
-    return Database.open(
-        path, DatabaseOptions.defaults().withCodegen(codegen).withPlanCacheEntries(0));
+    return warmOnPublish(
+        Database.open(
+            path, DatabaseOptions.defaults().withCodegen(codegen).withPlanCacheEntries(0)));
   }
 
   /** The result rows rendered and sorted, with the profile. */
@@ -152,7 +163,7 @@ class CodegenModesTest {
 
   /** Spec scenario “Default mode”: default options compile nothing and equal eager mode. */
   @Test
-  void defaultOptionsNeverCompileAndEqualEagerMode() {
+  void defaultOptionsAreAdaptiveAndAShortQueryEqualsEagerModeInterpreted() {
     List<String> eager;
     try (Database database =
             open(
@@ -171,10 +182,7 @@ class CodegenModesTest {
         assertEquals("NOT_COMPILED", status);
       }
       String report = statement.explainCodegen();
-      assertTrue(report.startsWith("CODEGEN mode=interpreted "), report);
-      assertTrue(report.contains("cache NOT_COMPILED"), report);
-      assertFalse(report.contains(" cache MISS "), report);
-      assertFalse(report.contains(" cache HIT "), report);
+      assertTrue(report.startsWith("CODEGEN mode=adaptive "), report);
       Outcome outcome = run(connection, statement);
       assertFalse(outcome.rows().isEmpty());
       assertEquals(eager, outcome.rows());
@@ -355,6 +363,42 @@ class CodegenModesTest {
       Outcome fourth = run(connection, statement);
       assertEquals(expected, fourth.rows());
       assertTrue(generatedBatches(fourth.profile(), statement.codegenStatus()) > 0);
+    }
+  }
+
+  @Test
+  void adaptiveTimeAccumulatesOverTextsThatDifferOnlyInALiteral() throws Exception {
+    long perExecution;
+    try (Database database =
+            open(NativeFixtures.benchmarkDatabase(), adaptive(java.time.Duration.ofDays(1)));
+        Connection connection = database.connect()) {
+      database.codegen().testClock(tickClock());
+      PreparedStatement statement = connection.prepare(FILTERS);
+      perExecution =
+          interpretedNanos(run(connection, statement).profile(), statement.codegenStatus());
+    }
+    assertTrue(perExecution > 0, "measured time " + perExecution);
+    java.time.Duration budget = java.time.Duration.ofNanos(perExecution * 5 / 2);
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(budget));
+        Connection connection = database.connect()) {
+      database.codegen().testClock(tickClock());
+      // Each text is its own prepared statement; their regions share one stage key.
+      for (int length = 100; length <= 101; length++) {
+        PreparedStatement statement =
+            connection.prepare(FILTERS.replace("c.length > 100", "c.length > " + length));
+        run(connection, statement);
+        assertEquals(
+            "NOT_COMPILED",
+            statement.codegenStatus().values().iterator().next(),
+            "text " + length + " is below the budget");
+      }
+      PreparedStatement third =
+          connection.prepare(FILTERS.replace("c.length > 100", "c.length > 102"));
+      run(connection, third);
+      assertTrue(
+          third.codegenStatus().values().stream()
+              .anyMatch(status -> !status.equals("NOT_COMPILED")),
+          "the third text reaches the key's budget: " + third.codegenStatus());
     }
   }
 

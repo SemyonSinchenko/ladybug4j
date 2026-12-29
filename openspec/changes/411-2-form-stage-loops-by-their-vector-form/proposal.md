@@ -1,6 +1,6 @@
 # Proposal: Form stage loops by their vector form
 
-Status: draft stub. Codegen block, part 2 of 11 (replaces the former draft 413-1, items 1-3; its
+Status: draft stub, postponed by the maintainer (2026-12-29) until after draft 411-13, which measures the method-size cap this part splits to. Codegen block, part 2 of 11 (replaces the former draft 413-1, items 1-3; its
 item 4, Vector API kernels only once warm, moved to part 6). The items come from reading the code
 at `73fa78d2`; none is measured yet. Each is an audit first, and an item whose bound is within
 noise is closed with its numbers. Needs part 1 (the method-size cap, and whether per-operator
@@ -99,6 +99,11 @@ so it adds nothing to the cache key, but the emitter version increases.
   expected to auto-vectorize, also run the steady state with `-XX:-UseSuperWord`.
 - **Item 2.** Count the regions above part 1's cap or falling back with `BYTECODE_BUDGET`. If none,
   the item is a robustness fix justified by a test, not a benchmark.
+  [SML] §5.2 (Fig. 13) gives the shape of the cliff: generated code that inlines its vector work
+  grows linearly with the fused operators; above 8 KB it ran two orders of magnitude slower (no
+  JIT), and with `-XX:-DontCompileHugeMethods` it still lost 2x once past the 32 KB L1 instruction
+  cache, while calling shared primitives kept the code size flat. So the count should also report
+  regions that fit the budget but whose stage class exceeds about 32 KB.
 
 ## Gate
 

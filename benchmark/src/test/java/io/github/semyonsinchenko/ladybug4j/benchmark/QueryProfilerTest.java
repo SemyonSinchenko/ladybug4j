@@ -75,12 +75,12 @@ class QueryProfilerTest {
     QueryProfiler.Arguments arguments =
         QueryProfiler.parse(
             args("--db", database().toString(), "--query", SCAN_EXTEND, "--warmups", "1"));
-    assertEquals(CodegenOptions.Mode.INTERPRETED, arguments.codegen(), "the default mode");
+    assertEquals(CodegenOptions.Mode.ADAPTIVE, arguments.codegen(), "the default mode");
     Path directory = QueryProfiler.run(arguments);
     assertTrue(Files.size(directory.resolve("query.jfr")) > 0);
     assertTrue(Files.readString(directory.resolve("summary.txt")).contains("prepare phases"));
     String json = Files.readString(directory.resolve("summary.json"));
-    assertTrue(json.contains("\"codegenMode\": \"interpreted\""), json);
+    assertTrue(json.contains("\"codegenMode\": \"adaptive\""), json);
     assertTrue(json.contains("\"warmups\": 1"), json);
 
     Map<String, Long> expectedRows = new TreeMap<>();

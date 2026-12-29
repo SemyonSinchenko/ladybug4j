@@ -37,11 +37,11 @@ Every option SHALL be defined in one table in code that names its engine or JVM 
 - **THEN** the resulting start configuration and database options carry exactly the mapped value, and no other setting changes
 
 ### Requirement: Option mapping
-`--max-memory` SHALL set the process memory limit of the start configuration. `--threads` SHALL set the database's worker count. `--codegen` SHALL accept the `Database` codegen modes `interpreted`, `eager`, `tiered`, `adaptive`, and `verify`, where `verify` means eager compilation with scalar verification. `--log-dir` and `--log-level` SHALL set the start configuration's log directory and level, and each `--jvm-arg` SHALL add one extra JVM option.
+`--max-memory` SHALL set the process memory limit of the start configuration. `--threads` SHALL set the database's worker count. `--codegen` SHALL accept the `Database` codegen modes `interpreted` and `adaptive`. `--log-dir` and `--log-level` SHALL set the start configuration's log directory and level, and each `--jvm-arg` SHALL add one extra JVM option.
 
 #### Scenario: Options reach the database and JVM
-- **WHEN** the command runs with `--codegen verify --threads 3 --jvm-arg -XX:+UseZGC --jvm-arg -Dx=1`
-- **THEN** the database is opened with eager compilation, scalar verification, and a worker count of 3, and the JVM starts with both options, in that order, after the package's own options
+- **WHEN** the command runs with `--codegen interpreted --threads 3 --jvm-arg -XX:+UseZGC --jvm-arg -Dx=1`
+- **THEN** the database is opened in interpreted mode with a worker count of 3, and the JVM starts with both options, in that order, after the package's own options
 
 ### Requirement: Memory sizes
 `--max-memory` and `--max-spill` SHALL accept a non-negative integer number of bytes or a number with one of the binary suffixes `K`, `KiB`, `M`, `MiB`, `G`, `GiB`, `T`, `TiB`, case-insensitive, each a power of 1024. Any other text, a fraction, or a value that overflows a signed 64-bit integer SHALL be rejected.

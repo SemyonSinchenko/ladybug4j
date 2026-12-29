@@ -130,9 +130,7 @@ public final class ClientSession implements AutoCloseable {
    * @param memoryBudgetBytes the database memory budget; at least {@link
    *     Limits#MIN_MEMORY_BUDGET_BYTES}
    * @param maxThreads the worker count; {@code 0} for the engine default, the available processors
-   * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, {@code
-   *     ADAPTIVE}, and {@code VERIFY}, which is eager compilation with every batch verified against
-   *     the scalar evaluators; case-sensitive
+   * @param codegenMode exactly one of {@code INTERPRETED} and {@code ADAPTIVE}; case-sensitive
    * @param optimizerRules the names of built-in optimizer rules to switch on, each one of {@link
    *     #optInOptimizerRules()}; empty for none
    * @param disabledOptimizerRules the names of built-in optimizer rules to switch off, each one of

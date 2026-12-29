@@ -2,11 +2,21 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
  * One worker's view of an operator's {@link OperatorStageBinding}: at the first batch of each
- * morsel it re-reads the binding and adopts a published stage, at most once and only from
- * interpreted to generated, so every batch of one morsel runs on one path. It times the operator's
- * own interpreted work - the caller brackets only that work, never its input pull - with one clock
- * pair per batch, accumulates it in primitives and flushes it at each morsel boundary or every
- * {@link #FLUSH_BATCHES} batches.
+ * morsel it re-reads the binding and chooses the path of the morsel, so every batch of one morsel
+ * runs on one path. When the binding is {@linkplain OperatorStageBinding#measured() measured}
+ * (adaptive mode) the worker compares the decaying average time per batch of both paths, shared by
+ * every worker of the statement: it runs the generated stage unless the interpreted path is faster
+ * by more than {@link #SWITCH_MARGIN}, and the other path every {@link #EXPLORE_EVERY}th morsel so
+ * both averages stay current (morsels counted over every worker and execution of the binding); a
+ * path without a sample is tried first. Otherwise a worker adopts a published stage once and keeps
+ * it.
+ *
+ * <p>The caller brackets only the operator's own work of a batch, never its input pull. One batch
+ * in {@link #TIME_EVERY} per path is timed with one clock pair; untimed batches read no clock. The
+ * worker reports the timed batches' time per path, and as the compile trigger's demand the
+ * interpreted time with every untimed batch priced at the worker's average timed batch, at each
+ * morsel boundary or every {@link #FLUSH_BATCHES} batches. Both paths process the same batches, so
+ * time per batch compares them.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *
@@ -14,17 +24,38 @@ package io.github.semyonsinchenko.ladybug4j.processor;
  */
 public final class OperatorStageTap implements AutoCloseable {
 
-  /** The most interpreted batches a worker holds back before it reports them. */
+  /** The most batches a worker holds back before it reports them. */
   static final int FLUSH_BATCHES = 1_024;
+
+  /** One batch of this many per path is timed (the first always is). */
+  static final int TIME_EVERY = 16;
+
+  /** Every this-many morsels run on the path that is currently slower. */
+  static final int EXPLORE_EVERY = 32;
+
+  /** The relative gain a path needs over the current one before a worker switches to it. */
+  static final double SWITCH_MARGIN = 0.10;
+
+  private static final int INTERPRETED = OperatorStageBinding.INTERPRETED;
+  private static final int GENERATED = OperatorStageBinding.GENERATED;
 
   private final WorkerContext worker;
   private final int operatorId;
   private final OperatorStageBinding binding;
   private long morsel = Long.MIN_VALUE;
   private OperatorStage stage;
-  private boolean timing;
-  private long localNanos;
-  private long localBatches;
+  private int path = INTERPRETED;
+  private boolean sampled;
+  // Per path: every batch so far (the sampling schedule), and since the last flush all batches,
+  // timed batches and their time.
+  private final long[] pathBatches = new long[2];
+  private final long[] windowBatches = new long[2];
+  private final long[] windowTimed = new long[2];
+  private final long[] windowNanos = new long[2];
+  // Per path, every timed batch so far and its time: the average that prices untimed batches.
+  private final long[] totalTimed = new long[2];
+  private final long[] totalNanos = new long[2];
+  private long sinceFlush;
   private long interpretedBatches;
   private long generatedBatches;
   private long generatedRows;
@@ -48,41 +79,78 @@ public final class OperatorStageTap implements AutoCloseable {
     if (current != morsel) {
       morsel = current;
       flush();
-      if (stage == null) {
-        adopt();
-      }
+      choose();
     }
-    if (stage != null) {
+    if (path == GENERATED) {
       generatedBatches++;
     } else {
       interpretedBatches++;
     }
-    return stage;
+    windowBatches[path]++;
+    sampled =
+        (binding.measured() || (path == INTERPRETED && binding.timed()))
+            && (pathBatches[path]++ & (TIME_EVERY - 1)) == 0;
+    return path == GENERATED ? stage : null;
   }
 
-  private void adopt() {
+  private void choose() {
+    if (stage != null && !binding.measured()) {
+      return;
+    }
     OperatorStage.Factory factory = binding.current();
-    if (factory != null) {
+    if (factory == null) {
+      path = INTERPRETED;
+      return;
+    }
+    int next = GENERATED;
+    if (binding.measured()) {
+      long morsels = binding.nextMorsel();
+      double interpreted = binding.average(INTERPRETED);
+      double generated = binding.average(GENERATED);
+      if (Double.isNaN(generated)) {
+        next = GENERATED;
+      } else if (Double.isNaN(interpreted)) {
+        next = INTERPRETED;
+      } else if (generated <= interpreted * (1 - SWITCH_MARGIN)) {
+        next = GENERATED;
+      } else if (interpreted <= generated * (1 - SWITCH_MARGIN)) {
+        next = INTERPRETED;
+      } else {
+        next = path;
+      }
+      if (morsels % EXPLORE_EVERY == 0) {
+        next = 1 - next;
+      }
+    }
+    if (next == GENERATED && stage == null) {
       stage = factory.create(worker);
       if (interpretedBatches > 0) {
         worker.profile().add(QueryProfile.Metric.SWITCHED_WORKERS, operatorId, 1);
       }
+    } else if (next == INTERPRETED && path == GENERATED) {
+      worker.profile().add(QueryProfile.Metric.SWITCHED_BACK, operatorId, 1);
     }
-    timing = stage == null && binding.timed();
+    path = next;
   }
 
-  /** The clock before an interpreted batch's own work; zero when the tap does not time. */
+  /** The clock before a batch's own work; zero when the batch is not timed. */
   public long start() {
-    return timing ? binding.nanoTime() : 0;
+    return sampled ? binding.nanoTime() : 0;
   }
 
-  /** Charges the interpreted batch begun at {@code start} to the operator's measured time. */
+  /** Charges the batch begun at {@code start} to its path's measured time. */
   public void end(long start) {
-    if (!timing) {
+    if (binding == null) {
       return;
     }
-    localNanos += binding.nanoTime() - start;
-    if (++localBatches >= FLUSH_BATCHES) {
+    if (sampled) {
+      long nanos = binding.nanoTime() - start;
+      windowNanos[path] += nanos;
+      windowTimed[path]++;
+      totalNanos[path] += nanos;
+      totalTimed[path]++;
+    }
+    if (++sinceFlush >= FLUSH_BATCHES) {
       flush();
     }
   }
@@ -93,17 +161,29 @@ public final class OperatorStageTap implements AutoCloseable {
   }
 
   private void flush() {
-    if (localBatches == 0) {
-      return;
+    sinceFlush = 0;
+    for (int p = 0; p < 2; p++) {
+      if (windowBatches[p] > 0 && totalTimed[p] > 0) {
+        long untimed = windowBatches[p] - windowTimed[p];
+        long scaled = windowNanos[p] + untimed * totalNanos[p] / totalTimed[p];
+        if (p == INTERPRETED) {
+          worker.profile().add(QueryProfile.Metric.INTERPRETED_REGION_NANOS, operatorId, scaled);
+          // A cancelled execution's flush still reports its time, but must not queue a request
+          // that no cancellation event will ever drop.
+          if (binding.timed() && !worker.execution().isCancelled()) {
+            binding.addInterpreted(scaled, windowBatches[p], worker.execution());
+          }
+        } else {
+          worker.profile().add(QueryProfile.Metric.GENERATED_REGION_NANOS, operatorId, scaled);
+        }
+        if (binding.measured() && windowTimed[p] > 0) {
+          binding.addPath(p, windowNanos[p], windowTimed[p]);
+        }
+      }
+      windowBatches[p] = 0;
+      windowTimed[p] = 0;
+      windowNanos[p] = 0;
     }
-    worker.profile().add(QueryProfile.Metric.INTERPRETED_REGION_NANOS, operatorId, localNanos);
-    // A cancelled execution's flush still reports its time, but must not queue a request that no
-    // cancellation event will ever drop.
-    if (!worker.execution().isCancelled()) {
-      binding.addInterpreted(localNanos, localBatches, worker.execution());
-    }
-    localNanos = 0;
-    localBatches = 0;
   }
 
   @Override
@@ -115,7 +195,7 @@ public final class OperatorStageTap implements AutoCloseable {
     OperatorProfile profile = worker.profile();
     profile.add(QueryProfile.Metric.GENERATED_BATCHES, operatorId, generatedBatches);
     profile.add(QueryProfile.Metric.GENERATED_ROWS, operatorId, generatedRows);
-    if (binding.timed()) {
+    if (binding.timed() || binding.measured()) {
       profile.add(QueryProfile.Metric.INTERPRETED_BATCHES, operatorId, interpretedBatches);
     }
     generatedBatches = 0;

@@ -345,29 +345,6 @@ When a limit has passed its last row or a capped distinct has reached its cap, t
 - **WHEN** an iterative test operator with a result limit of 5 reaches it during its third level
 - **THEN** no further source run, level, or morsel starts, its shared state is finalized once, the dependent pipeline sees the results recorded before completion, and the profile reports one early completion and no error
 
-### Requirement: Early completion results and resources
-Early completion MUST NOT change a result beyond what the plan allows: a limit SHALL return exactly `min(limit, input rows)` rows, an existence check the same Boolean with any number of workers, and one worker the rows and order of the plan without it. Every pin, lease, owner, worker scope, and open morsel of stopped operators SHALL be released once, waits for stopped workers stay bounded by the deadline, and observing completion SHALL cost at most one shared read per batch and morsel.
-
-#### Scenario: Existence with and without a match
-- **WHEN** `COUNT(*) > 0` over a filtered scan runs with and without a matching row, with 1 and 4 workers, repeated several times, and an existence check reads `LIMIT 1` of an empty input
-- **THEN** each run returns `true` when a row matches and `false` when none does; the empty input gives one row `false` with no early completion counted and no error
-
-#### Scenario: Single-worker determinism
-- **WHEN** a limited plan runs twice with one worker
-- **THEN** both results list identical rows in identical order, and they are the first rows of the unlimited plan
-
-#### Scenario: Balances after early completion
-- **WHEN** a limit completes its pipeline with 4 workers while other workers hold open storage ranges
-- **THEN** native bytes, page pins, owners, and leases return to their baselines, except taken result batches, and the query scope reports no leak
-
-#### Scenario: Steady-state limit allocation
-- **WHEN** a skip and limit plan streams many batches with one worker before its limit is reached
-- **THEN** per-thread heap bytes per batch stay within the skip and limit budget, native allocations are unchanged, and no lock or shared write happens except once when the pipeline completes
-
-#### Scenario: Counters match the stop
-- **WHEN** `LIMIT 1` over a scan of many morsels runs with 4 workers, and a plan without a limit hit runs
-- **THEN** the limit reports 1 early completion (at most one per execution), the early-completion stops summed over the pipeline's operators, each under the operator that observed it, are at most 4, and no error or cancellation check is attributed to them; without a limit hit every early-completion counter is 0
-
 ### Requirement: Root results stream in batches
 The root result collector SHALL publish result batches through a bounded hand-off while the root pipeline runs; its dependency pipelines SHALL still finish and finalize first. A batch SHALL hold at most a fixed maximum of rows and own its buffers, including string offsets starting at zero and string bytes. A worker with a full batch while the hand-off is full SHALL park after it, keeping operator state and occupying no scheduler thread, and resume when the consumer takes a batch.
 
@@ -432,17 +409,6 @@ Closing a stream early SHALL cancel the execution, release untaken batches at on
 #### Scenario: Database close with a parked stream
 - **WHEN** a database is closed while one of its streams has parked workers and untaken batches
 - **THEN** the stream's production is cancelled and its execution resources are released without waiting for the consumer, and the stream's next batch request fails with the stable cancellation diagnostic
-
-### Requirement: Result ordering
-With one worker, a result SHALL list rows in source morsel order and batch order, across batches in hand-off order, and repeated runs SHALL produce the same order. With several workers, only the multiset of rows SHALL be guaranteed, unless an ordering operator declares an order. A result below an order-by SHALL list its rows in that order with any number of workers, across batches, the hand-off, and the Arrow stream.
-
-#### Scenario: Single-worker determinism
-- **WHEN** a plan without an ordering operator runs twice with one worker
-- **THEN** both results list identical rows in identical order, in identical batches
-
-#### Scenario: Order kept across batches and workers
-- **WHEN** an ordered query whose result spans several batches runs with four workers and is read through the Arrow stream
-- **THEN** the concatenated batches list the rows in a valid order of the query's keys
 
 ### Requirement: Bounded result-set reuse
 Each worker SHALL create one governor-admitted bounded set of result sets and vectors for its pipeline at start, reuse it for every batch, and release it at end. A pipeline needing result states of several shapes MAY draw them from a common/vector-layout "Reusable bounded buffer pools" pool without a per-batch lock. The root collector SHALL allocate native buffers only when a worker starts a new result batch, at most one set of column buffers per batch, sized from that worker's previous batch.
@@ -911,3 +877,48 @@ The root result collector SHALL write its output through a result format: a publ
 #### Scenario: Arrow consumers refuse other formats
 - **WHEN** a stream of a non-Arrow format is read through the Arrow batch call
 - **THEN** the call fails with a state error naming the format, and the unit stays in the stream's ownership and is released at close
+
+### Requirement: Unordered result rows
+Without an ordering operator, only the multiset of a result's rows SHALL be guaranteed, with any number of workers including one: neither the row order nor the batch boundaries are promised, and repeated runs MAY list rows in different orders. A value that depends on the order in which rows arrive MAY differ between runs: the rows kept by a `SKIP` or `LIMIT` without a total order below it, the element order of a `COLLECT`, and the rounding of a `SUM` or `AVG` over floating values. Every such value SHALL still be one that some order of the input rows gives.
+
+#### Scenario: Unordered results are equal as multisets
+- **WHEN** a plan without an ordering operator, `SKIP`, `LIMIT`, `COLLECT` or floating-point aggregate runs twice with one worker, and twice with four workers
+- **THEN** all four results hold the same multiset of rows
+
+#### Scenario: Limit without an order
+- **WHEN** a query returns rows under `LIMIT 10` without `ORDER BY`, from an input of more than ten rows, under two different probe orders
+- **THEN** each result has ten rows, and each is a sub-multiset of the result without the limit
+
+#### Scenario: Collected elements are equal as multisets
+- **WHEN** a grouped `COLLECT` of one property runs under two different probe orders
+- **THEN** each group's lists hold the same multiset of elements
+
+### Requirement: Ordered result rows
+A result below an order-by SHALL list its rows in that order with any number of workers, across batches, the hand-off, and the Arrow stream.
+
+#### Scenario: Order kept across batches and workers
+- **WHEN** an ordered query whose result spans several batches runs with four workers and is read through the Arrow stream
+- **THEN** the concatenated batches list the rows in a valid order of the query's keys
+
+### Requirement: Results and resources after early completion
+Early completion MUST NOT change a result beyond what the plan allows: a limit SHALL return exactly `min(limit, input rows)` rows, each a row of the plan without it, and an existence check the same Boolean with any number of workers. Every pin, lease, owner, worker scope, and open morsel of stopped operators SHALL be released once, waits for stopped workers stay bounded by the deadline, and observing completion SHALL cost at most one shared read per batch and morsel.
+
+#### Scenario: Existence with and without a match
+- **WHEN** `COUNT(*) > 0` over a filtered scan runs with and without a matching row, with 1 and 4 workers, repeated several times, and an existence check reads `LIMIT 1` of an empty input
+- **THEN** each run returns `true` when a row matches and `false` when none does; the empty input gives one row `false` with no early completion counted and no error
+
+#### Scenario: Limited rows come from the unlimited plan
+- **WHEN** a limited plan runs twice with one worker and twice with four workers
+- **THEN** each result has `min(limit, input rows)` rows and is a sub-multiset of the unlimited plan's result
+
+#### Scenario: Balances after early completion
+- **WHEN** a limit completes its pipeline with 4 workers while other workers hold open storage ranges
+- **THEN** native bytes, page pins, owners, and leases return to their baselines, except taken result batches, and the query scope reports no leak
+
+#### Scenario: Steady-state limit allocation
+- **WHEN** a skip and limit plan streams many batches with one worker before its limit is reached
+- **THEN** per-thread heap bytes per batch stay within the skip and limit budget, native allocations are unchanged, and no lock or shared write happens except once when the pipeline completes
+
+#### Scenario: Counters match the stop
+- **WHEN** `LIMIT 1` over a scan of many morsels runs with 4 workers, and a plan without a limit hit runs
+- **THEN** the limit reports 1 early completion (at most one per execution), the early-completion stops summed over the pipeline's operators, each under the operator that observed it, are at most 4, and no error or cancellation check is attributed to them; without a limit hit every early-completion counter is 0

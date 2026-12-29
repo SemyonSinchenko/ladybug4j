@@ -34,4 +34,35 @@ public interface OperatorStageBinding {
    * total over every execution of its statement reaches the adaptive budget.
    */
   void addInterpreted(long nanos, long batches, ExecutionContext execution);
+
+  /** The interpreted path in {@link #addPath} and {@link #average}. */
+  int INTERPRETED = 0;
+
+  /** The generated path in {@link #addPath} and {@link #average}. */
+  int GENERATED = 1;
+
+  /**
+   * Whether workers choose per morsel between a published stage and the interpreted path by
+   * measured time, in both directions; otherwise a worker adopts a published stage once and keeps
+   * it.
+   */
+  default boolean measured() {
+    return false;
+  }
+
+  /**
+   * Counts one morsel boundary at which a worker chooses a path, over every worker and execution,
+   * and returns the count: the exploration schedule of {@link #measured()} bindings.
+   */
+  default long nextMorsel() {
+    return 0;
+  }
+
+  /** Adds one worker's timed batches of {@code path} and their time, at a flush. */
+  default void addPath(int path, long nanos, long batches) {}
+
+  /** The decaying average time per batch of {@code path}, or NaN before any sample. */
+  default double average(int path) {
+    return Double.NaN;
+  }
 }
