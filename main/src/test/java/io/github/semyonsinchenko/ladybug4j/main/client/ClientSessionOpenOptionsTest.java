@@ -276,7 +276,8 @@ class ClientSessionOpenOptionsTest {
           "ToOneExtensions",
           "ToOneExtensionCosts",
           "UnrollShortWalks",
-          "CorrelatedKeyMasks"
+          "CorrelatedKeyMasks",
+          "MultiTableRelCounts"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =
@@ -292,7 +293,7 @@ class ClientSessionOpenOptionsTest {
             false)) {
       assertEquals(
           "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;"
-              + "UnrollShortWalks;CorrelatedKeyMasks",
+              + "UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     assertArrayEquals(
@@ -301,7 +302,8 @@ class ClientSessionOpenOptionsTest {
           "TopKBoundaryFlatten",
           "MaskedClosingBuilds",
           "UnrollShortWalks",
-          "CorrelatedKeyMasks"
+          "CorrelatedKeyMasks",
+          "MultiTableRelCounts"
         },
         ClientSession.defaultOptimizerRules());
     try (ClientSession session =
@@ -316,7 +318,8 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks",
+          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;UnrollShortWalks;"
+              + "CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     try (ClientSession session =
@@ -331,7 +334,8 @@ class ClientSessionOpenOptionsTest {
               "TopKBoundaryFlatten",
               "MaskedClosingBuilds",
               "UnrollShortWalks",
-              "CorrelatedKeyMasks"
+              "CorrelatedKeyMasks",
+              "MultiTableRelCounts"
             },
             "",
             0L,

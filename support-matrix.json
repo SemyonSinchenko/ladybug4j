@@ -2463,7 +2463,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-optimizer-pass-count-rel-table-optimizer",
       "ownership": [],
-      "supportedScope": "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*) over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a keyless COUNT(*) over an unfiltered linear chain of two or more single-label extensions (also two or three under an internal-ID inequality of its end nodes of one table, counted as all paths minus the equal-end ones), and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the trace names the condition that declined each chain rewrite; placeholder sub-rules: reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
+      "supportedScope": "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*) over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a keyless COUNT(*) over an unfiltered linear chain of two or more single-label extensions (also two or three under an internal-ID inequality of its end nodes of one table, counted as all paths minus the equal-end ones), and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the trace names the condition that declined each chain rewrite; placeholder sub-rules: reachable count, active-bound count, sorted-offset count, second-run degree top-k"
     },
     {
       "area": "optimizer",
@@ -2671,7 +2671,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-degree-counts",
       "ownership": [],
-      "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: an extension without properties or pushed predicates below an aggregate, reached through projections and filters only, whose neighbour and relationship nothing reads, reads each bound node's degree from list lengths and emits it as the batch multiplicity instead of decoding the neighbours; preserves results"
+      "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: an extension without properties or pushed predicates below an aggregate, reached through projections and filters only, whose neighbour and relationship nothing reads, reads each bound node's degree from list lengths and emits it as the batch multiplicity instead of decoding the neighbours; when every aggregate is distinct, the extension instead keeps the bound nodes with a neighbour in full batches; preserves results"
     },
     {
       "area": "optimizer",
@@ -2712,6 +2712,14 @@
       "diagnosticId": "LBJ-optimizer-rule-masked-closing-builds",
       "ownership": [],
       "supportedScope": "built-in rule, on by default, switched off by name, before JoinOrder: under native's costs, a two-key cycle-closing inner hash join whose build is a bare scan of a key node under extensions, to which the SIP optimizer would give probe-to-build masks, and whose probe reads no earlier query part, counts its build cost and build penalty at the share of the scanned node's domain the probe's flat key tuples name, plus those tuples; estimates attached to the final plan stay native's; preserves results"
+    },
+    {
+      "area": "optimizer",
+      "contract": "MultiTableRelCounts",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-multi-table-rel-counts",
+      "ownership": [],
+      "supportedScope": "built-in rule, on by default, switched off by name, before ForeignJoinPushDownOptimizer: a keyless COUNT(*), count of the relationship ID or constant SUM over the shape CountRelTableOptimizer's basic rewrite takes, whose relationship spans several tables, becomes one COUNT_REL_TABLE over every table whose ends belong to the pattern's node tables, summing their edge counts; preserves results"
     },
     {
       "area": "optimizer",

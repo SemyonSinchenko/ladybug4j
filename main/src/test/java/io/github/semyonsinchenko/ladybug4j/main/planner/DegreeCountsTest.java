@@ -25,7 +25,8 @@ import org.junit.jupiter.api.Timeout;
  * below an aggregate whose neighbour and relationship nothing reads emits one batch per bound node
  * with its degree as the multiplicity, and the query returns the rows of the native plan at one and
  * several workers; a neighbour or relationship read on the way, or no aggregate above, keeps the
- * decoding extension.
+ * decoding extension; when every aggregate is distinct the extension keeps the bound nodes that
+ * have a neighbour.
  */
 @Timeout(300)
 class DegreeCountsTest {
@@ -206,12 +207,43 @@ class DegreeCountsTest {
             "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN count(*), sum(p.age)",
             "MATCH (p:Person)-[:knows]->(f:Person) WHERE p.age > 3 RETURN count(*)",
             "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.age, count(p.id)",
-            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.age, count(DISTINCT p.id)")) {
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment)"
+                + " RETURN p.age, count(DISTINCT p.id), count(*)")) {
       String explain = ruledExplain(query);
       assertTrue(explain.contains(" degrees"), query + "\n" + explain);
       assertFalse(explain.contains(" degrees="), query + "\n" + explain);
       assertSameRows(query, true, false);
     }
+  }
+
+  /**
+   * Distinct aggregates read each bound node that has a neighbour once, from a degree column the
+   * aggregate never reads, whichever way the pattern is written, with keys or without; over bound
+   * nodes without neighbours the keyless count is zero, as natively.
+   */
+  @Test
+  void distinctAggregatesKeepTheBoundNodesWithANeighbour() {
+    for (String query :
+        List.of(
+            "MATCH (c:Comment)-[:hasCreator]->(p:Person) RETURN count(DISTINCT p.age)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN count(DISTINCT p.age)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment)"
+                + " RETURN count(DISTINCT p.id), sum(DISTINCT p.age)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.age % 5, count(DISTINCT p.id)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WHERE p.id >= 2500"
+                + " RETURN count(DISTINCT p.id)")) {
+      String explain = ruledExplain(query);
+      assertTrue(explain.contains(" degrees="), query + "\n" + explain);
+      assertSameRows(query, true, false);
+    }
+    assertEquals(
+        List.of(List.of(0L)),
+        run(
+                "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WHERE p.id >= 2500"
+                    + " RETURN count(DISTINCT p.id)",
+                RULE,
+                4)
+            .rows());
   }
 
   /**
