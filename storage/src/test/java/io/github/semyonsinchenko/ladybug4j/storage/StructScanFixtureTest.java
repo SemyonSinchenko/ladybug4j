@@ -128,7 +128,7 @@ class StructScanFixtureTest {
 
   /** Converts one committed JSON recipe value into the {@link NestedTestValues} form. */
   @SuppressWarnings("unchecked")
-  private static Object convert(Object json, LogicalType type) {
+  static Object convert(Object json, LogicalType type) {
     if (json == null) {
       return null;
     }

@@ -231,20 +231,12 @@ public final class RelTableScanState implements RelTableScan {
     this.columns = new Column[projection.length];
     int slot = -1;
     int streams = 2;
+    List<VectorLayout> layouts = table.scanVectorLayouts(projection);
     for (int i = 0; i < projection.length; i++) {
       if (projection[i] == 0) {
         slot = i;
       }
-      streams +=
-          projection[i] == RelTableSource.ABSENT_COLUMN_ID
-              ? 0
-              : projection[i] >= 2
-                      && table.columnType(projection[i]).logicalCode()
-                          == io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
-                              .STRING
-                              .nativeCode()
-                  ? 5
-                  : 2;
+      streams += layouts.get(i) == null ? 0 : NodeGroupScanState.streams(layouts.get(i));
     }
     this.neighborSlot = slot;
     int capacity = Math.max(PagePins.DEFAULT_CAPACITY, 4 * streams);

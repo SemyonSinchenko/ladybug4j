@@ -184,8 +184,7 @@ public final class NodeGroupScanState {
    * index and two dictionary bodies, and a list's or array's nulls, sizes, and end offsets above
    * its element column.
    */
-  private static int streams(
-      io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout layout) {
+  static int streams(io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout layout) {
     return switch (layout.form()) {
       case UTF8 -> 5;
       case LIST, FIXED_LIST -> 3 + streams(layout.child(0));

@@ -32,6 +32,8 @@ import java.util.Set;
  * A stored inner relationship table: one directional CSR collection per persisted direction, over
  * the catalog-declared relationship columns. Column 0 is the implicit neighbor internal ID, column
  * 1 is the catalog {@code _ID} property, and later columns are catalog relationship properties.
+ * Property bodies decode as node-table columns do, nested LIST, ARRAY, MAP, STRUCT and UNION
+ * columns included, at the scan's CSR data rows.
  *
  * <p>Open validation cross-checks the catalog node pair, multiplicities, stored direction set, and
  * relationship column layout before any page read. Missing directions, foreign/scan-function
@@ -56,11 +58,11 @@ public final class RelTable implements RelTableSource {
           "RelTable",
           "LBJ-storage-rel-table",
           java.util.Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
-          "read-only directional CSR relationship reads of clean v0.22.1 files: persisted "
-              + "directions, internal-ID neighbor/_ID columns, projected properties, packed "
-              + "one-hop expansion with an owned descriptor on the output chunk, and exact "
-              + "degree/count helpers, all inside a read snapshot; writes, recursive traversal, "
-              + "and index-backed access are not delivered");
+          "read-only directional CSR relationship reads of clean v0.22.1 files: persisted"
+              + " directions, internal-ID neighbor/_ID columns, projected properties (nested types"
+              + " included), packed one-hop expansion with an owned descriptor on the output chunk,"
+              + " and exact degree/count helpers, all inside a read snapshot; writes, recursive"
+              + " traversal, and index-backed access are not delivered");
 
   private final String tableName;
   private final long relTableId;

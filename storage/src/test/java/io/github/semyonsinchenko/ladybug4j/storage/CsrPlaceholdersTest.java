@@ -4,14 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VectorVersionMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.model.RelDirection;
@@ -24,13 +19,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Every CSR operation outside the delivered one-hop read scope fails before side effects. */
 class CsrPlaceholdersTest {
-
-  private static final LogicalTypeFrame NESTED_TYPE =
-      new LogicalTypeFrame(
-          LogicalTypeId.LIST.nativeCode(),
-          PhysicalTypeId.LIST.nativeCode(),
-          SerializedLogicalType.CATEGORY_INTERNAL,
-          LogicalType.list(LogicalType.INT64));
 
   @Test
   void everyUnsupportedCsrOperationFailsWithTheStableDiagnostic(@TempDir Path tempDir) {
@@ -144,33 +132,6 @@ class CsrPlaceholdersTest {
             .direction(RelDirection.FWD, fwd)
             .property("token", SyntheticCsrTable.UNSUPPORTED_TYPE)
             .nextRelOffset(1)
-            .build(tempDir)) {
-      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
-      RelTable table = built.open().tables().get(0);
-      UnsupportedFeatureException failure =
-          assertThrows(
-              UnsupportedFeatureException.class,
-              () ->
-                  table.scan(
-                      TestReads.snapshot(table),
-                      RelDirection.FWD,
-                      List.of(0, 1, 2),
-                      governor,
-                      null));
-      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
-      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
-    }
-  }
-
-  @Test
-  void nestedRelationshipPropertyIsRejectedBeforePages(@TempDir Path tempDir) {
-    long[][] fwd = new long[1][];
-    try (SyntheticCsrTable.Built built =
-        SyntheticCsrTable.relationship("nested-property", 407, 2, 2)
-            .rows(1, 2)
-            .direction(RelDirection.FWD, fwd)
-            .emptyGroups()
-            .property("nested", NESTED_TYPE)
             .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);

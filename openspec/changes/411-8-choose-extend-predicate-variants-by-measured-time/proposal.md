@@ -33,6 +33,10 @@ Over all 24 fan-out queries (count, filter-10, sum, two-hop) E1 / E0 is 0.901 an
 lose there (0.93, 1.01). The E1 losses of the table above are confirmed gone. The per-window E0/E1
 selector is dropped from this part. Re-open if a later round or host disagrees.
 
+**Session A (AWS c7i host C, 2026-12-30, fan-out `filter-10`, 1 worker, 4 forks), eager over
+interpreted:** d0001 0.90, d0004 0.81, d0016 0.75, d0064 0.71, d0256 0.67, d1024 0.69. E1 wins at
+every degree on a second host; the E0/E1 selector stays dropped and the part is E2 and E3 only.
+
 ## Why
 
 Generated extend kernels give large wins on some shapes and lose on others:

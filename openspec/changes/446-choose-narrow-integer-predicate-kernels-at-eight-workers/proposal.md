@@ -20,6 +20,17 @@ timed region (candidates: the selection the kernel writes and its cost downstrea
 the 1-byte column shared by 8 workers, or timing overhead at 8 workers). The maintainer accepted 411-17
 with this follow-up.
 
+**Session A note (AWS c7i host C, cpuidle C1E/C6 off, 2026-12-30, 2 rounds, 8 workers):** the loss
+holds on one host (i8: base 411-32 2.93 ms, adaptive 3.7, interpreted 3.9; u8: 2.89, 3.9, 3.8). JFR
+of one measured i8 run: the generated predicate ran only on 3 explored morsels (192 batches) at
+4.4 us per batch against 3.6 us interpreted (4,691 batches); eager implies about 2.3 us steady. Run 0
+reached C2 40 ms after the region compile, so it is not the JIT. Hypothesis: `MeasuredStageTap`
+times batch 0 of each path per tap (`pathBatches` starts at 0, `TIME_EVERY` 16), and the tap and the
+generated instance are created per worker per execution, so 1 of 4 generated samples is a first
+call. Candidate fix: skip the first sample of a fresh instance, or keep instances per worker across
+executions. Also from closed draft 445: LDBC q27's generated paths were 1.07-1.10 of interpreted in
+the same session (0.82 adaptive, 0.80 eager against 0.76); check it under the same fix.
+
 ## What Changes (candidate)
 
 1. Attribute on one AWS host: i8/u8 at 8 workers, adaptive against eager, with the query profile

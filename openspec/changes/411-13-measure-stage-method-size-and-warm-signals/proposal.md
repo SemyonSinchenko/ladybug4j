@@ -18,6 +18,12 @@ parts stay unmeasured:
   the stage method (`jdk.jfr.consumer.RecordingStream`) was never tried as a signal, nor its cost
   with a recording always on.
 
+**Partial measurement (444's Session A, AWS c7i host C, 2026-12-30, cold forks, real stages not
+the synthetic sweep):** first level-4 compile of a stage method a median 1.6 s after the first region
+compile (64 fork/query cells; last 4.2 s); compute b1/b3 `run0`: C1 code 160-390 KB, C2 200-280 KB at
+270-450 ms per compile; b1's tier-3 compile fails in 3 of 4 forks; b3 adaptive has no level-4 `run0`.
+Items 1 and 2 below stay open; item 2 now also feeds draft 478.
+
 ## What Changes (measurements)
 
 1. Synthetic generated stage methods of 1-8 KB and 1-16 columns: C2 compile time and the time until

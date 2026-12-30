@@ -1,0 +1,29 @@
+{
+ "captures": [
+  {
+   "label": "values-r-fwd",
+   "statement": "MATCH (a:N)-[r:R]->(b:N) WHERE r.k % 3 = 0 RETURN a.id, b.id, r.k, r.s, r.arr, r.l, r.ls, r.m, r.u, r.nst ORDER BY r.k;",
+   "expectedRowsFile": "nested-rel-db/values-r-fwd.expected.json"
+  },
+  {
+   "label": "values-r-bwd",
+   "statement": "MATCH (b:N)<-[r:R]-(a:N) WHERE b.id < 400 RETURN a.id, b.id, r.k, r.s, r.arr, r.l, r.ls, r.m, r.u, r.nst ORDER BY r.k;",
+   "expectedRowsFile": "nested-rel-db/values-r-bwd.expected.json"
+  },
+  {
+   "label": "values-r-hub",
+   "statement": "MATCH (a:N)-[r:R]->(b:N) WHERE a.id = 0 AND r.k % 97 = 0 RETURN r.k, r.s, r.l, r.m, r.nst ORDER BY r.k;",
+   "expectedRowsFile": "nested-rel-db/values-r-hub.expected.json"
+  },
+  {
+   "label": "fields-r",
+   "statement": "MATCH (a:N)-[r:R]->(b:N) WHERE r.k % 5 = 0 RETURN r.k, r.s.a, r.s.b, r.nst.x.z, r.arr[2], size(r.l), r.u ORDER BY r.k;",
+   "expectedRowsFile": "nested-rel-db/fields-r.expected.json"
+  },
+  {
+   "label": "values-big",
+   "statement": "MATCH (a:N)-[r:BIG]->(b:N) RETURN r.k, r.v ORDER BY r.k;",
+   "expectedRowsFile": "nested-rel-db/values-big.expected.json"
+  }
+ ]
+}

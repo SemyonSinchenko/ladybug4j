@@ -470,6 +470,10 @@ Scans of LIST, ARRAY, STRUCT, MAP, and UNION columns SHALL reserve all data-size
 - **WHEN** warmed scans of list, struct, map and union columns with independently varied parent, child, row and entry counts inside reserved capacity are measured
 - **THEN** allocation stays within a documented schema-sized shell allowance, no new native allocation occurs, and all memory returns on close
 
+#### Scenario: Nested relationship properties allocate per batch, not per row
+- **WHEN** a warmed relationship scan of every nested property of `nested-rel-db` drains the 2,100-row list, and a warmed scan of its `DOUBLE[3]` and `INT64[]` properties serves one batch of about 120 and one of about 1,200 rows in one- and two-row runs
+- **THEN** each batch of the first stays within the schema-sized shell allowance of 4,096 bytes, and the second allocates the same per batch at both row counts, within the allocation-budget tolerance
+
 #### Scenario: Denial or cancellation
 - **WHEN** descendant growth is denied while a list, map or struct-of-string column is decoded, or a long child traversal is cancelled
 - **THEN** a managed error occurs, no partial morsel escapes, and memory and pin counts return to baseline after cleanup
@@ -535,7 +539,7 @@ The provider SHALL expose the implicit neighbour-ID column and the relationship 
 - **THEN** the read fails deterministically before publishing that batch
 
 ### Requirement: Relationship properties decode like node columns
-Projected relationship properties SHALL decode with the node-column codecs and per-type rules, bit for bit, preserving nulls, in both directions: floating (uncompressed, constant, ALP), `DECIMAL`, `INT128`, `UINT128`, every timestamp type, `INTERVAL`, `BLOB`, `UUID`, and `JSON`. Nested property types and types without a decodable body MUST fail with the stable unsupported diagnostic before page reads. CSR header columns SHALL keep their own codec admission and reject ALP.
+Projected relationship properties SHALL decode with the node-column codecs and per-type rules, bit for bit, preserving nulls, in both directions: floating (uncompressed, constant, ALP), `DECIMAL`, `INT128`, `UINT128`, every timestamp type, `INTERVAL`, `BLOB`, `UUID`, and `JSON`. `LIST`, `ARRAY`, `MAP`, `STRUCT`, and `UNION` properties SHALL decode through the node-column list and struct readers at the scan's CSR data rows: native builds relationship property columns with the same column factory as node columns (`RelTableData::initPropertyColumns`, `ColumnFactory::createColumn` at `v0.22.1`). A nested property row past the int32 range of its CSR group MUST fail with the stable unsupported diagnostic before it is read. Types without a decodable body MUST fail with the stable unsupported diagnostic before page reads. CSR header columns SHALL keep their own codec admission and reject ALP.
 
 #### Scenario: Typed relationship properties
 - **WHEN** fixture relationship tables with ALP `DOUBLE` and `FLOAT` properties with exceptions, `DECIMAL(18, 2)`, `DECIMAL(38, 4)`, `INT128` (one bit-packed segment) and `UINT128` properties, each timestamp type, and the `csr-scan-db` property `knows.ts`, all with nulls, are expanded with their properties projected
@@ -545,8 +549,16 @@ Projected relationship properties SHALL decode with the node-column codecs and p
 - **WHEN** the interval fixture's relationship property is scanned forward and backward
 - **THEN** each relationship has the months, days and micros captured from native, and null properties stay null
 
+#### Scenario: Nested relationship properties
+- **WHEN** the native `nested-rel-db` relationship table `R` (`STRUCT(a INT64, b STRING)`, `DOUBLE[3]`, `INT64[]`, `STRING[]`, `MAP(STRING, INT64)`, `UNION(x INT64, y STRING)` and a struct of a struct, an `INT64[2]` and a `STRING[]`, with null parents, fields and elements, after native SET updates rewrote some values past the checkpointed lists) is scanned forward and backward, across its 2,100-row list that spans two batches and at the scattered rows a neighbour mask keeps, and its `BIG` table's `DOUBLE[300]` property is scanned
+- **THEN** every value equals the committed recipe value, and the captured queries over them, field and element extraction included, return native's shell text at one worker and at four
+
+#### Scenario: Struct relationship properties through an intersect
+- **WHEN** `nested-rel-db`'s `P`/`K` triangle (LadybugDB issue 1841) is matched as `(a)-[e1:K]->(b)-[e2:K]->(c), (a)-[e3:K]->(c)` with an INTERSECT whose build lists carry `e2.st` and `e2.sx`, and `BIG`'s `DOUBLE[300]` values are exported through the Arrow C stream
+- **THEN** the triangle returns the stored `STRUCT(a INT64, b INT64)` and `STRUCT(a INT64, b STRING)` values derived by hand, where native returns wrong fields or crashes, and the export holds every element and null of the 300-element arrays
+
 #### Scenario: Unsupported property body or header codec
-- **WHEN** a projected relationship property uses a nested type or a type without a decodable value body, such as `POINTER`, or a derived fixture declares ALP for a CSR header column
+- **WHEN** a projected relationship property uses a type without a decodable value body, such as `POINTER`, or a derived fixture declares ALP for a CSR header column
 - **THEN** opening the scan fails with the unsupported-feature or unsupported-codec diagnostic before reading pages
 
 ### Requirement: Dense row spans decode once

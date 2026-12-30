@@ -3123,3 +3123,19 @@ AWS c7i.4xlarge (eu-west-1), C1E and C6 disabled, matrix plan `gate-440-parallel
 | ic11 | 4.46 | 4.44 | 4.48 |
 
 Execution-pool high water (round 1): c02_ctl 850 MB to 1,032 MB, c05_ctl 3,297 to 3,499 MB, c08_ctl 6,568 to 6,835 MB. Attribution probe (same instance, single process, interpreted, warm, 3-4 runs): c02_ctl 5.8 s serial at 8 workers, 6.3 s at 1 worker, 1.1 s parallel; c05_ctl 11.9 s to 3.0 s (14.9 s CPU in 2.9 s wall); c08_ctl 21.6 s to 6.4 s.
+
+### 444, 445 — cold ramp attribution and the q22/q27 rerun (2026-12-30)
+
+AWS c7i host C, cpuidle C1E/C6 disabled, one session; head = 411-17 tree, base = 411-32 tree.
+
+| cold forks (4 x cold + 20 runs, 1 worker) | adaptive / min(eager, interpreted), sum of 20 runs | at run 20 |
+|---|---|---|
+| temporal a01 / a03 / a06 / a07 | 1.19 / 1.10 / 1.38 / 1.06 | 1.05-1.12 |
+| compute b1 / b3 / m1 / p2 | 1.36 / 1.65 / 1.39 / 1.12 | b1 1.59, b3 2.07, m1 1.69 |
+
+First level-4 compile of a stage method: median 1.6 s after the first region compile (64 fork/query cells), last 4.2 s.
+
+| LDBC SF1, 1 worker, 3 rounds, warm median (ms) | base | head adaptive | eager | interpreted |
+|---|---|---|---|---|
+| q22 | 0.32 | 0.33 | 0.32 | 0.32 |
+| q27 | 0.755 | 0.82 | 0.80 | 0.76 |

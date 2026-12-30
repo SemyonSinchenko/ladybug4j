@@ -34,11 +34,11 @@ import java.util.Map;
  * internal-ID column synthesizes dense {@code (tableId, offset)} pairs from group geometry and
  * never reads a page.
  *
- * <p>LIST and ARRAY columns over decodable descendants scan through {@link ListColumn}. CSR
- * relationship groups, write columns, local storage, and STRUCT, MAP, and UNION columns stay stable
- * placeholders: opening a scan that requires them fails with the stable unsupported-feature
- * diagnostic before any read. The index surface delegates to the attached {@link IndexStore} and
- * leaves scans unchanged when no index is used.
+ * <p>LIST, ARRAY and MAP columns over decodable descendants scan through {@link ListColumn}, STRUCT
+ * and UNION columns through {@link StructColumn}. CSR relationship groups, write columns and local
+ * storage stay stable placeholders: opening a scan that requires them fails with the stable
+ * unsupported-feature diagnostic before any read. The index surface delegates to the attached
+ * {@link IndexStore} and leaves scans unchanged when no index is used.
  *
  * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); the table borrows the catalog
  * snapshot, the decoded storage metadata, and the database's page cache, and owns no buffers or
