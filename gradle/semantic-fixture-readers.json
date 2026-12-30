@@ -620,6 +620,11 @@
       "reason": "native shell text of nested-rel-db relationship property queries"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.UpstreamLayoutCompatibilityTest",
+      "area": "end-to-end query set",
+      "reason": "liblbug value text of constant-dictionary-db and deleted-prefix-db queries"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.NativeValueTextTimestampTest",
       "area": "semantic oracle",
       "reason": "native timestamp value text of temporal-db captures"

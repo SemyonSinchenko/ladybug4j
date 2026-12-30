@@ -610,18 +610,19 @@ final class Column {
     Pairing pairing = pairing(tableName, columnId, columnName, segmentData.dataType(), support);
     ValueForm form = byteBody ? ValueForm.BYTES : pairing.form();
     int compressionCode = segmentData.metadata().compression().compressionCode();
-    // Native DictionaryChunk writes a non-empty data body uncompressed, and bytes are copied raw;
-    // an empty body is CONSTANT with zero values and zero pages (column_chunk_metadata.cpp:61).
+    // Native DictionaryChunk writes a data body uncompressed unless all its bytes are equal: then
+    // GetCompressionMetadata picks CONSTANT (column_chunk_metadata.cpp:61) with no pages, and the
+    // body is that byte repeated, empty included. Bytes are copied raw from either.
     if (byteBody
         && compressionCode != CompressionType.UNCOMPRESSED.nativeCode()
-        && !isEmptyConstant(segmentData.metadata())) {
+        && !isPagelessConstant(segmentData.metadata())) {
       throw new FormatException(
           segmentData.sourceLocation()
               + ": dictionary data body uses "
               + Codecs.name(compressionCode)
               + " with "
               + segmentData.numValues()
-              + " values but must be uncompressed, or CONSTANT with no values and no pages");
+              + " values but must be uncompressed, or CONSTANT with no pages");
     }
     Segment segment =
         new Segment(
@@ -652,10 +653,9 @@ final class Column {
         null);
   }
 
-  private static boolean isEmptyConstant(StorageMetadata.ColumnChunkMetadata metadata) {
+  private static boolean isPagelessConstant(StorageMetadata.ColumnChunkMetadata metadata) {
     PageRange range = metadata.pageRange();
     return metadata.compression().compressionCode() == CompressionType.CONSTANT.nativeCode()
-        && metadata.numValues() == 0
         && (range.isAbsent() || range.numPages() == 0);
   }
 
@@ -2788,8 +2788,12 @@ final class Column {
     MemorySegment data = write.data();
     MemorySegment endOffsets = write.offsets();
     long offsetBase = write.base();
-    PageRange pageRange = segment.data.metadata().pageRange();
     long pageBytes = segment.valuesPerPage();
+    if (pageBytes == Long.MAX_VALUE) {
+      return copyConstantRanges(
+          segment, ranges, validity, validityBase, from, to, data, endOffsets, offsetBase, cursor);
+    }
+    PageRange pageRange = segment.data.metadata().pageRange();
     int frame = -1;
     MemorySegment page = null;
     long pageStart = 0;
@@ -2849,6 +2853,38 @@ final class Column {
   }
 
   /**
+   * {@link #copyRanges} over a CONSTANT data body: every value is its range's length of the one
+   * byte, written without a page pin. The ranges were bounded by the caller.
+   */
+  private long copyConstantRanges(
+      Segment segment,
+      MemorySegment ranges,
+      MemorySegment validity,
+      long validityBase,
+      int from,
+      int to,
+      MemorySegment data,
+      MemorySegment endOffsets,
+      long offsetBase,
+      long cursor) {
+    long start = cursor;
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, validityBase + row)) {
+        cursor +=
+            ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8)
+                - ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+      }
+      endOffsets.set(NativeLayouts.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
+    }
+    // Every copied byte is the same, so the rows' contiguous bytes fill in one call.
+    if (cursor > start) {
+      fillBytes(data, start, cursor - start, (byte) segment.decodeOne(frames, metrics, 0));
+    }
+    recordPageRun(cursor - start);
+    return cursor;
+  }
+
+  /**
    * Evaluates {@code predicate} over rows {@code [from, to)} of a string morsel on their resolved
    * byte ranges in this dictionary data column, appending the passing rows to {@code kept} from
    * {@code passing}, and returns the new count. Rows are walked in order with one page pinned at a
@@ -2870,8 +2906,12 @@ final class Column {
     }
     Segment segment = segmentArray[0];
     checkRanges(ranges, validity, from, to, segment.endValue);
-    PageRange pageRange = segment.data.metadata().pageRange();
     long pageBytes = segment.valuesPerPage();
+    if (pageBytes == Long.MAX_VALUE) {
+      return filterConstantRanges(
+          segment, ranges, validity, from, to, predicate, kept, passing, crossing);
+    }
+    PageRange pageRange = segment.data.metadata().pageRange();
     int frame = -1;
     long pageStart = 0;
     long pageEnd = 0;
@@ -2923,6 +2963,59 @@ final class Column {
       }
     }
     return passing;
+  }
+
+  /**
+   * {@link #filterRanges} over a CONSTANT data body: the byte is written once into {@code
+   * crossing}'s scratch, as long as the longest value, and each row is evaluated on it as if its
+   * range started there. The fill is counted as a decode copy.
+   */
+  private int filterConstantRanges(
+      Segment segment,
+      MemorySegment ranges,
+      MemorySegment validity,
+      int from,
+      int to,
+      StringRangePredicate predicate,
+      int[] kept,
+      int passing,
+      DecodeScratch crossing) {
+    long longest = 0;
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, row)) {
+        longest =
+            Math.max(
+                longest,
+                ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8)
+                    - ranges.get(NativeLayouts.LE_LONG, (long) row * 16));
+      }
+    }
+    MemorySegment bytes = crossing.segment(DecodeScratch.STRING_CROSSING, Math.max(1, longest));
+    fillBytes(bytes, 0, longest, (byte) segment.decodeOne(frames, metrics, 0));
+    metrics.recordBytesCopied(CopyReason.DECODE, longest);
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, row)) {
+        long start = ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+        passing = predicate.filter(bytes, start, ranges, validity, 0, row, row + 1, kept, passing);
+      }
+    }
+    return passing;
+  }
+
+  /**
+   * Writes {@code length} copies of {@code value} at {@code offset}, a word at a time; unlike a
+   * slice's {@code fill}, it allocates no segment.
+   */
+  private static void fillBytes(MemorySegment target, long offset, long length, byte value) {
+    long word = (value & 0xFFL) * 0x0101010101010101L;
+    long end = offset + length;
+    long at = offset;
+    for (; at + Long.BYTES <= end; at += Long.BYTES) {
+      target.set(ValueLayout.JAVA_LONG_UNALIGNED, at, word);
+    }
+    for (; at < end; at++) {
+      target.set(ValueLayout.JAVA_BYTE, at, value);
+    }
   }
 
   /** Bounds every non-null row's byte range of {@code [from, to)} against the data's length. */

@@ -63,7 +63,13 @@ decoder cross-checks every decoded fixture value against captured oracle output)
 - Per chunk: a `uint32` index chunk (one entry per row; `string_index_t`,
   `src/include/storage/table/dictionary_chunk.h:18`), a `uint64` cumulative-offset chunk
   (`string_offset_t`, `:17`; one entry per dictionary string, NOT one per row), and a `uint8` byte
-  chunk whose `numValues` counts BYTES (always UNCOMPRESSED).
+  chunk whose `numValues` counts BYTES. The byte chunk is UNCOMPRESSED unless all its bytes are
+  equal: `GetCompressionMetadata::operator()` (`src/storage/compression/column_chunk_metadata.cpp:61`)
+  picks CONSTANT whenever min == max for any physical type, so a byte chunk of one repeated byte
+  (a single-letter key, `'Y'` flags, runs of one letter; an empty dictionary included) is CONSTANT
+  with its byte count as `numValues`, no pages (start page `INVALID_PAGE_IDX`), and the byte as the
+  first byte of its min and max. Fixture: `node-scan/constant-dictionary-db` (manifest
+  `chunkFacts`; LadybugDB issue 692).
 - String range for index i (`DictionaryChunk::getStringRange`, `dictionary_chunk.cpp:47-60`):
   `[offset[i], i+1 < numOffsets ? offset[i+1] : dataNumValues)` - the last string's end offset is
   the dictionary data length, not an offset-table entry.
@@ -113,9 +119,19 @@ decoder cross-checks every decoded fixture value against captured oracle output)
 
 - One checkpointed chunked group per node group: `NodeGroup::serialize` asserts
   `chunkedGroups.getNumGroups() == 1` (`node_group.cpp:780`). The checkpointed chunked group holds
-  the whole node group's rows (up to NODE_GROUP_SIZE = 131,072) with `startRowIdx = 0`; the
-  2,048-row CHUNKED_NODE_GROUP_CAPACITY bounds in-memory chunked groups before checkpoint, not the
-  checkpointed on-disk shape. Column chunks split into segments of at most MAX_SEGMENT_SIZE
+  the whole node group's rows (up to NODE_GROUP_SIZE = 131,072), normally with `startRowIdx = 0`;
+  the 2,048-row CHUNKED_NODE_GROUP_CAPACITY bounds in-memory chunked groups before checkpoint, not
+  the checkpointed on-disk shape.
+- Deleted prefix: a checkpoint of a node group whose rows are all deleted (and that no open reader
+  needs) flushes an empty chunked group whose `startRowIdx` is the group's old row count
+  (`NodeGroup::checkpoint`, `node_group.cpp:497-525`; `ChunkedNodeGroup::flushEmpty`,
+  `chunked_node_group.cpp:617-628`). Later inserts append to that group, so the next checkpoint
+  writes it with the same `startRowIdx` and the new rows only. Rows `[0, startRowIdx)` are deleted
+  offsets: `NodeGroup::scanInternal` returns them without scanning (`node_group.cpp:325-330`),
+  `findChunkedGroupIdxFromRowIdxNoLock` finds no chunked group for them (`:837`), and the table
+  cardinality and node offsets still count them (new rows take offsets from `startRowIdx`).
+  Fixture: `node-scan/deleted-prefix-db` (`N` starts at row 5,000 with 3,000 rows; `D` at row 100
+  with none; LadybugDB issue 1085). Column chunks split into segments of at most MAX_SEGMENT_SIZE
   (2^18 bytes; `cmake/templates/system_config.h.in:58-59`, default log2 18 at `CMakeLists.txt:187-189`)
   each with their own statistics and null side-chunk.
 - Morsels: `NodeGroup::scan` (`node_group.cpp:212-277`) clamps to
