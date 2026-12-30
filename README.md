@@ -25,4 +25,4 @@ etc.
 
 ## Is it fast?
 
-Yes, it is quite fast. In [my own benchmark](https://github.com/SemyonSinchenko/ladybug4j-benchmark/tree/main), it is top-1 or top-2 on analytical queries on a warm JVM (sometimes `DuckDB` / `DuckPGQ` is ahead, sometimes `ladybug4j` is). You can find the details on the benchmark website,
+Yes, it is quite fast. In [my own benchmark](https://semyonsinchenko.github.io/ladybug4j-benchmark/), it is top-1 or top-2 on analytical queries on a warm JVM (sometimes `DuckDB` / `DuckPGQ` is ahead, sometimes `ladybug4j` is). You can find the details on the benchmark website,
