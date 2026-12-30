@@ -102,6 +102,7 @@ class HotMethodSizeArchitectureTest {
           "processor.sort.IdListSort",
           "processor.join.Intersect",
           "processor.join.KeyDomainHandles",
+          "processor.MeasuredStageTap",
           "processor.MultiplicityReducer",
           "processor.NodeLabelFilter",
           "processor.sort.OrderByScan",

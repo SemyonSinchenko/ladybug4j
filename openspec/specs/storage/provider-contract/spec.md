@@ -216,7 +216,7 @@ An extend SHALL own every conjunct of the filters directly above it that reads o
 - **THEN** the extend of `t2` owns the first conjunct, the second stays in a filter, and both results equal the unfused plans'
 
 ### Requirement: Generated evaluation of owned extend predicates
-In the eager, tiered, and adaptive code generation modes each owned predicate stage of an extend SHALL be lowered by the kernel emitter to one fused stage bound once per worker; interpreted mode uses the build-time kernels. Bound-side values enter as flat inputs over one served parent's rows at a time, never copied per row. A stage the emitter cannot generate falls back to its interpreted evaluator with its reason reported. Both paths SHALL keep the same rows, validity, counters, and errors.
+In the eager and tiered code generation modes each owned predicate stage of an extend SHALL be lowered by the kernel emitter to one fused stage bound once per worker; in adaptive mode it SHALL be compiled, warmed and chosen per morsel as the requirement "Adaptive scan predicate stages" of codegen/fused-stages states; interpreted mode uses the build-time kernels. Bound-side values enter as flat inputs over one served parent's rows at a time, never copied per row. A stage the emitter cannot generate falls back to its interpreted evaluator with its reason reported. Both paths SHALL keep the same rows, validity, counters, and errors.
 
 #### Scenario: Generated and interpreted extend predicates agree
 - **WHEN** an extend owns error-free, raising, and bound-side predicate stages over a graph with hubs at, around, and above the batch capacity, null properties and bound values, bound nodes without relationships, windows shared by many low-degree parents, and failing rows behind false and null guards, in both directions
@@ -452,7 +452,7 @@ When a stage of a node scan's predicates drops rows, the scan SHALL move the val
 - **THEN** the batches allocate no native memory and no heap array per batch, within the node-scan batch budget
 
 ### Requirement: Generated evaluation of node-scan predicates
-In the eager, tiered, and adaptive code generation modes each predicate stage of a node scan SHALL be lowered by the kernel emitter to one fused stage bound once per worker, as an extend's owned stages are; interpreted mode uses the build-time kernels. Owned and sampled predicates are bound alike. A stage the emitter cannot generate falls back to its interpreted evaluator. Both paths SHALL keep the same rows and errors.
+In the eager and tiered code generation modes each predicate stage of a node scan SHALL be lowered by the kernel emitter to one fused stage bound once per worker, as an extend's owned stages are; in adaptive mode it SHALL be compiled, warmed and chosen per morsel as the requirement "Adaptive scan predicate stages" of codegen/fused-stages states; interpreted mode uses the build-time kernels. Owned and sampled predicates are bound alike. A stage the emitter cannot generate falls back to its interpreted evaluator. Both paths SHALL keep the same rows and errors.
 
 #### Scenario: Generated and interpreted node-scan predicates agree
 - **WHEN** a node scan over several decoded windows with null properties takes selective and unselective error-free conjuncts, and a division behind a guard that holds or does not

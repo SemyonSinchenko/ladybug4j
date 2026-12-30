@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
+import io.github.semyonsinchenko.ladybug4j.processor.MeasuredStageBinding;
+import io.github.semyonsinchenko.ladybug4j.processor.MeasuredStageTap;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ServedParentRuns;
@@ -35,7 +37,9 @@ import java.util.Map;
  * extend owns its predicates: no filter above re-applies them, so an owned filter never declines.
  *
  * <p>A stage the statement's code generation bound a {@link ScanPredicateStage} for ({@link
- * PredicateScan}) evaluates through that kernel; every other stage through its interpreted
+ * PredicateScan}) evaluates each call through a {@link MeasuredStageTap} over its binding: the
+ * generated kernel or the interpreted evaluator, chosen per morsel (in adaptive mode by measured
+ * time per input row, after the kernel's warm-up); every other stage through its interpreted
  * evaluator. Both give the same kept rows and the same error.
  *
  * <p>A stage that reads the bound group an extend flattens in place evaluates once per served
@@ -46,8 +50,8 @@ import java.util.Map;
  * counts the windows each stage evaluates (worker-local primitives) and commits one event per stage
  * when it closes; otherwise the count is one null check per call.
  *
- * <p>Lifetime: worker-local; {@link #open} creates the evaluators and kernels once the worker's
- * scan chunk carries its vectors, and {@link #close()} releases them.
+ * <p>Lifetime: worker-local; {@link #open} creates the evaluators and taps once the worker's scan
+ * chunk carries its vectors, and {@link #close()} releases them.
  */
 public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
 
@@ -55,7 +59,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final boolean[][] stageReads;
   private final List<ExpressionDescription> expressions;
   private final ExpressionEvaluator[] evaluators;
-  private final ScanPredicateStage[] kernels;
+  private final MeasuredStageTap<ScanPredicateStage>[] taps;
   private final SelectionCursor cursor = new SelectionCursor();
   private final boolean owned;
   private final boolean[] readsParents;
@@ -110,7 +114,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     this.stageReads = stageReads;
     this.expressions = List.copyOf(expressions);
     this.evaluators = new ExpressionEvaluator[expressions.size()];
-    this.kernels = new ScanPredicateStage[expressions.size()];
+    this.taps = newTaps(expressions.size());
     this.dictionarySlots = new int[expressions.size()];
     this.rangePredicates = new ByteRangePredicate[expressions.size()];
     this.nullTestSlots = new int[expressions.size()];
@@ -127,6 +131,11 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
         rangePredicates[stage] = ByteRangePredicate.of(expressions.get(stage));
       }
     }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static MeasuredStageTap<ScanPredicateStage>[] newTaps(int stages) {
+    return (MeasuredStageTap<ScanPredicateStage>[]) new MeasuredStageTap<?>[stages];
   }
 
   /**
@@ -206,12 +215,14 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   /**
-   * Creates the evaluators over the worker's chunks, and the worker's kernel of every stage {@code
-   * generated} binds; a stage with a kernel evaluates through it. {@code operatorId} names the scan
-   * in diagnostics. On failure the created ones are closed.
+   * Creates the evaluators over the worker's chunks, and a tap over every stage {@code generated}
+   * binds; a stage with a tap evaluates on the path its tap chooses. {@code operatorId} names the
+   * scan in diagnostics and the profile. On failure the created ones are closed.
    */
   void open(
-      WorkerContext worker, int operatorId, Map<Integer, ScanPredicateStage.Factory> generated) {
+      WorkerContext worker,
+      int operatorId,
+      Map<Integer, MeasuredStageBinding<ScanPredicateStage>> generated) {
     try {
       if ((PlatformSupport.JFR && new ScanPredicateWindowsEvent().isEnabled())) {
         windows = new long[evaluators.length][3 + WINDOW_BUCKETS];
@@ -228,10 +239,10 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
           parentChunk = worker.chunk(parentChunkPosition);
         }
       }
-      for (int i = 0; i < kernels.length; i++) {
-        ScanPredicateStage.Factory factory = generated.get(i);
-        if (factory != null) {
-          kernels[i] = factory.create(worker);
+      for (int i = 0; i < taps.length; i++) {
+        MeasuredStageBinding<ScanPredicateStage> binding = generated.get(i);
+        if (binding != null) {
+          taps[i] = new MeasuredStageTap<>(worker, operatorId, binding);
         }
       }
       for (int i = 0; i < evaluators.length; i++) {
@@ -335,10 +346,24 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   private int evaluate(int stage, DataChunk output, int count, int[] kept) {
-    ScanPredicateStage kernel = kernels[stage];
-    if (kernel != null) {
-      return kernel.filter(output, 0, count, kept, 0);
+    MeasuredStageTap<ScanPredicateStage> tap = taps[stage];
+    if (tap == null) {
+      return interpreted(stage, output, kept);
     }
+    ScanPredicateStage kernel = tap.stage();
+    long start = tap.start();
+    int passing =
+        kernel != null
+            ? kernel.filter(output, 0, count, kept, 0)
+            : interpreted(stage, output, kept);
+    tap.end(start, count);
+    if (kernel != null) {
+      tap.generated(count);
+    }
+    return passing;
+  }
+
+  private int interpreted(int stage, DataChunk output, int[] kept) {
     return evaluators[stage].select(output) ? keptRows(output.state().selection(), kept, 0) : 0;
   }
 
@@ -352,7 +377,9 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   public int filter(int stage, DataChunk output, int count, int[] kept, ServedParentRuns parents) {
     countRowsIn(stage, count);
     int passing = 0;
-    ScanPredicateStage kernel = kernels[stage];
+    MeasuredStageTap<ScanPredicateStage> tap = taps[stage];
+    ScanPredicateStage kernel = tap == null ? null : tap.stage();
+    long started = tap == null ? 0 : tap.start();
     ExpressionEvaluator evaluator = evaluators[stage];
     for (int run = 0; run < parents.count(); run++) {
       int start = parents.start(run);
@@ -366,6 +393,12 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
         if (evaluator.select(output)) {
           passing += keptRows(output.state().selection(), kept, passing);
         }
+      }
+    }
+    if (tap != null) {
+      tap.end(started, count);
+      if (kernel != null) {
+        tap.generated(count);
       }
     }
     countRowsKept(stage, count, passing);
@@ -436,7 +469,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       event.operatorId = operatorId;
       event.stage = stage;
       event.owned = owned;
-      event.generated = kernels[stage] != null;
+      event.generated = taps[stage] != null;
       event.calls = counts[0];
       event.rowsIn = counts[1];
       event.rowsKept = counts[2];
@@ -466,14 +499,14 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     if (windows != null) {
       commitWindows();
     }
-    for (int i = 0; i < kernels.length; i++) {
-      ScanPredicateStage kernel = kernels[i];
-      kernels[i] = null;
-      if (kernel == null) {
+    for (int i = 0; i < taps.length; i++) {
+      MeasuredStageTap<ScanPredicateStage> tap = taps[i];
+      taps[i] = null;
+      if (tap == null) {
         continue;
       }
       try {
-        kernel.close();
+        tap.close();
       } catch (RuntimeException closeFailure) {
         failure = Cleanup.attach(failure, closeFailure);
       }
