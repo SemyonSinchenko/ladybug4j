@@ -7,7 +7,6 @@ Read the scope before drawing a conclusion: most gates ran on one AWS host type 
 states disabled and one or two forks per cell; laptop and smoke numbers are labelled as such and are
 never evidence for a rule. Parts follow the archive order.
 
-
 ## Part 1
 
 ### 15 — memory/view/selection JMH smoke (2026-10-26)
@@ -85,7 +84,6 @@ Scope: i5-1335U (AVX2, no AVX-512), JDK 25.0.4, 256-bit species; benchmark-small
 
 Skipped as non-evidence: change 19 PipelineBenchmark (setup-dominated, tiny fixture) and change 20 HashJoinBenchmark q9 (error bars exceed every difference).
 
-
 ### 43 — AggregateBenchmark smoke (2026-10-30)
 Scope: laptop dev container, Intel Core i5-1335U (12 HW threads), 38 GiB, Linux 7.2.11, Temurin JDK 25.0.4.1; benchmark-small-db (250 persons); one whole execution per op, 1 worker; JMH smoke preset, 3 measured iterations, GC profiler; native not compared; noise: smoke (error bars wider than the means)
 
@@ -106,7 +104,6 @@ Scope: 12-core dev container, repeat runner with a fresh JVM per repetition, tre
 | `IndexEvictionStressTest` | 8/50 | not run |
 | `RebuiltIndexAllocationTest` | 49/50 (32 B per lookup) | not run |
 | `HashJoinTest.aListGroupBuild…` | 38/50 (up to 7,665 B per batch) | not run |
-
 
 ### 104.1 — LDBC string-copy gate, before/after (2026-11-02)
 Scope: AWS c7i.4xlarge (Xeon 8488C), Ubuntu 26.04.1, Temurin 25.0.4.1+1; LDBC SF0.1; JMH `LdbcExecutionBenchmark` full preset (3 forks × 10 × 2 s, `-prof gc`); 1 thread pinned to CPU 1; warm prepared statements, interpreted; session machine 2.8 % (JMH) / 3.1 % (native) slower than at baseline time per calibration; noise label per row as in the design ("fact" / "noisy" under the 5 % rule). Native warm medians, 1 thread, same instance (104 phase 3): q01 0.06 ms, q03 0.01 ms, q08 0.18 ms, q09 0.05 ms, q17 0.86 ms, q20 0.26 ms, q26 0.13 ms.
@@ -216,7 +213,6 @@ Scope: released lbug_cli v0.22.1 (SHA-256 554b279f…5050) and `ladybug4j wal in
 | W7 × L1 | WAL | 25,086 | 113 | CREATE_CATALOG_ENTRY 2, TABLE_INSERTION 104, NODE_UPDATE 14, REL_UPDATE 4, NODE_DELETION 2, REL_DELETION 3, REL_DETACH_DELETE 2 | DECODED 294, PARTIAL 61, OPAQUE 2 |
 | W7 × L2 | WAL | 24,380 | 111 | TABLE_INSERTION 104, NODE_UPDATE 14, REL_UPDATE 4, NODE_DELETION 2, REL_DELETION 3, REL_DETACH_DELETE 2 | DECODED 290, PARTIAL 61 |
 | W7 × L3 | none | — | — | — | — |
-
 
 ### 104 — calibrations and stability (2026-11-01/02)
 Scope: c7i.4xlarge (Xeon Platinum 8488C, 8C/16T, AVX-512), Temurin 25.0.4.1+1, (a) JMH spike variant 1, depth 4, INT64, in-cache, full preset; (b) native a03 on temporal small, 1 thread, 30 runs; native v0.22.1; calibration 4 after 8 idle hours; noise: unstable by rule, maintainer declared stable.
@@ -1368,7 +1364,6 @@ Scope: AWS c7i.4xlarge host C, JDK not stated, typed medium (62 queries), worker
 
 Source: openspec/changes/archive/2026-11-20-135-14-reduce-integer-min-max-over-contiguous-batches/design.md:44-53
 
-
 ### 135.24 — full `check` wall time with serial allocation tests (2026-11-20)
 Scope: AWS c7i.4xlarge instance A (16 vCPU), JDK not stated, clean tree, no build cache, `./gradlew check --no-daemon --continue --no-build-cache --profile`, back to back on one host, one run per tree, stable (laptop 19 min runs declared non-evidence).
 
@@ -1527,7 +1522,6 @@ Scope: AWS c7i.4xlarge, JDK not stated, interpreted, 1 worker pinned (4 workers 
 Peak RSS moved at most 5 %. At 2,048 vs native: LDBC SF1 1.78, SF0.1 1.73 at 1 worker (1.03 and 0.74 at 4), typed 1.03, temporal 0.52, fan-out 1.89. Worst LDBC cells at 16,384 3-4.8x (q17, q19, q10); at 1,024 q11 0.51, q21 0.49.
 Source: openspec/changes/archive/2026-11-23-135-23-spike-execution-vector-capacity/design.md:51-75
 
-
 ### 144 — native v0.22.1 vs Spark 4.0.1 INTERVAL behaviour probe (2026-11-23)
 Scope: host not stated, JDK not stated, scale n/a (probe queries), workers n/a, forks n/a, mode n/a, native v0.22.1 released CLI and Spark 4.0.1, warm/cold n/a, noise n/a (functional facts).
 
@@ -1648,7 +1642,6 @@ Scope: AWS c7i.4xlarge, JDK not stated, LDBC SF1 q12, 1 worker on one CPU, 4 for
 | interpreted | 6.8, 13.7, 6.5, 17.7 / 6.6, 6.9, 8.8, 6.6 | 7.2, 7.4, 6.8, 6.6 / 6.5, 6.7, 6.6, 6.5 |
 
 Source: openspec/changes/archive/2026-11-26-151-1-switch-stages-to-classfile-backend/design.md:232-248
-
 
 ### 150.0 — Interpreter-only native image spike vs JVM (2026-11-26)
 Scope: AWS host A c7i.4xlarge, C1E/C6 disabled; GraalVM CE 25.0.2+10.1 image vs JVM (JDK not stated); LDBC SF0.1 and SF1; workers not stated; one driver run per configuration, twice each; interpreted; native n/a; cold open/prepare/first execution plus warm medians of 50 runs; scratch `Arena.ofAuto` hack; noise smoke.
@@ -1978,7 +1971,6 @@ Scope: AWS, Intel Xeon Platinum 8488C (16 logical CPUs, benchmark pinned to 1 CP
 | sparse1 | 0.984 | 1.029 |
 
 Source: the raw JSON of that AWS session, recomputed on 2026-12-11 with the session's own analysis script; the raw files were never committed. Decision taken on it: openspec/changes/archive/2026-12-02-150-1-time-respecting-dominance-and-step-kernel/tasks.md:43 (7.2) and :47 (7.5).
-
 
 ### 136 — Task 1.4 aggregate-step forms, change/HEAD JMH (2026-12-03)
 Scope: AWS c7i.4xlarge host C, C1E/C6 off, CPU 2; JDK not stated; JMH `GroupedAggregateBenchmark`; workers not stated (single JMH thread); forks: smoke runs 1-3, grid run 4 two forks; HEAD and change trees alternated twice; native not applicable; warm; noisy/smoke (COUNT_STAR identical code differs up to 13 % within one run).
@@ -3012,7 +3004,6 @@ Laptop, 16 workers, warm, mean over 5 bindings, min of 3 rounds of 5; base = the
 
 Without the earlier-part exclusion: ic14 276 ms, bi14 182 ms (20-million-row probe). Scope: one laptop session; AWS and SF1 not run.
 
-
 ### 411-1 — C2 of generated stage methods (2026-12-29)
 Scope: AWS c7i.4xlarge host C, C1E/C6 disabled, Temurin 25.0.4.1; 1 worker on CPUs 2,3; one fork per query, warm-up 10-30 s, 10+ runs; JFR `jdk.Compilation` (threshold 0), `jdk.Deoptimization`, `ladybug4j.RegionCompile`; tree before the 411 changes; one session, smoke scale, not a gate. Values are min / median / max over the forks that defined a generated class; "first C2" is from the stage's definition to the first level-4 compilation of a method of a `codegen.generated` class.
 
@@ -3040,3 +3031,15 @@ Scope: AWS c7i.4xlarge (Xeon 8488C), C1E/C6 off, Temurin 25.0.4.1; one session p
 | Scenario (49 queries), 1 round, drift-corrected estimate | ~0.85 (raw 0.818) | ~0.975 (raw 1.008) | ~0.91 (raw 0.876) | ~0.83 (raw 0.858) | ~0.92 (raw 0.890) | 1.176 (drift) |
 
 LDBC round 2 drifted 10-15 % after 05:40Z (noise twin included), so only adjacent cells are compared there; temporal round 1 drifted the other way and is not used. Types at 8 workers: `*-filter-10` lose 10-32 % (f 1.32, d 1.19, dn 1.17, u16 1.15, i16 1.13, i128 1.11, u32 1.10; i64 0.70): the scan's generated predicate always runs in adaptive mode; the interpreted dense kernel costs about a third less per execution at 8 workers than at 1 (cause not found). Scenario needs a rerun on a host without drift.
+
+### 411-30 — shared preferred path gate (2026-12-29/30)
+Scope: AWS c7i.4xlarge, C1E/C6 off; one fork per query per cell and round, four rounds; warm (10-20 s warm-up, 10 runs, 3-10 s measured); 1 worker on CPUs 2,3, 8 workers on 0-15; base = the 411-10 tree, mid = 411-30, head = 411-30 and 411-31, one session per suite; ratio = geomean of per-query medians of round medians.
+
+| Set | mid / base | head / base | head twin / head | mid / eager | adaptive head / interpreted | eager / interpreted | 8 workers head / base |
+|---|---|---|---|---|---|---|---|
+| LDBC SF1 (30) | 1.000 | 1.007 | 0.994 | 1.001 | 1.012 | 1.005 | 0.998 |
+| LSQB SF1 (9) | 0.996 | 0.992 | 1.002 | 0.999 | 1.010 | 1.014 | 0.978 |
+| Temporal medium (30) | 0.981 | 1.028 | 0.986 | 0.981 | 0.852 | 0.829 | 1.000 |
+| Fan-out grid (24) | 0.993 | 0.981 | - | 0.996 | 0.866 | 0.880 | - |
+
+Temporal a06_ctl and a14_ctl are bimodal per fork, settling on the generated path (1.5 s, 2.9 s) or the interpreted one (3.0 s, 5.4 s): rounds on the slow mode were a06_ctl base 0/4, mid 0/4, head 3/4, twin 0/4; a14_ctl base 3/4, mid 0/4, head 4/4, twin 4/4.

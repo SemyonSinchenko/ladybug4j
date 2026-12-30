@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.PathChoice;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -94,39 +95,18 @@ final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
     return demand;
   }
 
-  /** Index of the interpreted path in the path averages. */
-  static final int INTERPRETED = 0;
+  /** The interpreted path. */
+  static final int INTERPRETED = PathChoice.INTERPRETED;
 
-  /** Index of the generated path in the path averages. */
-  static final int GENERATED = 1;
+  /** The generated path. */
+  static final int GENERATED = PathChoice.GENERATED;
 
-  // Decaying sums of measured time and input rows per path. Each flush multiplies the path's sums
-  // by DECAY first, so the average follows a changed selectivity or a deoptimized stage.
-  private static final double DECAY = 0.9;
-  private final double[] pathNanos = new double[2];
-  private final double[] pathRows = new double[2];
-  // Read by every worker at every morsel boundary without the lock.
-  private volatile double interpretedAverage = Double.NaN;
-  private volatile double generatedAverage = Double.NaN;
+  // Measured in nanoseconds per input row, shared by every worker and execution of the region.
+  private final PathChoice choice = new PathChoice();
 
-  /** Adds a worker's measured time and input rows on {@code path} since its last flush. */
-  synchronized void addPath(int path, long nanos, long rows) {
-    if (rows <= 0) {
-      return;
-    }
-    pathNanos[path] = pathNanos[path] * DECAY + nanos;
-    pathRows[path] = pathRows[path] * DECAY + rows;
-    double average = pathNanos[path] / pathRows[path];
-    if (path == INTERPRETED) {
-      interpretedAverage = average;
-    } else {
-      generatedAverage = average;
-    }
-  }
-
-  /** The decaying average nanoseconds per input row of {@code path}, or NaN before any sample. */
-  double average(int path) {
-    return path == INTERPRETED ? interpretedAverage : generatedAverage;
+  /** The region's measured path choice. */
+  PathChoice choice() {
+    return choice;
   }
 
   /** Resets the counts after a rejected request, so the next request waits another budget. */

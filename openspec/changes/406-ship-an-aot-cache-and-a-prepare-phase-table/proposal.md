@@ -19,9 +19,14 @@ first query spends its time without a recording.
 
 ## What Changes
 
-- Ship a trained JDK AOT cache with the distribution and the CLI; the training workload and its
-  refresh are part of the build; measure cold spawn-to-exit per query with and without it (a few
-  local cold processes as smoke, the AWS cold cells for the gate).
+- Ship a trained JDK AOT cache with the distribution and the CLI (maintainer decision of
+  2026-12-29): the training workload is committed (queries plus a small committed fixture, shared
+  with draft 411-11's seed profile) and the build runs it to produce the cache; the cache file
+  itself is not committed, because the JDK accepts a cache only from the same JDK build and the
+  same class files, so a committed cache goes stale with any engine change and is silently ignored.
+  A test checks that the shipped cache is accepted at startup by the JDK the distribution names.
+  Measure cold spawn-to-exit per query with and without it (a few local cold processes as smoke,
+  the AWS cold cells for the gate).
 - A phase table (parse, bind, plan, optimize, map, codegen) in the profile and the client session,
   from the existing phase recorder.
 - Measure single-worker cold compile contention (C1/C2 sharing the CPU) and ANTLR parser warm-up

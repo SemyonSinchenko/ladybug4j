@@ -3,13 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 /**
  * One worker's view of an operator's {@link OperatorStageBinding}: at the first batch of each
  * morsel it re-reads the binding and chooses the path of the morsel, so every batch of one morsel
- * runs on one path. When the binding is {@linkplain OperatorStageBinding#measured() measured}
- * (adaptive mode) the worker compares the decaying average time per batch of both paths, shared by
- * every worker of the statement: it runs the generated stage unless the interpreted path is faster
- * by more than {@link #SWITCH_MARGIN}, and the other path every {@link #EXPLORE_EVERY}th morsel so
- * both averages stay current (morsels counted over every worker and execution of the binding); a
- * path without a sample is tried first. Otherwise a worker adopts a published stage once and keeps
- * it.
+ * runs on one path. When the binding has a {@linkplain OperatorStageBinding#choice() path choice}
+ * (adaptive mode) the worker runs the path it names, measured in time per batch; otherwise a worker
+ * adopts a published stage once and keeps it.
  *
  * <p>The caller brackets only the operator's own work of a batch, never its input pull. One batch
  * in {@link #TIME_EVERY} per path is timed with one clock pair; untimed batches read no clock. The
@@ -30,21 +26,20 @@ public final class OperatorStageTap implements AutoCloseable {
   /** One batch of this many per path is timed (the first always is). */
   static final int TIME_EVERY = 16;
 
-  /** Every this-many morsels run on the path that is currently slower. */
-  static final int EXPLORE_EVERY = 32;
-
-  /** The relative gain a path needs over the current one before a worker switches to it. */
-  static final double SWITCH_MARGIN = 0.10;
-
-  private static final int INTERPRETED = OperatorStageBinding.INTERPRETED;
-  private static final int GENERATED = OperatorStageBinding.GENERATED;
+  private static final int INTERPRETED = PathChoice.INTERPRETED;
+  private static final int GENERATED = PathChoice.GENERATED;
 
   private final WorkerContext worker;
   private final int operatorId;
   private final OperatorStageBinding binding;
+  private final PathChoice choice;
   private long morsel = Long.MIN_VALUE;
   private OperatorStage stage;
   private int path = INTERPRETED;
+  // Whether the current morsel warms a cold stage under this worker's claim.
+  private boolean cold;
+  private long windowCalls;
+  private long windowRows;
   private boolean sampled;
   // Per path: every batch so far (the sampling schedule), and since the last flush all batches,
   // timed batches and their time.
@@ -65,6 +60,7 @@ public final class OperatorStageTap implements AutoCloseable {
     this.worker = worker;
     this.operatorId = operatorId;
     this.binding = worker.execution().stageBindings().operatorStageAt(operatorId);
+    this.choice = binding == null ? null : binding.choice();
   }
 
   /**
@@ -87,14 +83,20 @@ public final class OperatorStageTap implements AutoCloseable {
       interpretedBatches++;
     }
     windowBatches[path]++;
+    // Every batch of a cold morsel is timed: its times decide when the stage is warm.
     sampled =
-        (binding.measured() || (path == INTERPRETED && binding.timed()))
-            && (pathBatches[path]++ & (TIME_EVERY - 1)) == 0;
+        cold
+            || (choice != null || (path == INTERPRETED && binding.timed()))
+                && (pathBatches[path]++ & (TIME_EVERY - 1)) == 0;
     return path == GENERATED ? stage : null;
   }
 
   private void choose() {
-    if (stage != null && !binding.measured()) {
+    if (cold) {
+      cold = false;
+      binding.releaseCold();
+    }
+    if (stage != null && choice == null) {
       return;
     }
     OperatorStage.Factory factory = binding.current();
@@ -103,23 +105,13 @@ public final class OperatorStageTap implements AutoCloseable {
       return;
     }
     int next = GENERATED;
-    if (binding.measured()) {
-      long morsels = binding.nextMorsel();
-      double interpreted = binding.average(INTERPRETED);
-      double generated = binding.average(GENERATED);
-      if (Double.isNaN(generated)) {
-        next = GENERATED;
-      } else if (Double.isNaN(interpreted)) {
-        next = INTERPRETED;
-      } else if (generated <= interpreted * (1 - SWITCH_MARGIN)) {
-        next = GENERATED;
-      } else if (interpreted <= generated * (1 - SWITCH_MARGIN)) {
-        next = INTERPRETED;
-      } else {
-        next = path;
-      }
-      if (morsels % EXPLORE_EVERY == 0) {
-        next = 1 - next;
+    if (choice != null && !binding.warm()) {
+      cold = binding.claimCold();
+      next = cold ? GENERATED : INTERPRETED;
+    } else if (choice != null) {
+      next = choice.next();
+      if (!choice.preferred(next)) {
+        worker.profile().add(QueryProfile.Metric.EXPLORED_MORSELS, operatorId, 1);
       }
     }
     if (next == GENERATED && stage == null) {
@@ -127,8 +119,6 @@ public final class OperatorStageTap implements AutoCloseable {
       if (interpretedBatches > 0) {
         worker.profile().add(QueryProfile.Metric.SWITCHED_WORKERS, operatorId, 1);
       }
-    } else if (next == INTERPRETED && path == GENERATED) {
-      worker.profile().add(QueryProfile.Metric.SWITCHED_BACK, operatorId, 1);
     }
     path = next;
   }
@@ -147,8 +137,11 @@ public final class OperatorStageTap implements AutoCloseable {
       long nanos = binding.nanoTime() - start;
       windowNanos[path] += nanos;
       windowTimed[path]++;
-      totalNanos[path] += nanos;
-      totalTimed[path]++;
+      // Cold times stay out of the totals that price the untimed batches of warm morsels.
+      if (!cold) {
+        totalNanos[path] += nanos;
+        totalTimed[path]++;
+      }
     }
     if (++sinceFlush >= FLUSH_BATCHES) {
       flush();
@@ -158,10 +151,15 @@ public final class OperatorStageTap implements AutoCloseable {
   /** Counts {@code rows} selected input rows a generated batch evaluated. */
   public void generated(long rows) {
     generatedRows += rows;
+    windowCalls++;
+    windowRows += rows;
   }
 
   private void flush() {
     sinceFlush = 0;
+    if (cold && windowBatches[GENERATED] > 0) {
+      reportCold(windowNanos[GENERATED]);
+    }
     for (int p = 0; p < 2; p++) {
       if (windowBatches[p] > 0 && totalTimed[p] > 0) {
         long untimed = windowBatches[p] - windowTimed[p];
@@ -169,21 +167,47 @@ public final class OperatorStageTap implements AutoCloseable {
         if (p == INTERPRETED) {
           worker.profile().add(QueryProfile.Metric.INTERPRETED_REGION_NANOS, operatorId, scaled);
           // A cancelled execution's flush still reports its time, but must not queue a request
-          // that no cancellation event will ever drop.
-          if (binding.timed() && !worker.execution().isCancelled()) {
+          // that no cancellation event will ever drop. After publication the time still grows
+          // the share a cold stage's warm-up may spend.
+          if ((binding.timed() || choice != null) && !worker.execution().isCancelled()) {
             binding.addInterpreted(scaled, windowBatches[p], worker.execution());
           }
         } else {
           worker.profile().add(QueryProfile.Metric.GENERATED_REGION_NANOS, operatorId, scaled);
         }
-        if (binding.measured() && windowTimed[p] > 0) {
-          binding.addPath(p, windowNanos[p], windowTimed[p]);
+        if (choice != null
+            && windowTimed[p] > 0
+            && choice.add(p, windowNanos[p], windowTimed[p])
+            && choice.preferred(INTERPRETED)) {
+          worker.profile().add(QueryProfile.Metric.SWITCHED_BACK, operatorId, 1);
         }
       }
       windowBatches[p] = 0;
       windowTimed[p] = 0;
       windowNanos[p] = 0;
     }
+    windowCalls = 0;
+    windowRows = 0;
+  }
+
+  /**
+   * Reports a cold morsel's generated work to the binding's warm-up, never to the path choice: its
+   * extra time over the interpreted average bounds the warm-up's share.
+   */
+  private void reportCold(long scaled) {
+    long batches = windowBatches[GENERATED];
+    double interpreted = choice.average(INTERPRETED);
+    long extra =
+        Double.isNaN(interpreted) ? scaled : Math.max(0, scaled - (long) (batches * interpreted));
+    binding.addCold(scaled, extra, windowCalls, windowRows);
+    worker.profile().add(QueryProfile.Metric.GENERATED_REGION_NANOS, operatorId, scaled);
+    worker.profile().add(QueryProfile.Metric.COLD_BATCHES, operatorId, batches);
+    worker.profile().add(QueryProfile.Metric.COLD_EXTRA_NANOS, operatorId, extra);
+    windowBatches[GENERATED] = 0;
+    windowTimed[GENERATED] = 0;
+    windowNanos[GENERATED] = 0;
+    windowCalls = 0;
+    windowRows = 0;
   }
 
   @Override
@@ -192,10 +216,14 @@ public final class OperatorStageTap implements AutoCloseable {
       return;
     }
     flush();
+    if (cold) {
+      cold = false;
+      binding.releaseCold();
+    }
     OperatorProfile profile = worker.profile();
     profile.add(QueryProfile.Metric.GENERATED_BATCHES, operatorId, generatedBatches);
     profile.add(QueryProfile.Metric.GENERATED_ROWS, operatorId, generatedRows);
-    if (binding.timed() || binding.measured()) {
+    if (binding.timed() || choice != null) {
       profile.add(QueryProfile.Metric.INTERPRETED_BATCHES, operatorId, interpretedBatches);
     }
     generatedBatches = 0;

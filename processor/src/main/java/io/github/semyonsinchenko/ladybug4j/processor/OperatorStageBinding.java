@@ -35,34 +35,40 @@ public interface OperatorStageBinding {
    */
   void addInterpreted(long nanos, long batches, ExecutionContext execution);
 
-  /** The interpreted path in {@link #addPath} and {@link #average}. */
-  int INTERPRETED = 0;
-
-  /** The generated path in {@link #addPath} and {@link #average}. */
-  int GENERATED = 1;
+  /**
+   * The measured path choice workers follow per morsel, in both directions, shared by every worker
+   * and execution of the statement; {@code null} when a worker adopts a published stage once and
+   * keeps it.
+   */
+  default PathChoice choice() {
+    return null;
+  }
 
   /**
-   * Whether workers choose per morsel between a published stage and the interpreted path by
-   * measured time, in both directions; otherwise a worker adopts a published stage once and keeps
-   * it.
+   * Whether the published stage's classes are warm (C2-compiled and settled), so measured time on
+   * it may decide the path. A cold stage runs only on morsels {@link #claimCold claimed} for its
+   * warm-up.
    */
-  default boolean measured() {
+  default boolean warm() {
+    return true;
+  }
+
+  /**
+   * Claims the next morsel of a cold stage for its warm-up: succeeds for at most one worker at a
+   * time and only while the warm-up's extra time is within its share of the binding's interpreted
+   * time. A successful claim is released with {@link #releaseCold}.
+   */
+  default boolean claimCold() {
     return false;
   }
 
+  /** Releases a claim of {@link #claimCold}. */
+  default void releaseCold() {}
+
   /**
-   * Counts one morsel boundary at which a worker chooses a path, over every worker and execution,
-   * and returns the count: the exploration schedule of {@link #measured()} bindings.
+   * Reports a cold stage's work since the last flush: {@code calls} calls into the stage over
+   * {@code rows} rows, which took {@code nanos} (untimed batches priced at the timed average), and
+   * cost {@code extraNanos} more than the interpreted path's average would have.
    */
-  default long nextMorsel() {
-    return 0;
-  }
-
-  /** Adds one worker's timed batches of {@code path} and their time, at a flush. */
-  default void addPath(int path, long nanos, long batches) {}
-
-  /** The decaying average time per batch of {@code path}, or NaN before any sample. */
-  default double average(int path) {
-    return Double.NaN;
-  }
+  default void addCold(long nanos, long extraNanos, long calls, long rows) {}
 }

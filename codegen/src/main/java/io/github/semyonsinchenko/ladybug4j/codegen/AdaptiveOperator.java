@@ -3,9 +3,11 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStage;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStageBinding;
+import io.github.semyonsinchenko.ladybug4j.processor.PathChoice;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -45,13 +47,17 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
   private volatile long queueWaitNanos;
   private final StageDemand demand;
 
-  // Per path, decaying sums of timed nanos and batches; the averages are read without the lock.
-  private static final double DECAY = 0.9;
-  private final double[] pathNanos = new double[2];
-  private final double[] pathBatches = new double[2];
-  private volatile double interpretedAverage = Double.NaN;
-  private volatile double generatedAverage = Double.NaN;
-  private final AtomicLong morsels = new AtomicLong();
+  private final PathChoice choice = new PathChoice();
+
+  /**
+   * The share of the binding's interpreted time that the extra time of cold morsels may reach, as
+   * for the foreground warm-up of regions.
+   */
+  static final double COLD_SHARE = AdaptiveRegionState.WARM_SHARE;
+
+  // Warm-up of a cold stage: one claimed morsel at a time, and the extra time spent so far.
+  private final AtomicBoolean coldClaim = new AtomicBoolean();
+  private final AtomicLong coldExtraNanos = new AtomicLong();
 
   AdaptiveOperator(
       OperatorCompilation compilation,
@@ -92,33 +98,49 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
   }
 
   @Override
-  public boolean measured() {
-    return demand == null || !demand.forcesGenerated();
+  public boolean warm() {
+    if (demand == null || demand.forcesGenerated()) {
+      return true;
+    }
+    for (Part part : parts) {
+      if (!part.record.warm()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override
-  public long nextMorsel() {
-    return morsels.incrementAndGet();
+  public boolean claimCold() {
+    if (coldExtraNanos.get() > COLD_SHARE * nanos.get()) {
+      return false;
+    }
+    return coldClaim.compareAndSet(false, true);
   }
 
   @Override
-  public synchronized void addPath(int path, long nanos, long batches) {
-    if (batches <= 0) {
+  public void releaseCold() {
+    coldClaim.set(false);
+  }
+
+  @Override
+  public void addCold(long nanos, long extraNanos, long calls, long rows) {
+    coldExtraNanos.addAndGet(extraNanos);
+    if (calls <= 0 || rows <= 0) {
       return;
     }
-    pathNanos[path] = pathNanos[path] * DECAY + nanos;
-    pathBatches[path] = pathBatches[path] * DECAY + batches;
-    double average = pathNanos[path] / pathBatches[path];
-    if (path == INTERPRETED) {
-      interpretedAverage = average;
-    } else {
-      generatedAverage = average;
+    // One quantum per flush: the calls into the stage over their mean rows per call.
+    int runs = (int) Math.min(Integer.MAX_VALUE, calls);
+    long rowsPerCall = Math.max(1, rows / calls);
+    long now = clock.getAsLong();
+    for (Part part : parts) {
+      part.record.recordWarmUp(runs, rowsPerCall, nanos, false, now);
     }
   }
 
   @Override
-  public double average(int path) {
-    return path == INTERPRETED ? interpretedAverage : generatedAverage;
+  public PathChoice choice() {
+    return demand == null || !demand.forcesGenerated() ? choice : null;
   }
 
   @Override
@@ -186,9 +208,12 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
   /** One class of the operator's stage, as the compile service sees it. */
   private final class Part implements CompileTarget {
     private final OperatorCompilation.Part part;
+    // The warm state of this part's class, shared with every binding of its key.
+    private final StageDemand.Record record;
 
     Part(OperatorCompilation.Part part) {
       this.part = part;
+      this.record = demand == null ? new StageDemand.Record() : demand.of(part.key);
     }
 
     @Override
@@ -208,6 +233,9 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
     public void finished(
         StageCompiler.Outcome outcome, long queueWaitNanos, StageCache.Status status) {
       boolean compiled = compilation.record(part, outcome, status);
+      if (compiled && status != StageCache.Status.HIT) {
+        record.newClass();
+      }
       synchronized (AdaptiveOperator.this) {
         AdaptiveOperator.this.compileNanos += outcome.compileNanos();
         AdaptiveOperator.this.queueWaitNanos =

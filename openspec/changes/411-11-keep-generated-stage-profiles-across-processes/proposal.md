@@ -1,6 +1,7 @@
 # Proposal: Keep generated-stage profiles across processes
 
-Status: draft stub. Codegen block, part 11 of 11 (the former draft 412), from the maintainer's request of 2026-12-28,
+Status: draft stub, design written for the maintainer's review (2026-12-29); no code before the
+design is approved. Codegen block, part 11 of 11 (the former draft 412), from the maintainer's request of 2026-12-28,
 a follow-up to the hybrid default (part 10). Scope to be designed. Revised the same day: the first
 version stored class bytes; this one stores a profile of the stage keys, and keeps class bytes as an
 alternative that has to pass a bound first.
@@ -57,10 +58,17 @@ persistent memory) cost about as much as compiling it (5-10 ms).
    and preferred vector width. Another combination starts a new file, because the winner can differ.
 4. **Bounds.** A fixed number of records with least-recently-used eviction, and recorded times that
    decay, so that a workload of the past stops causing compilations.
-5. **Location.** A bounded directory next to the spill directory, never a database directory. It is
-   off by default until the gate passes, and read-only deployments run without it. AGENTS.md allows an
-   on-disk Ladybug4j format only where an approved proposal defines it; this change's design defines
-   the format and its version field.
+5. **Location: one work directory (maintainer decision of 2026-12-29).** A new database option
+   `workDir` (`work_dir` in Python, `--work-dir` in the CLI) replaces the spill directory option on
+   every surface, with no alias. The engine keeps a fixed structure under it: `spill/` for spill
+   files (unchanged behaviour: owner directories per open database, removed on close and when stale)
+   and `stage-profiles/` for this change's profiles. Without a work directory there is no spilling
+   and no written profile. Never a database directory; read-only deployments run without one.
+6. **A shipped starting profile (maintainer decision of 2026-12-29).** The build runs a committed
+   training workload (the one draft 406 uses for the JDK AOT cache) and writes the stage-key
+   digests it produced into a read-only seed profile inside the distribution. Only which keys
+   occurred is recorded, not their times, so the seed is reproducible. The seed is read whether or
+   not a work directory is set; a written profile adds to it.
 
 ## Alternative: class bytes on disk
 
@@ -105,17 +113,23 @@ without the persisted profile:
 
 ## Order
 
-After parts 5-10; part 5 defines the by-key memory this change persists. Independent of draft 406, but
-measured together with it.
+After parts 5-10 (archived); part 5 defines the by-key memory this change persists. Before draft
+411-16, which also changes when a compile is requested and is measured against this change. It
+shares the committed training workload with draft 406: whichever lands first adds the workload, and
+the two are measured together.
 
 ## Capabilities
 
 ### Modified Capabilities
 - `codegen/fused-stages` ("Adaptive compile trigger by measured time", "Code generation disclosure";
   with the alternative also "Bounded reclaimable cache" and "Canonical cache key")
-- `main/client-session` (the directory option, its lifetime and its default)
+- `common/spill` (the spill directory becomes `<workDir>/spill`)
+- `main/client-session`, `python/embedding`, `python/cli` (`workDir` / `work_dir` / `--work-dir`
+  replaces the spill directory option)
+- `project/build` (the seed profile from the training workload)
 
 ## Impact
 
-`codegen`, `main` (directory option and its lifetime). Without the alternative, the engine loads no
+`codegen`, `common` (spill root), `main` (the `workDir` option and its lifetime), `python` (option
+and flag rename), `build-logic` (seed profile). Without the alternative, the engine loads no
 executable content from disk, so no security review of class loading is needed.

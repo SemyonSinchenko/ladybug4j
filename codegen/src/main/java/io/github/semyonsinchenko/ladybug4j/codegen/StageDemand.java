@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -33,9 +34,6 @@ final class StageDemand {
 
     private final AtomicLong batches = new AtomicLong();
     private final AtomicLong nanos = new AtomicLong();
-    // Morsel boundaries of warm regions of this key, over every worker and execution: the
-    // exploration schedule, so short executions explore too.
-    private final AtomicLong morsels = new AtomicLong();
 
     long batches() {
       return batches.get();
@@ -53,27 +51,26 @@ final class StageDemand {
       return nanos.addAndGet(delta);
     }
 
-    /** Counts one morsel boundary of a warm region of this key and returns the count. */
-    long nextMorsel() {
-      return morsels.incrementAndGet();
-    }
-
     void reset() {
       batches.set(0);
       nanos.set(0);
     }
 
     // Warm-up of the key's current class. A newly defined class runs in the bytecode interpreter
-    // and C1 until C2 compiles it: about 600 invocations with long loops, then 50-140 ms of compile
-    // time on a JIT thread. Its time per row before that says nothing about the class, so the
-    // class is warm only when enough evaluations ran, enough wall time passed after the C2
-    // threshold for the compile to finish, and the time per row stopped falling.
+    // and C1 until C2 compiles it, then 50-140 ms of compile time pass on a JIT thread. Its time
+    // per row before that says nothing about the class, so the class is warm only when C2's
+    // thresholds were passed, enough wall time passed after them for the compile to finish, and
+    // the time per row stopped falling for batches of the same size, or a bounded number of
+    // quanta ran after the rest held. A failed evaluation is no sample.
     private volatile boolean warm;
     private long warmRuns;
+    private long warmRows;
     private long warmNanos;
     private long thresholdReachedAt = -1;
-    private double bestNanosPerRow = Double.MAX_VALUE;
-    private double lastNanosPerRow = Double.NaN;
+    private int quantaSinceReady;
+    // Per power-of-two class of a quantum's input rows: the best time per row and the samples.
+    private final double[] bestNanosPerRow = new double[64];
+    private final int[] samples = new int[64];
 
     /** Whether the key's current class is warm. */
     boolean warm() {
@@ -93,44 +90,52 @@ final class StageDemand {
     /**
      * Records one warm-up quantum of {@code runs} evaluations over {@code rows} input rows each,
      * which took {@code nanos} in total, at clock time {@code now}; returns whether the class is
-     * warm.
+     * warm. A quantum that ended in an evaluation error ({@code failed}) counts only its time,
+     * against the warm-up share.
      */
-    synchronized boolean recordWarmUp(int runs, long rows, long nanos, long now) {
+    synchronized boolean recordWarmUp(int runs, long rows, long nanos, boolean failed, long now) {
       if (warm) {
         return true;
       }
-      warmRuns += runs;
       warmNanos += nanos;
-      if (warmRuns >= WARM_THRESHOLD_RUNS && thresholdReachedAt < 0) {
+      if (failed || runs <= 0 || rows <= 0) {
+        return false;
+      }
+      warmRuns += runs;
+      warmRows = saturatedAdd(warmRows, rows * runs);
+      if (thresholdReachedAt < 0
+          && (warmRuns > C2_INVOCATIONS
+              || (warmRuns > WARM_THRESHOLD_RUNS && warmRuns + warmRows > C2_WORK))) {
         thresholdReachedAt = now;
       }
-      if (rows > 0 && runs > 0) {
-        double perRow = (double) nanos / ((double) rows * runs);
-        lastNanosPerRow = perRow;
-        bestNanosPerRow = Math.min(bestNanosPerRow, perRow);
-      }
+      int size = 63 - Long.numberOfLeadingZeros(rows);
+      double perRow = (double) nanos / ((double) rows * runs);
+      boolean settled = samples[size] > 0 && perRow <= WARM_SETTLED * bestNanosPerRow[size];
+      bestNanosPerRow[size] = samples[size] == 0 ? perRow : Math.min(bestNanosPerRow[size], perRow);
+      samples[size]++;
       if (thresholdReachedAt >= 0
           && warmRuns >= WARM_RUNS
           && now - thresholdReachedAt >= WARM_COMPILE_NANOS
-          && lastNanosPerRow <= WARM_SETTLED * bestNanosPerRow) {
+          && (settled || ++quantaSinceReady >= WARM_SETTLE_QUANTA)) {
         warm = true;
       }
       return warm;
     }
 
-    /** The settled time per row of the last warm-up quantum, or NaN before any. */
-    synchronized double warmNanosPerRow() {
-      return lastNanosPerRow;
+    private static long saturatedAdd(long a, long b) {
+      long sum = a + b;
+      return sum < 0 ? Long.MAX_VALUE : sum;
     }
 
     /** A new class of the key was defined: it starts cold. */
     synchronized void newClass() {
       warm = owner != null && owner.forceGenerated;
       warmRuns = 0;
+      warmRows = 0;
       warmNanos = 0;
       thresholdReachedAt = -1;
-      bestNanosPerRow = Double.MAX_VALUE;
-      lastNanosPerRow = Double.NaN;
+      quantaSinceReady = 0;
+      Arrays.fill(samples, 0);
     }
 
     /** Marks the class warm without a warm-up; for tests and for forced generated paths. */
@@ -139,8 +144,20 @@ final class StageDemand {
     }
   }
 
-  /** Evaluations after which C2's tiered policy has queued a stage method with long loops. */
+  /**
+   * Evaluations after which C2's tiered policy queues a stage method once evaluations plus their
+   * rows (loop iterations) pass {@link #C2_WORK}: HotSpot's {@code Tier4MinInvocationThreshold}.
+   */
   static final long WARM_THRESHOLD_RUNS = 600;
+
+  /** Evaluations plus rows after which C2 queues the method: {@code Tier4CompileThreshold}. */
+  static final long C2_WORK = 15_000;
+
+  /** Evaluations after which C2 queues the method in any case: {@code Tier4InvocationThreshold}. */
+  static final long C2_INVOCATIONS = 5_000;
+
+  /** Quanta after the other conditions hold after which a class is warm, settled or not. */
+  static final int WARM_SETTLE_QUANTA = 16;
 
   /** Evaluations a class runs before it can be warm. */
   static final long WARM_RUNS = 1_500;

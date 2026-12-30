@@ -213,8 +213,8 @@ class AdaptiveRegionStateTest {
                   pull -> {
                     if (pull == 1) {
                       // Measurements of other workers: generated is far slower per row.
-                      adaptive.addPath(AdaptiveRegion.GENERATED, 1_000_000_000L, 1);
-                      adaptive.addPath(AdaptiveRegion.INTERPRETED, 1, 1_000_000);
+                      adaptive.choice().add(AdaptiveRegion.GENERATED, 1_000_000_000L, 1);
+                      adaptive.choice().add(AdaptiveRegion.INTERPRETED, 1, 1_000_000);
                     }
                   }));
       try {
@@ -226,7 +226,8 @@ class AdaptiveRegionStateTest {
         assertEquals(2, produced);
         assertEquals(1, profile.get(QueryProfile.Metric.GENERATED_BATCHES, 1));
         assertEquals(1, profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, 1));
-        assertEquals(1, profile.get(QueryProfile.Metric.SWITCHED_BACK, 1));
+        // Other workers' measurements moved the shared preference; this worker followed it.
+        assertTrue(adaptive.choice().preferred(AdaptiveRegion.INTERPRETED));
       } finally {
         state.close();
       }

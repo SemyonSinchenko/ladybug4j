@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.PathChoice;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
@@ -26,11 +27,10 @@ import java.util.List;
  * <p>A published stage starts cold. While its key's class is not warm, the worker stays interpreted
  * and, at a morsel boundary, evaluates the boundary batch on a dry generated state a few times,
  * whose results are discarded; the time this costs is bounded by a share of the key's interpreted
- * time. Once the class is warm, the worker picks the path with the lower average time per input row
- * (with a margin, so equal paths do not alternate), and runs every 32nd morsel of the key (over
- * every worker and execution) on the other path so both averages stay current. Switches happen only
- * at morsel boundaries, never inside a morsel. In verification mode the scalar chain keeps driving
- * and a dry generated state is compared on every later batch.
+ * time. Once the class is warm, the worker runs the path the region's {@link PathChoice} names
+ * (measured in time per input row): the preferred path, or the other one on an exploring morsel.
+ * Switches happen only at morsel boundaries, never inside a morsel. In verification mode the scalar
+ * chain keeps driving and a dry generated state is compared on every later batch.
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); {@link #close()} closes the generated
  * states first, then the scalar states in reverse order, exactly once.
@@ -39,18 +39,12 @@ final class AdaptiveRegionState implements OperatorLocalState {
 
   private static final int FLUSH_BATCHES = 1_024;
 
-  /** Every this-many morsels run on the path that is currently slower. */
-  static final int EXPLORE_EVERY = 32;
-
   /**
    * One call of this many per path is timed (the first always is): batches of a few rows would
    * otherwise pay several clock reads each. Time per row comes from the timed calls; a path's total
    * time prices every untimed call at the worker's average timed call.
    */
   static final int TIME_EVERY = 16;
-
-  /** The relative gain a path needs over the current one before a worker switches to it. */
-  static final double SWITCH_MARGIN = 0.10;
 
   /** Warm-up evaluations of one boundary batch, at most. */
   private static final int WARM_RUNS_PER_QUANTUM = 64;
@@ -235,28 +229,12 @@ final class AdaptiveRegionState implements OperatorLocalState {
     if (!region.demand().warm()) {
       return AdaptiveRegion.INTERPRETED;
     }
-    long morsels = region.demand().nextMorsel();
-    double interpreted = region.average(AdaptiveRegion.INTERPRETED);
-    double generatedAverage = region.average(AdaptiveRegion.GENERATED);
-    if (Double.isNaN(generatedAverage)) {
-      generatedAverage = region.demand().warmNanosPerRow();
+    PathChoice choice = region.choice();
+    int next = choice.next();
+    if (!choice.preferred(next)) {
+      profile.add(QueryProfile.Metric.EXPLORED_MORSELS, firstOperator, 1);
     }
-    int best;
-    if (Double.isNaN(generatedAverage)) {
-      best = AdaptiveRegion.GENERATED;
-    } else if (Double.isNaN(interpreted)) {
-      best = AdaptiveRegion.INTERPRETED;
-    } else if (generatedAverage <= interpreted * (1 - SWITCH_MARGIN)) {
-      best = AdaptiveRegion.GENERATED;
-    } else if (interpreted <= generatedAverage * (1 - SWITCH_MARGIN)) {
-      best = AdaptiveRegion.INTERPRETED;
-    } else {
-      best = path;
-    }
-    if (morsels % EXPLORE_EVERY == 0) {
-      return 1 - best;
-    }
-    return best;
+    return next;
   }
 
   /**
@@ -283,6 +261,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
     int runs = 0;
     long start = clock.getAsLong();
     long elapsed = 0;
+    boolean failed = false;
     try {
       while (runs < WARM_RUNS_PER_QUANTUM && elapsed < WARM_QUANTUM_NANOS) {
         warmer.evaluateBatch();
@@ -293,10 +272,11 @@ final class AdaptiveRegionState implements OperatorLocalState {
       // The batch fails; the scalar chain raises the failure in its own order.
       runs++;
       elapsed = clock.getAsLong() - start;
+      failed = true;
     }
     profile.add(QueryProfile.Metric.WARMUP_RUNS, firstOperator, runs);
     profile.add(QueryProfile.Metric.WARMUP_NANOS, firstOperator, elapsed);
-    demand.recordWarmUp(runs, rows, elapsed, clock.getAsLong());
+    demand.recordWarmUp(runs, rows, elapsed, failed, clock.getAsLong());
   }
 
   /** The input rows of the batch the tap just pulled, over the region's row domains. */
@@ -338,8 +318,10 @@ final class AdaptiveRegionState implements OperatorLocalState {
       }
       long untimed = windowCalls[p] - windowTimed[p];
       long scaled = pathNanos[p] + untimed * totalNanos[p] / totalTimed[p];
-      if (pathRows[p] > 0) {
-        region.addPath(p, pathNanos[p], pathRows[p]);
+      if (pathRows[p] > 0
+          && region.choice().add(p, pathNanos[p], pathRows[p])
+          && region.choice().preferred(AdaptiveRegion.INTERPRETED)) {
+        profile.add(QueryProfile.Metric.SWITCHED_BACK, firstOperator, 1);
       }
       if (p == AdaptiveRegion.GENERATED) {
         profile.add(QueryProfile.Metric.GENERATED_REGION_NANOS, firstOperator, scaled);
@@ -411,7 +393,6 @@ final class AdaptiveRegionState implements OperatorLocalState {
       fusedUpdate.detach();
     }
     tap.path(AdaptiveRegion.INTERPRETED);
-    profile.add(QueryProfile.Metric.SWITCHED_BACK, firstOperator, 1);
   }
 
   private boolean adopt(GeneratedRegionStage published) {

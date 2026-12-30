@@ -47,9 +47,23 @@ Mechanism, as far as known:
   it was measured to pay (bi17, bi18), with the rule's scope recorded.
 - If no fair version keeps bi17/bi18 and the cycles, turn the rule off by default (opt-in), as
   the 428 decision allows.
+- **Count the probe's join keys, not its flat tuples** (added 2026-12-29 from `custom/scan/sc4`,
+  maintainer's decision). `HashJoinSipOptimizer` gives a join probe-to-build masks when the probe's
+  planning cardinality is below the build's, and the credit above uses the probe's flat key tuples.
+  Planning cardinality counts flat tuples, as native does, so a join key in the probe's unflat group
+  is not counted. In sc4 (`(c:Comment)-[:HAS_CREATOR]->(p:Person)` with properties of both ends,
+  LDBC-shaped SF1, laptop, 12 workers) the probe `S(p) E(c)` is judged 9,892 rows while it carries
+  2,052,169 comment IDs; the mask on the comment scan is fully dense (`maskDensity=1.0`), and the
+  plan pays the accumulation of the probe (about 98 ms of CPU in its collector plus a second pass), the
+  semi masker (411 ms of CPU marking every comment) and the masked scan, for no row removed. Both
+  the SIP decision and the credit count the keys the probe names: its cardinality including the
+  unflat group that holds the key, capped by the key's node domain. This departs from native's SIP
+  choice, which counts flat tuples; native's choice is a defect to record in
+  `fixtures/native-v49/provenance/upstream-defects.md` if native plans sc4 the same way.
 
 ## Gate
 
+custom/scan/sc4 without a mask on the comment scan and with no accumulation of its probe;
 custom/cycles c1-c4 at SF0.1 and SF1 against the 7ec36e8 times and against the rule switched
 off; bi17 and bi18 against 428's numbers; the corpus digests; LDBC, LSQB and the rest of
 SNB/FinBench/custom with the rule on and off, on AWS, as part of the batch rerun.
@@ -58,7 +72,9 @@ SNB/FinBench/custom with the rule on and off, on AWS, as part of the batch rerun
 
 ### Modified Capabilities
 - `optimizer/rules` (`MaskedClosingBuilds`)
+- the SIP rule of the optimizer specs (`HashJoinSipOptimizer`: probe cardinality as join keys)
 
 ## Impact
 
-`optimizer/.../NativeCostModel.java`, `MaskedClosingBuildsTest`, cycles plan tests.
+`optimizer/.../NativeCostModel.java`, `optimizer/.../HashJoinSipOptimizer.java`, the probe
+cardinality of `CardinalityEstimator`, `MaskedClosingBuildsTest`, SIP plan tests, cycles plan tests.

@@ -46,6 +46,11 @@ its estimate, as part of adaptive execution, next to change 429's one-row trigge
 - Bounds: a small number of re-plans per execution (starting at 2), and no re-plan when the
   estimated remaining cost is below a floor, so short queries pay nothing.
 - Plan versions as in 429, each with its trigger: the stage, the estimate and the observed count.
+- A mask is paid before it is measured: within one execution its accumulation and marking are
+  already done when its density is known. A probe-to-build mask that measured fully dense is
+  therefore a trigger for the statement's next execution, which plans without it (from 411-33's
+  measured density; `custom/scan/sc4`, where the mask costs 411 ms of CPU and removes no row,
+  added 2026-12-29). The plan-time estimate behind such masks is fixed in 432.
 - Order of work: (1) observed-count capture and the trigger with versions recorded but no re-plan
   (diagnosis); (2) re-planning above finished builds; (3) moving 429's one-row prefix into the same
   execution once parameter readers can wait for a constant slot.

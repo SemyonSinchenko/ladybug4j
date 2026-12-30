@@ -8,7 +8,6 @@ rule or a narrow measurement), or **superseded** (by which change). Binding cons
 `openspec/specs/`; when an entry and a spec disagree, the spec wins. Path:line citations point into the
 former archive, which survives only in git history.
 
-
 ## memory
 
 - **One sanctioned adapter is the only place that extracts an Arrow address and makes a bounded MemorySegment. Kernels and generated code see segments only.** — isolates the Arrow/Unsafe dependency to one audited class. Evidence: the stage-01 spike tests (same base address through Arrow/FFM/Vector/Janino); no timing (01, …-01-establish-project-baseline/design.md:149; moved to `common.memory` in 05, …-05-build-vector-memory-model/design.md:29). Status: binding.
@@ -394,7 +393,6 @@ former archive, which survives only in git history.
 - **Integer-to-`STRING` casts are one kernel per physical integer type, and the rest of the run-time casts wait for draft 396** — only the 8- to 64-bit integers are cast to text by benchmark queries (SNB ic1 and its `toString` variants); floating, `DECIMAL`, `BOOL` and 128-bit renderings need native's exact formatting rules, which were not checked here. Evidence: none measured; binder corpus entries match the recorded native oracle (367). Status: binding.
 - **A constant divisor other than 0 and -1 cannot fail, and short constant `IN` lists become equality chains (420).** Integer division fails only for zero and for the minimum over -1, so `mayRaise` (not the kernel descriptors) is refined; generated code still passes the error sink. Lists of at most 8 elements are rewritten in the binder so the optimizer sees comparisons, at most 16 in lowering; a 64-element limit made b5 slower (one laptop measurement, re-open per type or density). Null and floating elements are excluded (`LIST_CONTAINS` skips nulls; NaN and signed zeros).
 
-
 ## codegen
 
 - **Codegen may fuse key loads and hashing feeding a join, but never directory loads, chain walks, row appends or finalize** — those are latency-bound, and the Vector API cannot gather from a `MemorySegment`. Evidence: design rationale (20, …-20-…/design.md:139–149). Status: binding.
@@ -488,6 +486,7 @@ former archive, which survives only in git history.
 - **In-scan predicates stay ordered by estimated pass fraction, fixed-width first; a cost rank was not built (411-4)** — no scan with two or more predicates in LDBC SF1, LSQB SF1, scenario, temporal or types would change order under a cost rank (one cold laptop run per query, counts only); the remaining error is in the pass estimates (draft 431). Status: revisit if a workload shows a multi-column scan whose cheap predicate is ordered after a costly one.
 - **Row order without an ordering operator is not part of a result, with any number of workers (411-3)** — run-time choices of probe order, extend variant and path (411-7 onward) reorder rows even with one worker, so the contract is the multiset, and a limit without a total order keeps some sub-multiset; tests compare multisets or tie-equivalent orders and pin a variant through internal options when they need one. Status: binding (maintainer decision of 2026-12-29).
 - **ADAPTIVE is the default code generation mode and INTERPRETED the opt-in; clients name only these two (411-10)** — with per-key demand, warm-up and the measured per-morsel choice, adaptive matched or beat interpreted on every suite's geomean in gate run 3 (AWS c7i: LSQB 1.007, LDBC 0.996, temporal 0.813, types 0.910, fan-out 0.874). The maintainer accepted it with per-query cells above 1.05 (types `*-filter-10` at 8 workers, where scan predicate stages run generated without a measured choice, draft 411-17; LSQB q5 at 8 workers 1.10) and without the SF0.1, cold and four-fork matrix; eager, tiered and verification modes are test and benchmark options. Status: binding; a measured loss of adaptive on a suite's geomean re-opens it.
+- **One preferred path per prepared statement, changed only by a flush beyond a 3 % margin; exploration never changes it (411-30)** — the earlier rule compared against the path a worker ran last, so after an exploring morsel a worker stayed on the explored path whenever the averages were within the 10 % margin. With the shared preference adaptive matched eager within 2 % on every suite of the 411-30 gate (AWS c7i, four rounds: LDBC SF1 1.001, LSQB SF1 0.999, temporal medium 0.981, fan-out 0.996 adaptive / eager). Status: binding; a suite where adaptive loses to eager beyond noise re-opens the margin and the decay (draft 411-18).
 
 ## runtime-scheduling
 

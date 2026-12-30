@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -598,7 +599,8 @@ class PipelineExecutionTest {
                 rows += batch.rowCount();
               }
             }
-            assertTrue(stream.stream().productionEnded());
+            // The end of the stream is visible before production is done.
+            assertTrue(stream.stream().awaitProductionEnded(TimeUnit.SECONDS.toNanos(30)));
             assertTrue(stream.stream().productionSucceeded(), "the stream ended normally");
             assertEquals(
                 1, stream.stream().profile().get(QueryProfile.Metric.EARLY_COMPLETIONS, limit));

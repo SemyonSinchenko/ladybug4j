@@ -79,8 +79,20 @@ public final class QueryProfile {
     INTERPRETED_REGION_NANOS,
     /** Workers of an adaptive region that switched from the build-time kernels to a stage. */
     SWITCHED_WORKERS,
-    /** Switches of an adaptive region's workers from its stage back to the build-time kernels. */
+    /**
+     * Changes of an adaptive region's or operator stage's preferred path from its stage back to the
+     * build-time kernels.
+     */
     SWITCHED_BACK,
+    /** Morsels of an adaptive region or operator stage run on the path it does not prefer. */
+    EXPLORED_MORSELS,
+    /** Batches an operator stage ran while its class was cold, to warm it. */
+    COLD_BATCHES,
+    /**
+     * Nanoseconds an operator stage's cold batches took beyond the interpreted path's average for
+     * as many batches.
+     */
+    COLD_EXTRA_NANOS,
     /**
      * Nanoseconds an adaptive region's own generated stage spent on the batches it ran, without the
      * input it pulled; compared with {@link #INTERPRETED_REGION_NANOS} per input row.
@@ -635,6 +647,7 @@ public final class QueryProfile {
               || metric == Metric.INTERPRETED_REGION_NANOS
               || metric == Metric.SWITCHED_WORKERS
               || metric == Metric.SWITCHED_BACK
+              || metric == Metric.EXPLORED_MORSELS
               || metric == Metric.GENERATED_REGION_NANOS
               || metric == Metric.WARMUP_NANOS
               || metric == Metric.WARMUP_RUNS) {
@@ -685,12 +698,14 @@ public final class QueryProfile {
                 String.format(
                     Locale.ROOT,
                     " queue=%.3fms switched=%d interpreted=%d interpretedTime=%.3fms"
-                        + " switchedBack=%d generatedTime=%.3fms warmup=%d warmupTime=%.3fms",
+                        + " switchedBack=%d explored=%d generatedTime=%.3fms warmup=%d"
+                        + " warmupTime=%.3fms",
                     codegenQueueWaitNanos[op] / 1e6,
                     get(Metric.SWITCHED_WORKERS, op),
                     get(Metric.INTERPRETED_BATCHES, op),
                     get(Metric.INTERPRETED_REGION_NANOS, op) / 1e6,
                     get(Metric.SWITCHED_BACK, op),
+                    get(Metric.EXPLORED_MORSELS, op),
                     get(Metric.GENERATED_REGION_NANOS, op) / 1e6,
                     get(Metric.WARMUP_RUNS, op),
                     get(Metric.WARMUP_NANOS, op) / 1e6));

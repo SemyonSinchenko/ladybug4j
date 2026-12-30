@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
@@ -22,9 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,17 +50,24 @@ class OperatorStageTest {
   private static final class ReferenceHash implements AggregateStage, KeyHashStage {
     final ConcurrentLinkedQueue<Long> morsels;
     final WorkerContext worker;
+    final FakeBinding binding;
     boolean closed;
 
-    ReferenceHash(WorkerContext worker, ConcurrentLinkedQueue<Long> morsels) {
+    ReferenceHash(WorkerContext worker, FakeBinding binding) {
       this.worker = worker;
-      this.morsels = morsels;
+      this.binding = binding;
+      this.morsels = binding.morsels;
     }
 
     @Override
     public void hashKeys(
         VectorView[] keys, int[] keyFlat, int[] tuples, int count, VectorView out) {
       morsels.add(worker.morselCount());
+      if (binding.failAfterCalls > 0 && binding.calls.incrementAndGet() >= binding.failAfterCalls) {
+        throw new IllegalStateException("stage failure");
+      }
+      binding.clock.get()[0] +=
+          binding.warm() ? binding.generatedExtraTicks : binding.coldExtraTicks;
       for (int t = 0; t < count; t++) {
         int tuple = tuples[t];
         long hash = 0;
@@ -115,11 +124,23 @@ class OperatorStageTest {
     final boolean timed;
     final long budget;
     volatile boolean published;
-    // A measured binding: fixed path averages, and the shared morsel count.
-    boolean measured;
-    double interpretedAverage = Double.NaN;
-    double generatedAverage = Double.NaN;
-    final AtomicLong boundaries = new AtomicLong();
+    // A measured binding: a real path choice over a clock that advances `ticksPerRead` per read
+    // and `generatedExtraTicks` per generated batch, so both paths have fixed measured times.
+    PathChoice choice;
+    long ticksPerRead = 1;
+    long generatedExtraTicks;
+    // A cold stage: until `warmAfterCalls` generated calls were reported through `addCold` it is
+    // not warm and costs `coldExtraTicks` per batch more; one claim at a time, refused once the
+    // reported extra time passes a quarter of the reported interpreted time.
+    long warmAfterCalls;
+    long coldExtraTicks;
+    // The stage throws on its `failAfterCalls`-th call; zero never.
+    long failAfterCalls;
+    final AtomicLong calls = new AtomicLong();
+    final AtomicBoolean coldClaim = new AtomicBoolean();
+    final AtomicLong coldCalls = new AtomicLong();
+    final AtomicLong coldExtraNanos = new AtomicLong();
+    final AtomicLong interpretedNanos = new AtomicLong();
 
     FakeBinding(boolean timed, long budget) {
       this.timed = timed;
@@ -135,7 +156,7 @@ class OperatorStageTest {
       return worker -> {
         created.incrementAndGet();
         adoptedAt.add(worker.morselCount());
-        ReferenceHash stage = new ReferenceHash(worker, morsels);
+        ReferenceHash stage = new ReferenceHash(worker, this);
         synchronized (stages) {
           stages.add(stage);
         }
@@ -150,26 +171,40 @@ class OperatorStageTest {
 
     @Override
     public long nanoTime() {
-      return ++clock.get()[0];
+      return clock.get()[0] += ticksPerRead;
     }
 
     @Override
-    public boolean measured() {
-      return measured;
+    public PathChoice choice() {
+      return choice;
     }
 
     @Override
-    public long nextMorsel() {
-      return boundaries.incrementAndGet();
+    public boolean warm() {
+      return coldCalls.get() >= warmAfterCalls;
     }
 
     @Override
-    public double average(int path) {
-      return path == INTERPRETED ? interpretedAverage : generatedAverage;
+    public boolean claimCold() {
+      return coldExtraNanos.get() <= 0.25 * interpretedNanos.get()
+          && coldClaim.compareAndSet(false, true);
+    }
+
+    @Override
+    public void releaseCold() {
+      assertTrue(coldClaim.getAndSet(false), "a claim is released once");
+    }
+
+    @Override
+    public void addCold(long nanos, long extraNanos, long calls, long rows) {
+      assertTrue(coldClaim.get(), "cold work is reported under the claim");
+      coldCalls.addAndGet(calls);
+      coldExtraNanos.addAndGet(extraNanos);
     }
 
     @Override
     public void addInterpreted(long nanos, long batches, ExecutionContext execution) {
+      interpretedNanos.addAndGet(nanos);
       measuredBatches.addAndGet(batches);
       if (measuredNanos.addAndGet(nanos) >= budget) {
         published = true;
@@ -264,26 +299,156 @@ class OperatorStageTest {
     assertEquals(generated, binding.morsels.size());
   }
 
-  /**
-   * A measured binding whose generated path is slower runs interpreted, except every 32nd morsel of
-   * the binding, which explores the generated path and then switches back.
-   */
-  @Test
-  void aMeasuredBindingRunsTheFasterPathAndExploresTheOther() {
-    Outcome interpreted = run(1, StageBindings.NONE);
+  /** A measured binding over a published stage that costs {@code extra} ticks per batch more. */
+  private static FakeBinding measured(long extra) {
     FakeBinding binding = new FakeBinding(false, 0);
-    binding.measured = true;
-    binding.interpretedAverage = 1;
-    binding.generatedAverage = 1_000;
-    Outcome adaptive = run(1, bound(binding));
+    binding.choice = new PathChoice();
+    binding.ticksPerRead = 100;
+    binding.generatedExtraTicks = extra;
+    return binding;
+  }
+
+  /**
+   * A generated path slower beyond the margin runs on the first morsel (it starts preferred and has
+   * no sample), then only every 32nd morsel; the interpreted path is preferred for every worker
+   * from the flush that measured both. Each morsel is one batch.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void aSlowerStageRunsOnlyOnExploringMorselsForEveryWorker(int threads) {
+    Outcome interpreted = run(threads, StageBindings.NONE);
+    FakeBinding binding = measured(1_000);
+    Outcome adaptive = run(threads, bound(binding));
 
     assertEquals(interpreted.rows(), adaptive.rows());
     QueryProfile profile = adaptive.profile();
-    long explored = binding.boundaries.get() / 32;
-    assertTrue(explored > 0, "the run had a 32nd morsel");
-    assertEquals(explored, profile.get(QueryProfile.Metric.GENERATED_BATCHES, SINK));
-    assertEquals(BATCHES - explored, profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, SINK));
-    // Every explored morsel but a last one switches back at the next boundary.
-    assertTrue(profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK) >= explored - 1);
+    long generated = profile.get(QueryProfile.Metric.GENERATED_BATCHES, SINK);
+    assertEquals(BATCHES, generated + profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, SINK));
+    assertTrue(binding.choice.preferred(PathChoice.INTERPRETED));
+    assertEquals(1, profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK));
+    long exploring = BATCHES / PathChoice.EXPLORE_EVERY;
+    if (threads == 1) {
+      assertEquals(1 + exploring, generated);
+    } else {
+      // Workers that start before the first flush may each run their first morsel generated.
+      assertTrue(generated >= 1 + exploring && generated <= threads + exploring, "" + generated);
+    }
+  }
+
+  /**
+   * Within the margin the preferred path keeps running: an exploring morsel never changes it, so
+   * exactly the explored morsels run interpreted (plus the first interpreted sample). The rule this
+   * replaces kept a worker on the explored path until its next exploration.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void anExploringMorselReturnsToThePreferredPath(int threads) {
+    Outcome interpreted = run(threads, StageBindings.NONE);
+    // Generated 102 ticks per batch against interpreted 100: 2 %, inside the 3 % margin.
+    FakeBinding binding = measured(2);
+    Outcome adaptive = run(threads, bound(binding));
+
+    assertEquals(interpreted.rows(), adaptive.rows());
+    QueryProfile profile = adaptive.profile();
+    long interpretedBatches = profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, SINK);
+    long exploring = BATCHES / PathChoice.EXPLORE_EVERY;
+    assertTrue(binding.choice.preferred(PathChoice.GENERATED));
+    assertEquals(0, profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK));
+    assertEquals(interpretedBatches, profile.get(QueryProfile.Metric.EXPLORED_MORSELS, SINK));
+    if (threads == 1) {
+      assertEquals(1 + exploring, interpretedBatches);
+    } else {
+      assertTrue(
+          interpretedBatches >= 1 + exploring && interpretedBatches <= threads + exploring,
+          "" + interpretedBatches);
+    }
+  }
+
+  /** A measured binding whose stage costs {@code coldExtra} ticks more until it is warm. */
+  private static FakeBinding cold(long coldExtra, long warmAfterCalls, long warmExtra) {
+    FakeBinding binding = measured(warmExtra);
+    binding.coldExtraTicks = coldExtra;
+    binding.warmAfterCalls = warmAfterCalls;
+    return binding;
+  }
+
+  /**
+   * A cold stage, three times slower than interpreted, warms on claimed morsels only, with its
+   * extra time held to a quarter of the interpreted time; warm and faster, it is then preferred.
+   * Cold samples never reach the path choice. Each morsel is one batch.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void aColdStageWarmsWithinItsShareAndIsThenPreferred(int threads) {
+    Outcome interpreted = run(threads, StageBindings.NONE);
+    // Cold 300 ticks per batch, warm 70, interpreted 100; warm after two generated calls. The
+    // second claim waits for 12 interpreted batches of the 64, which leaves room for any schedule.
+    FakeBinding binding = cold(200, 2, -30);
+    Outcome adaptive = run(threads, bound(binding));
+
+    assertEquals(interpreted.rows(), adaptive.rows());
+    QueryProfile profile = adaptive.profile();
+    long coldBatches = profile.get(QueryProfile.Metric.COLD_BATCHES, SINK);
+    long coldExtra = profile.get(QueryProfile.Metric.COLD_EXTRA_NANOS, SINK);
+    long generated = profile.get(QueryProfile.Metric.GENERATED_BATCHES, SINK);
+    assertEquals(BATCHES, generated + profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, SINK));
+    assertTrue(
+        binding.warm(),
+        () ->
+            "cold calls "
+                + binding.coldCalls.get()
+                + ", extra "
+                + binding.coldExtraNanos.get()
+                + ", interpreted "
+                + binding.interpretedNanos.get()
+                + ", generated "
+                + generated);
+    assertFalse(binding.coldClaim.get(), "every claim was released");
+    // A worker may read "not warm" just before the second call is reported and claim once more.
+    assertTrue(coldBatches >= 2 && coldBatches <= 1 + threads, "" + coldBatches);
+    assertEquals(coldExtra, binding.coldExtraNanos.get());
+    // Each claim is granted within the share; the claimed morsel may pass it by its own extra.
+    assertTrue(
+        coldExtra <= 0.25 * binding.interpretedNanos.get() + 300, coldExtra + " extra nanos");
+    assertTrue(binding.choice.preferred(PathChoice.GENERATED));
+    assertTrue(generated > coldBatches, "the warm stage ran");
+  }
+
+  /** A stage that never warms spends at most its share and is never judged by its cold times. */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void aStageThatStaysColdSpendsOnlyItsShare(int threads) {
+    Outcome interpreted = run(threads, StageBindings.NONE);
+    FakeBinding binding = cold(200, Long.MAX_VALUE, 0);
+    Outcome adaptive = run(threads, bound(binding));
+
+    assertEquals(interpreted.rows(), adaptive.rows());
+    QueryProfile profile = adaptive.profile();
+    long coldBatches = profile.get(QueryProfile.Metric.COLD_BATCHES, SINK);
+    assertEquals(coldBatches, profile.get(QueryProfile.Metric.GENERATED_BATCHES, SINK));
+    assertTrue(coldBatches >= 1 && coldBatches < BATCHES / 2, "" + coldBatches);
+    assertFalse(binding.coldClaim.get(), "every claim was released");
+    assertTrue(
+        binding.coldExtraNanos.get() <= 0.25 * binding.interpretedNanos.get() + 300,
+        binding.coldExtraNanos.get() + " extra nanos");
+    assertTrue(Double.isNaN(binding.choice.average(PathChoice.GENERATED)));
+  }
+
+  /** A failure inside a cold morsel releases the claim, and the warm-up so far is kept. */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void aFailureInAColdMorselReleasesTheClaim(int threads) {
+    FakeBinding binding = cold(200, Long.MAX_VALUE, 0);
+    binding.failAfterCalls = 1;
+    long outstanding = governor.outstandingBytes();
+    assertThrows(RuntimeException.class, () -> run(threads, bound(binding)));
+
+    assertFalse(binding.coldClaim.get(), "the claim was released");
+    assertEquals(outstanding, governor.outstandingBytes(), "no buffer leaked");
+    // A later execution claims again and continues the warm-up.
+    binding.failAfterCalls = 0;
+    run(threads, bound(binding));
+    assertTrue(binding.coldCalls.get() >= 1);
+    assertFalse(binding.coldClaim.get());
   }
 }

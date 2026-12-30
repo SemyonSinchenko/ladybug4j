@@ -326,7 +326,7 @@ In interpreted, eager and tiered modes one execution SHALL use one fixed choice 
 - **THEN** the region and the aggregate both run interpreted, and the report shows the region's fallback reason on both lines
 
 ### Requirement: Morsel-boundary switch
-When a region's warm compiled stage or an operator's compiled stage is published during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement, wins only by a relative margin over the running path, and every 32nd morsel of the region's stage key or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. Every batch of a morsel SHALL run on one path; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
+When a region's warm compiled stage or an operator's compiled stage is published during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement, becomes the preferred path only by a relative margin of 3 % over the preferred path, which every worker of the prepared statement shares and which an exploring morsel does not change; every 32nd morsel of the region or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. The profile SHALL count exploring morsels apart from changes of the preferred path. Every batch of a morsel SHALL run on one path; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
 
 #### Scenario: Switch in multi-worker execution
 - **WHEN** a long adaptive query with an eligible filter and projection region, or an aggregate sink, runs with 4 workers with the generated path forced, and the compiled stage is published while the scan has morsels left
@@ -355,6 +355,14 @@ When a region's warm compiled stage or an operator's compiled stage is published
 #### Scenario: A slower generated path switches back
 - **WHEN** a worker runs a morsel generated and the region's averages then show the generated path slower per input row than the interpreted one beyond the margin
 - **THEN** the worker runs its next morsel interpreted, the sink of a fused region updates itself again, the profile counts one switch back, and the result equals the interpreted result
+
+#### Scenario: Exploration returns
+- **WHEN** the averages of the two paths differ by less than the margin and a worker runs an exploring morsel
+- **THEN** its next non-exploring morsel runs the preferred path, and over 320 morsels with 1 or 8 workers exactly every 32nd runs the other path
+
+#### Scenario: One preference for all workers
+- **WHEN** one worker's flush makes the other path faster beyond the margin
+- **THEN** every worker runs its next non-exploring morsel on the new preferred path, and the profile counts one change of the preferred path
 
 ### Requirement: Background compile service
 Each database SHALL own one compile service with a bounded worker pool separate from query workers, a bounded request queue and a finite per-compile timeout. Requests for one cache key SHALL share one compilation. A queued request SHALL be cancelled when every execution waiting for it was cancelled, and every request when the database closes. A full queue, timeout or failure MUST leave the region interpreted and MUST NOT fail the query.
