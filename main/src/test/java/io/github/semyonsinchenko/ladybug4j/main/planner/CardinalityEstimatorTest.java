@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
@@ -431,8 +432,16 @@ class CardinalityEstimatorTest {
     // A literal limit estimates its count on the final plan and adds no cost.
     LogicalPlan limited = optimized("MATCH (p:Person) RETURN p.firstName LIMIT 7").plan();
     assertEstimate(7, 0, limited, LogicalOperatorType.LIMIT);
-    // Native sets LIMIT 0 to its count, the one estimate below one.
-    LogicalPlan empty = optimized("MATCH (p:Person) RETURN p.firstName LIMIT 0").plan();
+    // Native sets LIMIT 0 to its count, the one estimate below one; the default sequence folds
+    // such a limit away (EmptyLimitFolding), so the estimate is checked without that step.
+    PlannerStatistics statistics = statistics();
+    LogicalPlan empty =
+        Optimizer.optimize(
+                PlannerFixtures.bind("MATCH (p:Person) RETURN p.firstName LIMIT 0"),
+                Optional.of(statistics),
+                statistics.snapshotId(),
+                PipelineFixture.keepingZeroLimits())
+            .plan();
     assertEstimate(0, 0, empty, LogicalOperatorType.LIMIT);
   }
 

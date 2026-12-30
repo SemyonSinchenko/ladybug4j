@@ -487,7 +487,7 @@ A plan SHALL own an optional side table of non-negative integer cardinality and 
 - **THEN** attaching fails with a planner invariant error
 
 ### Requirement: Public plan assembly
-A public entry point SHALL complete a bound statement from one chosen plan per query graph: cross products in collection order, leftover conjuncts, the projection body, and validation at the planner-output checkpoint. A graph plan that does not cover its graph or applies the wrong conjuncts MUST be rejected. An empty result SHALL stand only for a query graph that binds no table.
+A public entry point SHALL complete a bound statement from one chosen plan per query graph: cross products in collection order, leftover conjuncts, the projection body, and validation at the planner-output checkpoint. A graph plan that does not cover its graph or applies the wrong conjuncts MUST be rejected. An empty result SHALL stand only for a query graph that binds no table; at the rewrite checkpoints it may also stand for a query graph whose clause conjuncts fold to false or null, and one empty result for every part up to the last part whose projection-body predicate folds to false or null or whose limit is 0, whose graphs and conjuncts it replaces. A query graph of a later part that shares such an empty result's scope through a carried node is planned over it, not replaced by it.
 
 #### Scenario: Reference join orders reassemble
 - **WHEN** each golden statement is assembled from the reference planner's own query-graph plans
@@ -504,6 +504,10 @@ A public entry point SHALL complete a bound statement from one chosen plan per q
 #### Scenario: Empty result only for an empty graph
 - **WHEN** assembly receives an empty result for a query graph that binds tables, or a plan validates with an empty result in place of such a graph
 - **THEN** assembly and every checkpoint fail with a planner invariant error, while a graph that binds no table assembles from its empty result
+
+#### Scenario: An empty result for folded parts
+- **WHEN** `MATCH (a:A) WITH a WHERE 1 > 2 RETURN a.id`, `MATCH (w:A) WHERE false WITH w MATCH (w)-[:E]->(b:A) RETURN b.id` and `MATCH (w:A) WITH w LIMIT 0 MATCH (w)-[:E]->(b:A) RETURN b.id` are optimized
+- **THEN** each optimized plan passes the flatten-free, after-factorization and before-physical-mapping checkpoints
 
 ### Requirement: Query-part planning over a previous plan
 A normalized single query SHALL be planned part by part into one plan: each part plans its reading clauses over the previous plan, then its projection body with the `RETURN` operators, then a filter for its projection-body predicate, and no other operator (no accumulate, collector or extra flatten). The filter SHALL sit above the body's last operator: its `LIMIT` when it has `SKIP`/`LIMIT`, else its `DISTINCT` without `ORDER BY`, else its projection.

@@ -105,7 +105,7 @@ Every filter chain SHALL have a reference order: the order the unoptimized plan 
 - **THEN** it may apply the remainder first, and the rows equal those of the reference order
 
 ### Requirement: Boolean folding
-The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed; one that folds to `false` or null SHALL replace its subtree with an empty result keeping the subtree's schema.
+The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed; one that folds to `false` or null SHALL replace its subtree with an empty result keeping the subtree's schema. A part's `WITH` predicate that folds so SHALL thus replace that part and every earlier part, also when they read no table.
 
 #### Scenario: Contradiction
 - **WHEN** a plan filters on `p.lastName = "A" AND false`
@@ -114,6 +114,21 @@ The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and
 #### Scenario: Tautology
 - **WHEN** a plan filters on `true OR p.lastName = "A"`
 - **THEN** the filter is removed and results are unchanged
+
+#### Scenario: A constant gate closes its parts
+- **WHEN** `WITH 1 AS gate WHERE gate >= 2 RETURN gate`, `WITH 1 AS gate WHERE gate >= 2 RETURN count(*)`, `MATCH (a:A) WITH a WHERE 1 > 2 RETURN a.id` and `MATCH (w:A) WITH w WHERE false MATCH (w)-[:E]->(b:A) RETURN b.id` run in every execution mode with 1 and 4 workers
+- **THEN** they return no row, one row `0`, no row and no row, every plan passes its checkpoints, and the third plan holds an empty result and no node scan
+
+### Requirement: Limit-zero folding
+The Ladybug4j step `EmptyLimitFolding`, part of the default sequence directly after `BoolFoldingOptimizer`, SHALL replace the input of the projection or distinct that ends a `LIMIT 0` part's projection body (with or without `SKIP`; a limit parameter is a number at bind) with an empty result of that input's schema and drop the limit, so nothing of the part or an earlier part runs, beyond native `v0.22.1`, which runs the whole plan below the limit. The trace SHALL give a reason line per folded limit. A plan that still carries a limit of 0 (from a sequence without the step) SHALL keep returning no row.
+
+#### Scenario: A limit of zero runs nothing below it
+- **WHEN** `RETURN 1 AS v LIMIT 0`, `MATCH (w:A) RETURN w.id LIMIT 0`, the same ordered, `MATCH (w:A) RETURN DISTINCT w.x SKIP 1 LIMIT 0`, `MATCH (w:A) RETURN count(*) AS c LIMIT 0`, the same under an `EXISTS` subquery, and `MATCH (w:A) RETURN w.id LIMIT $n` with `n` 0 run in every execution mode with 1 and 4 workers
+- **THEN** each returns no row and its physical plan holds an empty result, no node scan and no limit
+
+#### Scenario: A later part over a zero limit
+- **WHEN** `MATCH (w:A) WITH w LIMIT 0 RETURN count(*) AS c` and `MATCH (w:A) WITH w LIMIT 0 MATCH (w)-[:E]->(b:A) RETURN b.id` run
+- **THEN** the first returns one row `0` and the second no row
 
 ### Requirement: Filter pushdown
 The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers. At a `REGULAR` cross product, each remaining conjunct that equates a key of the probe side, not evaluable on the build side, with a key of the build side, both of one key type among the booleans, integers (including `SERIAL`, `INT128` and `UINT128`), dates, timestamps, `STRING`, `BLOB` and `UUID`, SHALL become a value condition, in plan order, of an `INNER` hash join that replaces the cross product; the other remaining conjuncts are re-applied above it. A key SHALL be a property its side evaluates, or a value its side has already computed (in its scope, such as a carried `WITH` column or aggregate). Floating, `DECIMAL`, `INTERVAL`, nested and graph keys, and expressions neither a property nor in scope, stay filters above the cross product.

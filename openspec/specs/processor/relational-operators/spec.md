@@ -439,3 +439,10 @@ A primary-key scan or secondary index scan whose index rebuild is denied when it
 #### Scenario: Primary-key lookup during a denial
 - **WHEN** a query with a rebuilt primary-key lookup runs while the `DERIVED` share is full
 - **THEN** it returns the same row as with the index, and its primary-key scan reports `indexMode=SCAN`, `index_rebuild_denials=1`, and `index_scan_lookups=1`
+
+### Requirement: Empty result source
+An empty result SHALL be a source that never produces a batch. It SHALL install one vector, of the expression's layout, at the data position of every expression in scope of the plan it replaced, so that every operator above it (a projection, an aggregate, a hash join probing on a carried node) finds the vectors it reads, and the pipeline ends with no row.
+
+#### Scenario: A join probes over an empty result
+- **WHEN** `MATCH (w:A) WITH w WHERE false MATCH (w)-[:E]->(b:A) RETURN b.id` runs, its probe side an empty result that carries `w`, in every execution mode with 1 and 4 workers
+- **THEN** it returns no row and no operator fails

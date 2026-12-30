@@ -628,7 +628,7 @@ class PipelineExecutionTest {
           List.of(
               "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT 0",
               "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID, b.ID ORDER BY b.ID LIMIT 0")) {
-        PhysicalPlan plan = fixture.map(query);
+        PhysicalPlan plan = fixture.map(query, PipelineFixture.keepingZeroLimits());
         int sink = first(plan, PhysicalOperatorType.TOP_K).id();
         for (int threads : new int[] {1, 4}) {
           String label = query + " with " + threads + " workers";

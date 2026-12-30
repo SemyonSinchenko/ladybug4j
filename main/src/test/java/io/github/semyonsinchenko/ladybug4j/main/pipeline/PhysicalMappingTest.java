@@ -459,11 +459,15 @@ class PhysicalMappingTest {
             "MATCH (p:Person) RETURN DISTINCT p.lastName LIMIT 0",
             "MATCH (p:Person) RETURN DISTINCT p.lastName SKIP 2",
             "MATCH (p:Person) RETURN p.gender, COUNT(*) LIMIT 2")) {
-      PhysicalPlan plan = fixture.map(uncapped);
+      PhysicalPlan plan = fixture.map(uncapped, PipelineFixture.keepingZeroLimits());
       assertFalse(plan.explain().contains("distinctLimit"), uncapped + "\n" + plan.explain());
     }
-    // Limit 0 records no cap: the sink reads the whole input and no worker stops.
-    PhysicalPlan zero = fixture.map("MATCH (p:Person) RETURN DISTINCT p.lastName LIMIT 0");
+    // Limit 0 records no cap: the sink reads the whole input and no worker stops. The default
+    // sequence folds the limit away (EmptyLimitFolding), so the distinct is kept for this check.
+    PhysicalPlan zero =
+        fixture.map(
+            "MATCH (p:Person) RETURN DISTINCT p.lastName LIMIT 0",
+            PipelineFixture.keepingZeroLimits());
     int sink = aggregateSink(zero).id();
     for (int threads : new int[] {1, 4}) {
       PipelineFixture.Run run = fixture.execute(zero, threads);

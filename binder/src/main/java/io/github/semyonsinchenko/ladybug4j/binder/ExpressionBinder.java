@@ -60,6 +60,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +81,9 @@ final class ExpressionBinder {
   private final BindingState state;
   private final MatchBinder matches;
 
+  /** Folding errors recorded while connectives' operands bind, innermost connective on top. */
+  private final ArrayDeque<List<DeferredFold>> deferredFolds = new ArrayDeque<>();
+
   /**
    * The match binder shares this expression binder, as native's binder and expression binder share
    * one state: a subquery expression binds a graph pattern.
@@ -93,28 +97,100 @@ final class ExpressionBinder {
     return matches;
   }
 
-  /** Native {@code ExpressionBinder::bindExpression}: bind, simplify, then fold constants. */
+  /**
+   * Native {@code ExpressionBinder::bindExpression}: bind, simplify, then fold constants. While the
+   * operands of an {@code AND}, {@code OR} or {@code CASE} bind, a folding error is recorded with
+   * the expression it came from rather than thrown; once the connective is simplified, the first
+   * recorded error whose expression the result still holds is thrown, or handed to an enclosing
+   * connective. An operand the simplification drops is thus never evaluated, as the binder spec
+   * requires, and a folding error outside these connectives fails binding at once.
+   */
   BoundExpression bind(ParsedExpression parsed) {
     if (state.bindOrderByAfterAggregate && state.scope.contains(parsed.rawName())) {
       return state.scope.get(parsed.rawName());
     }
-    BoundExpression expression =
-        switch (parsed) {
-          case ParsedOperatorExpression operator -> bindOperator(operator);
-          case ParsedFunctionExpression function -> bindFunction(function);
-          case ParsedPropertyExpression property -> bindProperty(property);
-          case ParsedLiteralExpression literal -> bindLiteral(literal);
-          case ParsedVariableExpression variable -> bindVariable(variable);
-          case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
-          case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
-          case ParsedCaseExpression caseExpression -> bindCase(caseExpression);
-          case ParsedParameterExpression parameter -> bindParameter(parameter);
-        };
-    expression = simplify(expression);
+    List<DeferredFold> frame = isShortCircuitConnective(parsed) ? new ArrayList<>() : null;
+    if (frame != null) {
+      deferredFolds.push(frame);
+    }
+    BoundExpression expression;
+    try {
+      expression =
+          switch (parsed) {
+            case ParsedOperatorExpression operator -> bindOperator(operator);
+            case ParsedFunctionExpression function -> bindFunction(function);
+            case ParsedPropertyExpression property -> bindProperty(property);
+            case ParsedLiteralExpression literal -> bindLiteral(literal);
+            case ParsedVariableExpression variable -> bindVariable(variable);
+            case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
+            case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
+            case ParsedCaseExpression caseExpression -> bindCase(caseExpression);
+            case ParsedParameterExpression parameter -> bindParameter(parameter);
+          };
+      expression = simplify(expression);
+    } finally {
+      if (frame != null) {
+        deferredFolds.pop();
+      }
+    }
+    if (frame != null) {
+      resolveDeferredFolds(frame, expression);
+    }
     if (needsFold(expression)) {
-      return fold(expression);
+      return foldOrDefer(expression);
     }
     return expression;
+  }
+
+  /** A folding error and the unfolded expression it came from. */
+  private record DeferredFold(BoundExpression expression, BinderException error) {}
+
+  private static boolean isShortCircuitConnective(ParsedExpression parsed) {
+    return parsed instanceof ParsedCaseExpression
+        || (parsed instanceof ParsedOperatorExpression operator
+            && (operator.type() == ExpressionType.AND || operator.type() == ExpressionType.OR));
+  }
+
+  /**
+   * Throws the first error of {@code frame} whose expression {@code result} still holds, or hands
+   * every such error to the enclosing connective's frame.
+   */
+  private void resolveDeferredFolds(List<DeferredFold> frame, BoundExpression result) {
+    for (DeferredFold deferred : frame) {
+      if (!holds(result, deferred.expression())) {
+        continue;
+      }
+      if (deferredFolds.isEmpty()) {
+        throw deferred.error();
+      }
+      deferredFolds.peek().add(deferred);
+    }
+  }
+
+  /** Whether {@code expression} is {@code part} or has it among its descendants, by identity. */
+  private static boolean holds(BoundExpression expression, BoundExpression part) {
+    if (expression == part) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (holds(child, part)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** {@link #fold}, recording a folding error inside a connective's operand instead of throwing. */
+  private BoundExpression foldOrDefer(BoundExpression expression) {
+    try {
+      return fold(expression);
+    } catch (BinderException error) {
+      if (deferredFolds.isEmpty()) {
+        throw error;
+      }
+      deferredFolds.peek().add(new DeferredFold(expression, error));
+      return expression;
+    }
   }
 
   /**
@@ -3079,10 +3155,35 @@ final class ExpressionBinder {
     if (isBoolLiteral(right, !dominant)) {
       return left;
     }
+    if (!conjunction && (nullComplements(left, right) || nullComplements(right, left))) {
+      // Beyond native (upstream #669): x IS NULL OR x IS NOT NULL is always true.
+      return literal(new BoundValue.BooleanValue(true), LogicalType.BOOL, function.span())
+          .withAlias(function.alias() != null ? function.alias() : function.render());
+    }
     if (left != function.children().get(0) || right != function.children().get(1)) {
       return bindBoolean(function.expressionType(), List.of(left, right), function.span());
     }
     return function;
+  }
+
+  /**
+   * Whether {@code isNull} is {@code IS_NULL(e)} and {@code isNotNull} is {@code IS_NOT_NULL(e)}
+   * over one {@code e} that reads a property, node, relationship or variable: reading it raises no
+   * error and holds no aggregate, so the pair can fold without dropping either.
+   */
+  private static boolean nullComplements(BoundExpression isNull, BoundExpression isNotNull) {
+    if (!(isNull instanceof ScalarFunctionExpression first
+        && first.expressionType() == ExpressionType.IS_NULL
+        && isNotNull instanceof ScalarFunctionExpression second
+        && second.expressionType() == ExpressionType.IS_NOT_NULL)) {
+      return false;
+    }
+    BoundExpression operand = first.children().get(0);
+    return operand.uniqueName().equals(second.children().get(0).uniqueName())
+        && (operand instanceof PropertyExpression
+            || operand instanceof NodeExpression
+            || operand instanceof RelExpression
+            || operand instanceof VariableExpression);
   }
 
   /**

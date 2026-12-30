@@ -70,6 +70,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -220,28 +221,43 @@ public final class PlanValidator {
     Set<String> replacedVariables = new HashSet<>();
     List<QueryGraph> graphs = new ArrayList<>();
     boolean rewrite = checkpoint.allowsRewriteShape();
+    // An empty result may replace every part up to the last one whose projection-body predicate
+    // folds to false or null, or whose limit is 0: that part's filter or limit and its subtree.
+    int replacedParts = rewrite && !emptyResults.isEmpty() ? emptyFoldedParts(single) : 0;
+    // A graph of a later part than one that folds empty may share an empty result's scope
+    // through a carried node; it is planned over that empty result, not replaced by it.
+    int firstEmptyPart =
+        rewrite && !emptyResults.isEmpty()
+            ? firstEmptyFoldedPart(single, planning.plannings(single))
+            : Integer.MAX_VALUE;
     try {
       Set<EmptyResult> standing = Collections.newSetFromMap(new IdentityHashMap<>());
       for (Planner.MatchPlanning match : planning.plannings(single)) {
         BoundMatchClause clause = match.clause();
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
+        if (match.partIndex() < replacedParts) {
+          replacedConjuncts.addAll(clauseConjuncts);
+          for (PlanBuilder builder :
+              Planner.graphBuilders(match, properties, planning.valueNodes(single))) {
+            replacedConjuncts.addAll(builder.conjuncts());
+            addVariables(builder.context().graph(), replacedVariables);
+          }
+          continue;
+        }
         boolean foldsEmpty = rewrite && foldsEmpty(clauseConjuncts);
         for (PlanBuilder builder :
             Planner.graphBuilders(match, properties, planning.valueNodes(single))) {
           QueryGraph graph = builder.context().graph();
-          EmptyResult empty = replacingEmptyResult(graph, emptyResults, foldsEmpty);
+          EmptyResult empty =
+              replacingEmptyResult(
+                  graph, emptyResults, foldsEmpty, match.partIndex() > firstEmptyPart);
           if (empty != null) {
             standing.add(empty);
             // The empty result stands for the graph's plan, including its own conjuncts.
             clauseConjuncts.removeAll(builder.conjuncts());
             replacedConjuncts.addAll(builder.conjuncts());
-            for (NodeExpression node : graph.nodes()) {
-              replacedVariables.add(node.uniqueName());
-            }
-            for (RelExpression rel : graph.rels()) {
-              replacedVariables.add(rel.uniqueName());
-            }
+            addVariables(graph, replacedVariables);
           } else {
             graphs.add(graph);
           }
@@ -249,10 +265,11 @@ public final class PlanValidator {
         expectedConjuncts.addAll(clauseConjuncts);
       }
       // A CALL clause's predicate is applied as its conjuncts.
-      for (NormalizedQueryPart part : single.queryParts()) {
-        for (BoundReadingClause reading : part.readingClauses()) {
+      for (int i = 0; i < single.queryParts().size(); i++) {
+        for (BoundReadingClause reading : single.queryParts().get(i).readingClauses()) {
           if (reading instanceof BoundCallClause call && call.predicate().isPresent()) {
-            expectedConjuncts.addAll(PropertyCollector.splitOnAnd(call.predicate().get()));
+            (i < replacedParts ? replacedConjuncts : expectedConjuncts)
+                .addAll(PropertyCollector.splitOnAnd(call.predicate().get()));
           }
         }
       }
@@ -260,11 +277,18 @@ public final class PlanValidator {
       // (group-key predicate pushdown), so rewrite checkpoints expect the conjuncts and read a
       // whole predicate as all of them.
       Map<String, List<String>> splitPredicates = new HashMap<>();
-      for (NormalizedQueryPart part : single.queryParts()) {
+      for (int i = 0; i < single.queryParts().size(); i++) {
+        NormalizedQueryPart part = single.queryParts().get(i);
         if (part.projectionBodyPredicate().isEmpty()) {
           continue;
         }
         BoundExpression predicate = part.projectionBodyPredicate().get();
+        // A replaced part's predicate went with it; the last replaced part's predicate only when
+        // it folded (a limit-0 part's filter sits above the limit and stays).
+        if (i < replacedParts - 1 || (i == replacedParts - 1 && foldsEmpty(List.of(predicate)))) {
+          replacedConjuncts.add(predicate);
+          continue;
+        }
         if (rewrite) {
           List<BoundExpression> conjuncts = PropertyCollector.splitOnAnd(predicate);
           expectedConjuncts.addAll(conjuncts);
@@ -273,7 +297,10 @@ public final class PlanValidator {
           expectedConjuncts.add(predicate);
         }
       }
-      if (standing.size() != emptyResults.size()) {
+      // One more empty result may stand for the replaced parts.
+      int forParts = replacedParts > 0 ? 1 : 0;
+      if (emptyResults.size() < standing.size()
+          || emptyResults.size() > standing.size() + forParts) {
         throw new PlannerInvariantException(
             "an EMPTY_RESULT stands for no query graph of the statement");
       }
@@ -1490,11 +1517,23 @@ public final class PlanValidator {
    * of whose conjuncts folds to false or null ({@code foldsEmpty}), since that clause matches
    * nothing. Any other replaced graph that binds tables is a violation.
    */
+  /**
+   * The empty result that replaces {@code graph}, or {@code null}. One may replace it only when its
+   * conjuncts fold empty or it binds no table; otherwise the check fails, unless {@code
+   * afterEmptyPart}, where a carried node puts the graph in an empty result's scope without the
+   * graph being replaced by it.
+   */
   private static EmptyResult replacingEmptyResult(
-      QueryGraph graph, List<EmptyResult> emptyResults, boolean foldsEmpty) {
+      QueryGraph graph,
+      List<EmptyResult> emptyResults,
+      boolean foldsEmpty,
+      boolean afterEmptyPart) {
     for (EmptyResult empty : emptyResults) {
       if (empty.schema().inScope(graph.nodes().getFirst().internalId())) {
         if (!foldsEmpty && !QueryGraphPlanner.isEmpty(graph)) {
+          if (afterEmptyPart) {
+            return null;
+          }
           throw new PlannerInvariantException(
               "EMPTY_RESULT replaces a query graph that binds tables");
         }
@@ -1502,6 +1541,59 @@ public final class PlanValidator {
       }
     }
     return null;
+  }
+
+  /**
+   * The number of leading parts of {@code single} an empty result may replace: through the last
+   * part whose projection body folds empty, or none.
+   */
+  private static int emptyFoldedParts(NormalizedSingleQuery single) {
+    int parts = 0;
+    for (int i = 0; i < single.queryParts().size(); i++) {
+      if (bodyFoldsEmpty(single.queryParts().get(i))) {
+        parts = i + 1;
+      }
+    }
+    return parts;
+  }
+
+  /**
+   * The first part of {@code single} whose projection body folds empty or that has a match clause
+   * whose conjuncts fold to false or null; {@link Integer#MAX_VALUE} if none.
+   */
+  private static int firstEmptyFoldedPart(
+      NormalizedSingleQuery single, List<Planner.MatchPlanning> plannings) {
+    int first = Integer.MAX_VALUE;
+    for (int i = 0; i < single.queryParts().size() && first == Integer.MAX_VALUE; i++) {
+      if (bodyFoldsEmpty(single.queryParts().get(i))) {
+        first = i;
+      }
+    }
+    for (Planner.MatchPlanning match : plannings) {
+      if (match.partIndex() < first
+          && match.clause().predicate().isPresent()
+          && foldsEmpty(PropertyCollector.splitOnAnd(match.clause().predicate().get()))) {
+        first = match.partIndex();
+      }
+    }
+    return first;
+  }
+
+  /** Whether {@code part}'s projection-body predicate folds to false or null, or its limit is 0. */
+  private static boolean bodyFoldsEmpty(NormalizedQueryPart part) {
+    OptionalLong limit = part.projectionBody().limit();
+    return (part.projectionBodyPredicate().isPresent()
+            && foldsEmpty(List.of(part.projectionBodyPredicate().get())))
+        || (limit.isPresent() && limit.getAsLong() == 0);
+  }
+
+  private static void addVariables(QueryGraph graph, Set<String> variables) {
+    for (NodeExpression node : graph.nodes()) {
+      variables.add(node.uniqueName());
+    }
+    for (RelExpression rel : graph.rels()) {
+      variables.add(rel.uniqueName());
+    }
   }
 
   /** Whether a conjunct folds to false or null, so the clause matches no row. */
@@ -1516,7 +1608,7 @@ public final class PlanValidator {
   }
 
   private static boolean replacedByEmptyResult(QueryGraph graph, List<EmptyResult> emptyResults) {
-    return replacingEmptyResult(graph, emptyResults, false) != null;
+    return replacingEmptyResult(graph, emptyResults, false, false) != null;
   }
 
   private static List<String> uniqueNames(List<BoundExpression> expressions) {

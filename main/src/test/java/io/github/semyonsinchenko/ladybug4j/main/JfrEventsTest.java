@@ -51,13 +51,6 @@ class JfrEventsTest {
   private static final String CAPPED_DISTINCT =
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN DISTINCT a.gender LIMIT 1";
 
-  /**
-   * A top-k with limit 0: each worker stops after its first batch, inside an unfinished morsel,
-   * whose events must still be committed.
-   */
-  private static final String LIMIT_ZERO_TOP_K =
-      "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID ORDER BY a.ID LIMIT 0";
-
   /** A root pipeline that stops below a limit inside an unfinished morsel. */
   private static final String STREAMING_LIMIT =
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID LIMIT 1";
@@ -234,7 +227,6 @@ class JfrEventsTest {
     assertMorselEventsMatchProfile(SCAN_EXTEND, 1);
     assertMorselEventsMatchProfile(ALL_NODES, 1);
     assertMorselEventsMatchProfile(CAPPED_DISTINCT, 1);
-    assertMorselEventsMatchProfile(LIMIT_ZERO_TOP_K, 1);
     assertMorselEventsMatchProfile(STREAMING_LIMIT, 1);
   }
 
@@ -243,7 +235,6 @@ class JfrEventsTest {
     assertMorselEventsMatchProfile(SCAN_EXTEND, 4);
     assertMorselEventsMatchProfile(ALL_NODES, 4);
     assertMorselEventsMatchProfile(CAPPED_DISTINCT, 4);
-    assertMorselEventsMatchProfile(LIMIT_ZERO_TOP_K, 4);
     assertMorselEventsMatchProfile(STREAMING_LIMIT, 4);
   }
 

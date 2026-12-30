@@ -510,6 +510,20 @@ class WithBindingTest {
   }
 
   @Test
+  void constantItemsKeptWhenTheyAreAllADistinctPartProjects() {
+    List<NormalizedQueryPart> all =
+        parts("MATCH (a:Person) WITH DISTINCT 1 AS one RETURN count(one)");
+    List<BoundExpression> keys = all.get(0).projectionBody().projectionExpressions();
+    assertEquals(1, keys.size());
+    assertInstanceOf(LiteralExpression.class, keys.getFirst());
+    List<NormalizedQueryPart> mixed =
+        parts("MATCH (a:Person) WITH DISTINCT a.ID AS id, 1 AS one RETURN id, one");
+    assertTrue(
+        mixed.get(0).projectionBody().projectionExpressions().stream()
+            .noneMatch(e -> e instanceof LiteralExpression));
+  }
+
+  @Test
   void carriedRecursiveRelationship() {
     String carried = columns("MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e").get(0);
     assertTrue(carried.startsWith("e:RECURSIVE_REL"), carried);
