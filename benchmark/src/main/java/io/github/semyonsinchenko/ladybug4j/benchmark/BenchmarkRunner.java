@@ -536,6 +536,7 @@ public final class BenchmarkRunner {
       entry.put("jit", perFork(forks, "jit"));
       entry.put("compilation", perFork(forks, "compilation"));
       entry.put("measuredWindow", perFork(forks, "measuredWindow"));
+      entry.put("profiles", perFork(forks, "profiles"));
       boolean measured = true;
       for (Map<String, Object> fork : forks) {
         measured &= fork.get("measuredNanos") != null;
@@ -610,6 +611,7 @@ public final class BenchmarkRunner {
       entry.put("jit", null);
       entry.put("compilation", null);
       entry.put("measuredWindow", null);
+      entry.put("profiles", null);
       return entry;
     }
 

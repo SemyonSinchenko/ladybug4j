@@ -21,6 +21,11 @@ Status: draft stub, from the audit of upstream LadybugDB issues against ladybug4
    hash join, never a cross product of full scans (#1349).
 4. Equalities between expressions over disjoint sides become hash joins with computed keys (#1625).
 
+5. (From the lance-csr review, #345 and #353, 2026-12-30; not verified here.) A comparison of a
+   timestamp column with a constant datetime of another unit or zone casts the literal to the
+   column's unit, with exact bounds for a value between ticks (adjust against the preceding tick,
+   also before 1970), instead of casting the column; then zone maps and owned predicates apply.
+
 ## Scope
 
 binder (comparison casts), optimizer (key lookup rules), planner (join-condition extraction). Plan tests; a smoke measurement for 3 and 4.

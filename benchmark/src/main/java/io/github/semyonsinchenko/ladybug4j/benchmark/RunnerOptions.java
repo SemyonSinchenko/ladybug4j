@@ -257,7 +257,7 @@ record RunnerOptions(
         name, mode, status, diagnosticId, message, rows, columnTypes, checksum,
         unorderedChecksum, orderStable, consistentAcrossModes, cold, warmup, warm,
         codegen, c2, memory, series, phaseSplit, process, jit, compilation,
-        measuredWindow
+        measuredWindow, profiles
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
       one entry per process. cold gives the first run of each process:
@@ -318,6 +318,21 @@ record RunnerOptions(
       profile of the whole process can be cut to them; slowShare, the share of
       measured runs slower than {slowFactor} times that process's median; and
       longestSlowStreak, the most such runs in a row.
+
+      c2 lists one entry per process: the optimizing compiler's compilations of
+      generated query code per phase (cold, warmup, measured),
+      firstNanosFromForkStart, and two lists over the whole process:
+      stageMethods, every compilation of a generated method (method, level, osr,
+      succeeded, codeSize, inlinedBytes, durationNanos, endNanosFromForkStart), and
+      regionCompiles, every compile request of a query region (pipelineId,
+      firstOperatorId, cacheStatus, generated, classBytes, renderNanos,
+      compileNanos, queueWaitNanos, endNanosFromForkStart). With --series, series
+      also gives startNanosFromForkStart, the start of each run on the same clock.
+
+      profiles lists one entry per process: the query profile (run, profile) of
+      the first run, then of the first measured run, or with --series of runs 1,
+      5, 20 and the last. Each profile is text: one line per operator with its
+      counters.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the

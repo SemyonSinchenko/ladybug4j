@@ -56,6 +56,8 @@ final class BenchmarkWorker {
       Pattern.compile("(^|[.$/])Stage_[0-9a-f]{16}([./]0x[0-9a-f]+)?$");
 
   private static final String COLD = "cold";
+  private static final Instant FORK_START =
+      Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
   private static final String WARMUP = "warmup";
   private static final String MEASURED = "measured";
   private static final List<String> PHASES = List.of(COLD, WARMUP, MEASURED);
@@ -124,6 +126,16 @@ final class BenchmarkWorker {
   private ProcessFacts.Counters forkCounters;
   private Long measuredCompilationMillis;
   private Instant measuredEndedAt;
+  // Rendered query profiles of chosen executions (see keepProfile), so per-stage and per-key
+  // counters of cold, early and steady runs reach the results.
+  private final List<Object> profiles = new ArrayList<>();
+  // With --series: each run's start, in nanoseconds from the process start, on the clock the
+  // compilation events use, so a run's time can be placed against the stage's C2 compilation.
+  private final List<Object> seriesStarts = new ArrayList<>();
+  // Compilations of generated stage methods (any tier) and region compiles of the whole process.
+  private final List<Object> stageMethods = new ArrayList<>();
+  private final List<Object> regionCompiles = new ArrayList<>();
+  private boolean measuredProfileKept;
 
   private BenchmarkWorker(
       WorkerSpec spec,
@@ -220,6 +232,7 @@ final class BenchmarkWorker {
     outcome.put("process", null);
     outcome.put("jit", null);
     outcome.put("compilation", null);
+    outcome.put("profiles", profiles);
     Instant[] boundaries = new Instant[PHASES.size() + 1];
     Path dump;
     try {
@@ -284,7 +297,11 @@ final class BenchmarkWorker {
       outcome.put("memory", memory);
     }
     if (spec.series() == 0 ? outcome.get("warmup") != null : outcome.get("measuredNanos") != null) {
-      outcome.put("series", series.toJson());
+      Map<String, Object> seriesJson = series.toJson();
+      if (spec.series() > 0) {
+        seriesJson.put("startNanosFromForkStart", seriesStarts);
+      }
+      outcome.put("series", seriesJson);
     }
     if (mismatch != null) {
       outcome.put("status", "mismatch");
@@ -362,6 +379,7 @@ final class BenchmarkWorker {
     referenceOrdered = drain.ordered();
     executions++;
     recordProfile(result, phases.get(COLD));
+    keepProfile(result, COLD);
     Map<String, Object> cold = new LinkedHashMap<>();
     cold.put("openNanos", opened - start);
     cold.put("prepareNanos", prepared - opened);
@@ -695,6 +713,9 @@ final class BenchmarkWorker {
    */
   private long execute(PhaseFacts phase, boolean measured) {
     productionEndedAt = 0;
+    if (spec.series() > 0) {
+      seriesStarts.add(Duration.between(FORK_START, Instant.now()).toNanos());
+    }
     long start = System.nanoTime();
     QueryResult result = connection.execute(statement);
     long started = System.nanoTime();
@@ -730,7 +751,33 @@ final class BenchmarkWorker {
     }
     executions++;
     recordProfile(result, phase);
+    if (measured) {
+      keepMeasuredProfile(result);
+    }
     return nanos;
+  }
+
+  /**
+   * Keeps the profile of a measured execution: in a series (cold fork) runs 1, 5 and 20 and the
+   * last, counted after the cold run; otherwise the first measured execution only.
+   */
+  private void keepMeasuredProfile(QueryResult result) {
+    if (spec.series() > 0) {
+      long run = executions - 1;
+      if (run == 1 || run == 5 || run == 20 || run == spec.series()) {
+        keepProfile(result, "run-" + run);
+      }
+    } else if (!measuredProfileKept) {
+      measuredProfileKept = true;
+      keepProfile(result, MEASURED);
+    }
+  }
+
+  private void keepProfile(QueryResult result, String run) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("run", run);
+    entry.put("profile", result.profile().render(statement.plan()));
+    profiles.add(entry);
   }
 
   /**
@@ -940,7 +987,7 @@ final class BenchmarkWorker {
 
   /** Splits the recorded compilation events into the phases {@code boundaries} delimit. */
   private void classify(List<RecordedEvent> events, Instant[] boundaries, Map<String, Object> out) {
-    Instant forkStart = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
+    Instant forkStart = FORK_START;
     Instant firstC2 = null;
     Map<Long, Instant> safepointStarts = new LinkedHashMap<>();
     long safepoints = 0;
@@ -957,8 +1004,12 @@ final class BenchmarkWorker {
                 event.getLong("compileId"),
                 methodName(method),
                 ((Number) event.getValue("compileLevel")).intValue());
+            if (STAGE_CLASS.matcher(method.getType().getName()).find()) {
+              stageMethods.add(stageMethod(event, method, forkStart));
+            }
           }
         }
+        case "ladybug4j.RegionCompile" -> regionCompiles.add(regionCompile(event, forkStart));
         case "jdk.Deoptimization" -> {
           RecordedMethod method = event.getValue("method");
           jit.addDeoptimization(
@@ -1046,6 +1097,8 @@ final class BenchmarkWorker {
     c2.put(
         "firstNanosFromForkStart",
         firstC2 == null ? null : Duration.between(forkStart, firstC2).toNanos());
+    c2.put("stageMethods", stageMethods);
+    c2.put("regionCompiles", regionCompiles);
     out.put("codegen", codegen);
     out.put("c2", c2);
     if (out.get("measuredWindow") != null) {
@@ -1054,5 +1107,35 @@ final class BenchmarkWorker {
       compilation.put("measuredC2Compilations", phases.get(MEASURED).allC2Compilations);
       out.put("compilation", compilation);
     }
+  }
+
+  /** One compilation of a generated stage method: tier, sizes, compile time and when it ended. */
+  private static Map<String, Object> stageMethod(
+      RecordedEvent event, RecordedMethod method, Instant forkStart) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("method", methodName(method));
+    entry.put("level", ((Number) event.getValue("compileLevel")).intValue());
+    entry.put("osr", event.getBoolean("isOsr"));
+    entry.put("succeeded", event.getBoolean("succeded"));
+    entry.put("codeSize", event.getLong("codeSize"));
+    entry.put("inlinedBytes", event.getLong("inlinedBytes"));
+    entry.put("durationNanos", event.getDuration().toNanos());
+    entry.put("endNanosFromForkStart", Duration.between(forkStart, event.getEndTime()).toNanos());
+    return entry;
+  }
+
+  /** One region compile request: its class size, render and compile time, and when it ended. */
+  private static Map<String, Object> regionCompile(RecordedEvent event, Instant forkStart) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("pipelineId", event.getInt("pipelineId"));
+    entry.put("firstOperatorId", event.getInt("firstOperatorId"));
+    entry.put("cacheStatus", event.getString("cacheStatus"));
+    entry.put("generated", event.getBoolean("generated"));
+    entry.put("classBytes", event.getInt("classBytes"));
+    entry.put("renderNanos", event.getLong("renderNanos"));
+    entry.put("compileNanos", event.getLong("compileNanos"));
+    entry.put("queueWaitNanos", event.getLong("queueWaitNanos"));
+    entry.put("endNanosFromForkStart", Duration.between(forkStart, event.getEndTime()).toNanos());
+    return entry;
   }
 }

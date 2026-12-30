@@ -1,7 +1,7 @@
 # Proposal: Keep generated-stage profiles across processes
 
-Status: draft stub, design written for the maintainer's review (2026-12-29); no code before the
-design is approved. Codegen block, part 11 of 11 (the former draft 412), from the maintainer's request of 2026-12-28,
+Status: draft, design approved by the maintainer (2026-12-30), including its provisional values
+(adjustable after measurement). Codegen block, part 11 of 11 (the former draft 412), from the maintainer's request of 2026-12-28,
 a follow-up to the hybrid default (part 10). Scope to be designed. Revised the same day: the first
 version stored class bytes; this one stores a profile of the stage keys, and keeps class bytes as an
 alternative that has to pass a bound first.

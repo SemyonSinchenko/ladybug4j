@@ -900,7 +900,7 @@ def empty_entry(name: str) -> dict:
             "unorderedChecksum": None, "orderStable": None, "consistentAcrossModes": None,
             "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None,
             "memory": None, "series": None, "phaseSplit": None, "process": None, "jit": None,
-            "compilation": None, "measuredWindow": None}
+            "compilation": None, "measuredWindow": None, "profiles": None}
 
 
 def peak_rss_bytes() -> int | None:

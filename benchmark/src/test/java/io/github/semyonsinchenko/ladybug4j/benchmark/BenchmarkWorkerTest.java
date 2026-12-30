@@ -212,6 +212,71 @@ class BenchmarkWorkerTest {
   }
 
   @Test
+  void theColdAndFirstMeasuredProfilesAreKept() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
+    List<?> profiles = (List<?>) outcome.get("profiles");
+    assertEquals(2, profiles.size(), String.valueOf(profiles));
+    assertEquals("cold", map(profiles.get(0)).get("run"));
+    assertEquals("measured", map(profiles.get(1)).get("run"));
+    assertTrue(
+        String.valueOf(map(profiles.get(1)).get("profile")).contains("SCAN_NODE_TABLE"),
+        "the profile is rendered over the plan");
+  }
+
+  @Test
+  void aSeriesKeepsTheProfilesOfRunsOneFiveTwentyAndTheLast() {
+    WorkerSpec base = quick(FILTER, CodegenOptions.Mode.INTERPRETED);
+    WorkerSpec series =
+        new WorkerSpec(
+            base.queryIndex(),
+            base.name(),
+            base.cypher(),
+            base.parameters(),
+            base.mode(),
+            base.fork(),
+            base.database(),
+            base.threads(),
+            base.memoryBudgetBytes(),
+            base.queryMemoryLimitBytes(),
+            base.oneWorkerPerPipeline(),
+            base.executionRegion(),
+            base.warmupMin(),
+            base.warmupMax(),
+            base.window(),
+            base.spread(),
+            base.runs(),
+            base.measureMin(),
+            base.measureMax(),
+            base.recording(),
+            base.engineOptions(),
+            base.coldOnly(),
+            22);
+    Map<String, Object> outcome = BenchmarkWorker.run(series, null);
+    List<Object> runs = new java.util.ArrayList<>();
+    for (Object profile : (List<?>) outcome.get("profiles")) {
+      runs.add(map(profile).get("run"));
+    }
+    assertEquals(List.of("cold", "run-1", "run-5", "run-20", "run-22"), runs);
+    List<?> starts = (List<?>) map(outcome.get("series")).get("startNanosFromForkStart");
+    assertEquals(22, starts.size(), "one start per run of the series");
+    assertTrue(number(starts.get(0)) > 0 && number(starts.get(21)) > number(starts.get(0)));
+  }
+
+  @Test
+  void anEagerForkListsItsRegionCompilesAndStageMethodCompilations() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.EAGER), null);
+    Map<String, Object> c2 = map(outcome.get("c2"));
+    List<?> regions = (List<?>) c2.get("regionCompiles");
+    assertFalse(regions.isEmpty(), "eager compiles at least one region");
+    assertTrue(number(map(regions.getFirst()).get("classBytes")) > 0);
+    for (Object method : (List<?>) c2.get("stageMethods")) {
+      assertTrue(number(map(method).get("endNanosFromForkStart")) > 0, method.toString());
+    }
+  }
+
+  @Test
   void processFactsCoverTheForkAndTheMeasuredRuns() {
     Map<String, Object> outcome =
         BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
