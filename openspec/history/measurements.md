@@ -3077,4 +3077,3 @@ AWS c7i host C, cpuidle C1E/C6 disabled, base 411-32 tree, types-medium, three r
 | 1 worker, dt / i32 (largest wins) | 0.504 / 0.515 | 1.032 / 1.037 | 0.488 / 0.497 |
 
 Regression, head adaptive with 1 worker against the 411-32 head cells of the previous gate (host A): LDBC SF1 1.072 (n = 30; q22 0.32 vs 0.17 ms, q27 0.78 vs 0.32 ms), LSQB SF1 1.006 (n = 9). Scope: one host, one session; the q22/q27 gap was not reproduced on the maintainer's laptop and the same-host base rerun was not taken.
-
