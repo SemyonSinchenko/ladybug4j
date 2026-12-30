@@ -614,3 +614,18 @@ In adaptive mode an operator's compiled stage SHALL start cold. While it is cold
 #### Scenario: Cleanup
 - **WHEN** an execution fails during a cold morsel
 - **THEN** the claim is released, a later execution of the binding claims again and continues the warm-up, and no buffer leaks
+
+### Requirement: Adaptive scan predicate stages
+In adaptive mode each eligible predicate stage of a node scan or of an extend SHALL start interpreted and request its compilation once the interpreted time of its own evaluation, summed over every execution of every prepared statement whose stage has the same stage cache key, reaches the adaptive time budget, as a region does; a cached stage SHALL be published at prepare, and no stage SHALL be compiled at prepare. A published stage SHALL start cold and warm as an operator stage does (requirement "Warm-up of a published operator stage"), within a quarter of the interpreted time its binding measured. Once warm, each worker SHALL choose the path of the stage at each morsel boundary as the requirement "Morsel-boundary switch" states, measured in time per input row of the stage's calls; every call of one morsel SHALL run on one path. Both paths SHALL keep the same rows and raise the same error at the same row. The profile SHALL report the predicate stages of a scan under the scan's operator: generated and interpreted batches and time, exploring morsels, changes of the preferred path, cold batches and their extra time.
+
+#### Scenario: A slower kernel runs only on exploring morsels
+- **WHEN** a node scan's predicate stage measures slower per input row on its warm generated kernel than interpreted, over 70 executions of one morsel each
+- **THEN** the generated kernel runs on at most the first morsel and one morsel in 32 after it, the interpreted path is preferred, and every execution counts the reference rows
+
+#### Scenario: A cold kernel warms within its share and is then preferred
+- **WHEN** a node scan's predicate kernel is slower until it reported three cold calls and faster after
+- **THEN** its cold extra time is at most a quarter of the interpreted time plus one claimed morsel's extra, no claim is granted beyond the share, it becomes the preferred path, and it runs in at least half of 70 executions
+
+#### Scenario: Compiled on its trigger, not at prepare
+- **WHEN** a statement whose node scan takes a predicate stage is prepared in adaptive mode with a zero budget and executed
+- **THEN** no kernel is bound at prepare, the execution requests the stage's compilation, a later execution binds the published kernel and reports the scan as generated, and both count the reference rows

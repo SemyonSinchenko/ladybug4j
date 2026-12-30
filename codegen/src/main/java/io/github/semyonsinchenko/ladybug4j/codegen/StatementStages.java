@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.MeasuredStageBinding;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStageBinding;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -46,6 +47,9 @@ public final class StatementStages implements StageBackend.Prepared {
   private final List<PredicateStage> predicates;
   private final List<OperatorCompilation> operators;
   private final List<AdaptiveRegion> adaptive;
+  // Adaptive mode: the binding of every eligible predicate stage, by scan and stage.
+  private final Map<Integer, Map<Integer, AdaptiveScanPredicate>> adaptivePredicates =
+      new LinkedHashMap<>();
   private final ReentrantLock lock = new ReentrantLock();
   private final AtomicLong executions = new AtomicLong();
   private volatile boolean compiled;
@@ -53,8 +57,9 @@ public final class StatementStages implements StageBackend.Prepared {
 
   /**
    * One predicate stage of a scan ({@code PredicateScan}): compiled with the statement's regions in
-   * eager and tiered mode, and at prepare in adaptive mode, whose background tiering covers
-   * expression-stage regions only. Interpreted mode lowers none.
+   * eager and tiered mode; in adaptive mode compiled in the background on the region trigger of its
+   * key, warmed and chosen per morsel by measured time ({@link AdaptiveScanPredicate}). Interpreted
+   * mode lowers none.
    */
   record PredicateStage(int operatorId, int stage, RegionCompilation compilation) {}
 
@@ -101,7 +106,28 @@ public final class StatementStages implements StageBackend.Prepared {
         live.put(first, adaptiveRegion);
       }
       for (PredicateStage predicate : this.predicates) {
-        backend.compile(predicate.compilation());
+        RegionCompilation compilation = predicate.compilation();
+        if (!compilation.eligible()) {
+          continue;
+        }
+        compilation.key = compilation.key(backend.options());
+        AdaptiveRegion stageRegion =
+            new AdaptiveRegion(
+                compilation, backend.options(), backend.demand().of(compilation.key));
+        StageCompiler.Outcome hit = backend.cache().peek(compilation.key);
+        if (hit != null) {
+          stageRegion.finished(hit, 0, StageCache.Status.HIT);
+        }
+        adaptivePredicates
+            .computeIfAbsent(predicate.operatorId(), scan -> new LinkedHashMap<>())
+            .put(
+                predicate.stage(),
+                new AdaptiveScanPredicate(
+                    stageRegion, backend.compileService(), backend.options()));
+      }
+      for (Map.Entry<Integer, Map<Integer, AdaptiveScanPredicate>> scan :
+          adaptivePredicates.entrySet()) {
+        live.put(scan.getKey(), new ScanPredicateStatus(List.copyOf(scan.getValue().values())));
       }
       Map<Integer, OperatorStageBinding> operatorStages = new LinkedHashMap<>();
       for (OperatorCompilation operator : this.operators) {
@@ -227,17 +253,83 @@ public final class StatementStages implements StageBackend.Prepared {
     return stages;
   }
 
-  /** The generated predicate stages by scan and stage; a stage that fell back is absent. */
-  private Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels() {
-    Map<Integer, Map<Integer, ScanPredicateStage.Factory>> kernels = new LinkedHashMap<>();
+  /**
+   * The predicate stage bindings by scan and stage: in adaptive mode every eligible stage's
+   * adaptive binding, otherwise a fixed binding of every generated stage; a stage that fell back is
+   * absent.
+   */
+  private Map<Integer, Map<Integer, MeasuredStageBinding<ScanPredicateStage>>> predicateKernels() {
+    Map<Integer, Map<Integer, MeasuredStageBinding<ScanPredicateStage>>> kernels =
+        new LinkedHashMap<>();
+    for (Map.Entry<Integer, Map<Integer, AdaptiveScanPredicate>> scan :
+        adaptivePredicates.entrySet()) {
+      kernels.put(scan.getKey(), new LinkedHashMap<>(scan.getValue()));
+    }
     for (PredicateStage predicate : predicates) {
-      if (predicate.compilation().generated()) {
+      if (adaptivePredicates.isEmpty() && predicate.compilation().generated()) {
         kernels
             .computeIfAbsent(predicate.operatorId(), scan -> new LinkedHashMap<>())
-            .put(predicate.stage(), GeneratedScanPredicate.factory(predicate.compilation().stage));
+            .put(
+                predicate.stage(),
+                new FixedPredicate(GeneratedScanPredicate.factory(predicate.compilation().stage)));
       }
     }
     return kernels;
+  }
+
+  /** A predicate stage bound for the whole execution: interpreted, eager and tiered modes. */
+  private record FixedPredicate(ScanPredicateStage.Factory current)
+      implements MeasuredStageBinding<ScanPredicateStage> {
+
+    @Override
+    public boolean timed() {
+      return false;
+    }
+
+    @Override
+    public long nanoTime() {
+      return 0;
+    }
+
+    @Override
+    public void addInterpreted(long nanos, long batches, ExecutionContext execution) {}
+  }
+
+  /**
+   * The live status of a scan's adaptive predicate stages, reported as one region: generated when
+   * every stage is, otherwise the first other status; compile and queue times summed and maxed.
+   */
+  private record ScanPredicateStatus(List<AdaptiveScanPredicate> stages)
+      implements RegionStatusSource {
+
+    @Override
+    public String status() {
+      for (AdaptiveScanPredicate stage : stages) {
+        String status = stage.region().status();
+        if (!status.equals("GENERATED")) {
+          return status;
+        }
+      }
+      return "GENERATED";
+    }
+
+    @Override
+    public long compileNanos() {
+      long nanos = 0;
+      for (AdaptiveScanPredicate stage : stages) {
+        nanos += stage.region().compileNanos();
+      }
+      return nanos;
+    }
+
+    @Override
+    public long queueWaitNanos() {
+      long nanos = 0;
+      for (AdaptiveScanPredicate stage : stages) {
+        nanos = Math.max(nanos, stage.region().queueWaitNanos());
+      }
+      return nanos;
+    }
   }
 
   private Map<Integer, StageBindings.RegionReport> reports() {
@@ -257,8 +349,14 @@ public final class StatementStages implements StageBackend.Prepared {
     // otherwise the first other status.
     for (PredicateStage predicate : predicates) {
       StageBindings.RegionReport previous = reports.get(predicate.operatorId());
-      String status = status(predicate.compilation());
-      long nanos = predicate.compilation().compileNanos;
+      AdaptiveScanPredicate adaptiveStage =
+          adaptivePredicates.getOrDefault(predicate.operatorId(), Map.of()).get(predicate.stage());
+      String status =
+          adaptiveStage != null ? adaptiveStage.region().status() : status(predicate.compilation());
+      long nanos =
+          adaptiveStage != null
+              ? adaptiveStage.region().compileNanos()
+              : predicate.compilation().compileNanos;
       if (previous == null) {
         reports.put(predicate.operatorId(), new StageBindings.RegionReport(status, nanos));
       } else {

@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
+import io.github.semyonsinchenko.ladybug4j.processor.MeasuredStageBinding;
 
 /**
  * A generated kernel for one predicate stage of a scan ({@link PredicateScan}): it evaluates the
@@ -21,11 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 public interface ScanPredicateStage extends AutoCloseable {
 
   /** Creates one worker's kernel of a compiled predicate stage. */
-  interface Factory {
-
-    /** The worker's kernel; on failure nothing it created stays allocated. */
-    ScanPredicateStage create(WorkerContext worker);
-  }
+  interface Factory extends MeasuredStageBinding.Factory<ScanPredicateStage> {}
 
   /**
    * Evaluates the stage over rows {@code [start, start + count)} and writes the ascending indices

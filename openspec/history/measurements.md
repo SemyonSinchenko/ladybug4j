@@ -3063,3 +3063,18 @@ Scope: AWS c7i.4xlarge, C1E/C6 off; one fork per query per cell and round, four 
 | Fan-out | 1.004 | 1.008 | 0.995 | 0.988 |
 
 Compute b1-bool-knows is bimodal on the base (116, 152, 201, 204 ms per round) and not on head (118-134 ms). Types 1.025 is round drift: per round head / base 0.989, 1.05, 1.005, 1.018 against twin / base 1.004, 1.049, 0.995, 1.005. Compute with 8 workers is 1.002-1.017 per round with no 8-worker twin. In cold processes adaptive reaches the generated path late on boolean queries (b1 18.5 s over 20 runs against eager 14.1 s; b3 21.6 s against 13.7 s); draft 444.
+
+### 411-17 — scan predicate path choice gate (2026-12-30)
+
+AWS c7i host C, cpuidle C1E/C6 disabled, base 411-32 tree, types-medium, three rounds (kit floor windows), median of round medians.
+
+| types-medium (26 queries) | head adaptive / interpreted | head adaptive / base | base / interpreted |
+|---|---|---|---|
+| 1 worker, geomean | 0.823 | 1.001 | 0.822 |
+| 8 workers, geomean | 0.887 | 0.984 | 0.902 |
+| 8 workers, f / d | 1.020 / 1.019 | 0.800 / 0.827 | 1.275 / 1.231 |
+| 8 workers, i8 / u8 | 1.019 / 1.024 | 1.306 / 1.342 | 0.780 / 0.763 |
+| 1 worker, dt / i32 (largest wins) | 0.504 / 0.515 | 1.032 / 1.037 | 0.488 / 0.497 |
+
+Regression, head adaptive with 1 worker against the 411-32 head cells of the previous gate (host A): LDBC SF1 1.072 (n = 30; q22 0.32 vs 0.17 ms, q27 0.78 vs 0.32 ms), LSQB SF1 1.006 (n = 9). Scope: one host, one session; the q22/q27 gap was not reproduced on the maintainer's laptop and the same-host base rerun was not taken.
+

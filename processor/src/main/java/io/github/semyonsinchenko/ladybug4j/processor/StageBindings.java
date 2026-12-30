@@ -17,9 +17,11 @@ import java.util.Map;
  * @param byFirstOperatorId the stage of each bound region
  * @param reports the code generation status of every region, bound or not, by its first operator
  * @param live the live status sources of adaptive regions, empty outside adaptive mode
- * @param predicateKernels the generated kernels of scans' predicate stages ({@link PredicateScan}):
- *     by the scan's operator ID, then by predicate stage; a stage without a kernel runs its
- *     interpreted evaluator. Fixed for the execution in every mode.
+ * @param predicateKernels the bindings of scans' generated predicate stages ({@link
+ *     PredicateScan}): by the scan's operator ID, then by predicate stage; a stage without a
+ *     binding runs its interpreted evaluator. Fixed for the execution in interpreted, eager and
+ *     tiered modes; in adaptive mode each binding compiles, warms and chooses its path as an
+ *     operator stage does.
  * @param operatorStages the generated stages of hash, aggregate and top-k operators by operator ID;
  *     an operator without one runs interpreted. Their reports and live sources share {@code
  *     reports} and {@code live}, keyed by the operator's ID.
@@ -28,7 +30,7 @@ public record StageBindings(
     Map<Integer, RegionStage> byFirstOperatorId,
     Map<Integer, RegionReport> reports,
     Map<Integer, RegionStatusSource> live,
-    Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels,
+    Map<Integer, Map<Integer, MeasuredStageBinding<ScanPredicateStage>>> predicateKernels,
     Map<Integer, OperatorStageBinding> operatorStages) {
 
   /**
@@ -46,8 +48,9 @@ public record StageBindings(
     byFirstOperatorId = Map.copyOf(byFirstOperatorId);
     reports = Map.copyOf(reports);
     live = Map.copyOf(live);
-    Map<Integer, Map<Integer, ScanPredicateStage.Factory>> kernels = new java.util.HashMap<>();
-    for (Map.Entry<Integer, Map<Integer, ScanPredicateStage.Factory>> extend :
+    Map<Integer, Map<Integer, MeasuredStageBinding<ScanPredicateStage>>> kernels =
+        new java.util.HashMap<>();
+    for (Map.Entry<Integer, Map<Integer, MeasuredStageBinding<ScanPredicateStage>>> extend :
         predicateKernels.entrySet()) {
       kernels.put(extend.getKey(), Map.copyOf(extend.getValue()));
     }
@@ -60,7 +63,7 @@ public record StageBindings(
       Map<Integer, RegionStage> byFirstOperatorId,
       Map<Integer, RegionReport> reports,
       Map<Integer, RegionStatusSource> live,
-      Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels) {
+      Map<Integer, Map<Integer, MeasuredStageBinding<ScanPredicateStage>>> predicateKernels) {
     this(byFirstOperatorId, reports, live, predicateKernels, Map.of());
   }
 
@@ -77,8 +80,8 @@ public record StageBindings(
     this(byFirstOperatorId, Map.of(), Map.of(), Map.of(), Map.of());
   }
 
-  /** The predicate kernels of the scan {@code operatorId} by stage; empty when none is bound. */
-  public Map<Integer, ScanPredicateStage.Factory> predicateKernelsAt(int operatorId) {
+  /** The predicate stage bindings of the scan {@code operatorId} by stage; empty when none. */
+  public Map<Integer, MeasuredStageBinding<ScanPredicateStage>> predicateKernelsAt(int operatorId) {
     return predicateKernels.getOrDefault(operatorId, Map.of());
   }
 

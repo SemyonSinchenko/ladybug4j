@@ -16,11 +16,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 public interface OperatorStage extends AutoCloseable {
 
   /** Creates one worker's stage of a compiled operator stage. */
-  interface Factory {
-
-    /** The worker's stage; on failure nothing it created stays allocated. */
-    OperatorStage create(WorkerContext worker);
-  }
+  interface Factory extends MeasuredStageBinding.Factory<OperatorStage> {}
 
   @Override
   void close();
