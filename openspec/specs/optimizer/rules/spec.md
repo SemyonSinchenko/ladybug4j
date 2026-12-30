@@ -444,11 +444,11 @@ A rewritten extend SHALL be marked only when every consumer is insensitive to mu
 - **THEN** the extend is unmarked
 
 ### Requirement: Optimizer rule interface
-Every optimizer step SHALL implement the one public rule interface of the `optimizer.spi` package: the passes of the default sequence, the built-in rules (listed by the scenario below, each on or off by default) and plugin rules. A rule SHALL have a unique name, an optional placement (required for a configured rule; a default-sequence pass runs where the sequence declares it) and a rewrite from plan root to plan root that reads only the plan and a read-only context (the bound statement, the statistics snapshot with its state, the optimization's planning cardinality estimator and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Whether a step is a native pass and its status SHALL be declared by the sequence, not by the rule.
+Every optimizer step SHALL implement the one public rule interface of the `optimizer.spi` package: the passes of the default sequence, the built-in rules (listed by the scenario below, each on or off by default) and plugin rules. A rule SHALL have a unique name, an optional placement (required for a configured rule; a default-sequence pass runs where the sequence declares it) and a rewrite from plan root to plan root that reads only the plan and a read-only context (the bound statement, the statistics snapshot with its state, the optimization's planning cardinality estimator and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Whether a step is a native pass and its status SHALL be declared by the sequence, not by the rule. A rule that rewrites the bound statement before planning (`UnrollShortWalks`) SHALL do so through the planner's statement rewrite, applied by the optimizer when the configured sequence holds the rule, with the reference plan re-planned from the rewritten statement.
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten` and `MaskedClosingBuilds` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks` and `CorrelatedKeyMasks` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -968,3 +968,43 @@ The built-in rule `MaskedClosingBuilds`, on by default and switched off by name,
 #### Scenario: Same rows with and without the rule
 - **WHEN** a tag cycle, a filtered tag cycle and a filtered knows triangle run over an in-memory graph with the rule on and off
 - **THEN** the rows are equal and not empty
+
+### Requirement: To-one extensions rule
+The built-in opt-in rule `ToOneExtensions`, placed before `FactorizationRewriter` and off by default, SHALL mark with the physical alternative `ToOne` a directed extension without pushed relationship predicates and without a degree form, whose read relationship properties are fixed-width, Boolean or internal IDs, and for which every scanned relationship table reaches at most one neighbour per bound node: the table declares `ONE` on the neighbour side, or the statement's planner statistics give its group in that direction a maximum degree of at most one (exact, from the CSR headers). At most one scanned table SHALL hold neighbours of one bound node table. A marked extension SHALL put the neighbour's internal ID and its relationship's properties in the bound group, add no flatten for the bound group, and print `toOne` in its `EXPLAIN` line. The rule SHALL not change the join order. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: Foreign-key extensions are marked
+- **WHEN** a creator extension over `postHasCreator|commentHasCreator` (degrees 0 and 1, declared `MANY_MANY`), a declared `MANY_ONE` extension and a `knows` extension are optimized with the rule
+- **THEN** the first two print `toOne` and have no flatten of their bound group, and the `knows` extension keeps its flatten
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** the queries of the relationship scan's to-one scenarios run with and without the rule at 1 and 4 workers
+- **THEN** the rows are equal as multisets
+
+### Requirement: To-one extension costs rule
+The built-in opt-in rule `ToOneExtensionCosts`, placed before `JoinOrder` and off by default, SHALL change no plan itself and SHALL make the join-order step's native cost of an extension that `ToOneExtensions` would mark exclude its input cardinality (`child.cost + output` instead of `child.cost + child.card + output`): such an extension does not flatten per bound node. Cardinalities and the estimates attached to the final plan SHALL stay native's. The trace SHALL say that join order costs to-one extensions by their output. Rows SHALL be unchanged. The rule is selected like `ToOneExtensions`, and is separate from it because the cost change alone moves plans (the gate's measurements are recorded in the history).
+
+#### Scenario: The forward creator plan wins
+- **WHEN** `MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN min(c.length), max(c.length), min(p.age), max(p.age), count(*)` is optimized with fixed statistics with both rules
+- **THEN** the plan scans `Comment` and extends forward to-one, and its rows equal the native plan's
+
+### Requirement: Short walk unrolling rule
+The built-in rule `UnrollShortWalks`, placed before `JoinOrder`, on by default and switched off by name, SHALL rewrite, before join order, every recursive relationship of a `MATCH` clause that is a directed variable-length walk (not trail, acyclic, shortest, weighted or time-respecting) with equal lower and upper bounds between 1 and 4, without a node predicate, whose relationship predicate reads only the step relationship's properties, literals, parameters and scalar functions, and whose path and relationship nothing else reads, into a chain of that many plain relationships with the relationship's labels, joined by fresh intermediate nodes with the recursive node labels, each step's predicate pushed as the clause's predicate. Every other recursive relationship, ranges included, SHALL stay recursive. Rows SHALL be equal as multisets; their order may differ. The trace SHALL say that walks of 1 to 4 steps whose path is not read are planned as extension chains. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
+
+#### Scenario: Fixed-length walks become extension chains
+- **WHEN** `MATCH p = (a:Account)-[:Transfer*2..2 (r, _ | WHERE r.amount >= 50)]->(b:Account) RETURN count(DISTINCT a)`, the same with `count(*)`, walks of every length 1 to 4, a backward walk with a null-tolerant predicate, walks over self loops and parallel edges, and an empty input run over an in-memory graph with the rule at 1 and 4 workers
+- **THEN** no plan has a recursive extend, and each returns the rows of the recursive plan as multisets
+
+#### Scenario: Other recursive forms stay recursive
+- **WHEN** walks reading `length(p)`, `nodes(p)` or the relationship, `TRAIL` and `ACYCLIC` walks, `*2..3`, `*5..5`, a walk with a node predicate, an undirected walk and an `OPTIONAL MATCH` walk run with the rule
+- **THEN** each plan keeps its recursive extend and returns the rows of the plan without the rule
+
+### Requirement: Correlated key masks rule
+The built-in rule `CorrelatedKeyMasks`, placed after `HashJoinSIPOptimizer`, on by default and switched off by name, SHALL give an inner hash join without SIP whose probe, below flattens and distincts, is an expressions scan of correlated keys, and whose every join key has a mask target on the build side, a probe-to-build mask with an accumulate of the probe, so the build's scan of the correlated node reads only the keyed nodes. It SHALL change no other join, and SHALL decline with a reason when no planning estimator exists. The trace SHALL say that the join masks probe-to-build from the correlated keys. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
+
+#### Scenario: The keys of both legs mask their scans
+- **WHEN** a tag's messages with their creators and two optional legs (likes and replies per message), counted per creator, run over an in-memory graph with and without the rule at 1 and 4 workers
+- **THEN** the ruled plan has more node-scan mask targets than the plan without the rule, and the rows are equal
+
+#### Scenario: A leg without matches keeps its outer rows
+- **WHEN** an optional reply leg whose correlated messages have no replies runs with and without the rule
+- **THEN** both return every outer message with a count of zero

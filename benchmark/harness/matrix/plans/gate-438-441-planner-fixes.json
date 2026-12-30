@@ -1,0 +1,283 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-438-441-planner-fixes",
+ "description": "Changes 438, 439 and 441 against the same tree with their rules off (UnrollShortWalks and CorrelatedKeyMasks, on by default since, are switched off in every cell that does not test them): ToOneExtensions and ToOneExtensions with ToOneExtensionCosts on the LDBC regression queries whose plans the rules change and take over 10 ms, and on the LDBC-shaped to-one queries (sc2, sc4, bi05, bi06, bi07, ic12); CorrelatedKeyMasks on the same shapes (bi07 is the target); UnrollShortWalks on the temporal fixed-length controls and a time-respecting twin, whose plan must not change. 1 and 8 workers, adaptive, a noise twin at 8 workers, 4 rounds interleaved. The temporal default cells run at 8 workers only: their recursive controls take several seconds per run.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "40s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "40s",
+  "forkTimeout": "900s"
+ },
+ "jvmArgs": [
+  "--add-opens=java.base/java.nio=ALL-UNNAMED"
+ ],
+ "workloads": {
+  "ldbc": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-regression.queries.json",
+   "select": [
+    "q01",
+    "q18",
+    "q19",
+    "q22",
+    "q30"
+   ]
+  },
+  "shapes": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+   "select": [
+    "sc2-message-creators",
+    "sc4-comment-creator-ends",
+    "bi05-forum-post-likes",
+    "bi06-reply-chains",
+    "bi07-tag-active-posters",
+    "ic12-friend-expert-replies"
+   ]
+  },
+  "temporal": {
+   "dataset": "temporal-medium",
+   "queries": "benchmark/harness/workload/temporal/temporal.queries.json",
+   "select": [
+    "c01_paths_k2_exists_ctl",
+    "c02_paths_k2_count_ctl",
+    "c03_paths_k2_endpoints_ctl",
+    "c01_paths_k2_exists"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "toone",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "toone-costs",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions,ToOneExtensionCosts",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "toone",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "toone-costs",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions,ToOneExtensionCosts",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "ldbc",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "noise",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "toone",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "toone-costs",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions,ToOneExtensionCosts",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "keymasks",
+   "engineOptions": {
+    "optimizer.rules": "CorrelatedKeyMasks",
+    "optimizer.disabledRules": "UnrollShortWalks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "toone",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "toone-costs",
+   "engineOptions": {
+    "optimizer.rules": "ToOneExtensions,ToOneExtensionCosts",
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "keymasks",
+   "engineOptions": {
+    "optimizer.rules": "CorrelatedKeyMasks",
+    "optimizer.disabledRules": "UnrollShortWalks"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "noise",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks,CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "unroll",
+   "engineOptions": {
+    "optimizer.rules": "UnrollShortWalks",
+    "optimizer.disabledRules": "CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "unroll-noise",
+   "engineOptions": {
+    "optimizer.rules": "UnrollShortWalks",
+    "optimizer.disabledRules": "CorrelatedKeyMasks"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "unroll",
+   "engineOptions": {
+    "optimizer.rules": "UnrollShortWalks",
+    "optimizer.disabledRules": "CorrelatedKeyMasks"
+   }
+  }
+ ]
+}

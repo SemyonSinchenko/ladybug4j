@@ -54,6 +54,9 @@ import java.time.Duration;
  *     Not a user setting: benchmarks set it; the default is {@link #DEFAULT_VECTOR_CAPACITY}
  * @param timeRespecting the time-respecting search mechanisms; not user settings: measurements and
  *     differential tests switch them, the defaults run every kept mechanism
+ * @param parallelWalkSources whether a plain recursive walk with many sources and more than one
+ *     worker runs its sources on every worker, each with its own runtime; the default {@link
+ *     #DEFAULT_PARALLEL_WALK_SOURCES}; a measurement seam, not a user setting
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -71,7 +74,8 @@ public record ExecutionOptions(
     int rowsPerWorker,
     boolean splitEveryNodeTable,
     int vectorCapacity,
-    TimeRespectingSettings timeRespecting) {
+    TimeRespectingSettings timeRespecting,
+    boolean parallelWalkSources) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -119,6 +123,12 @@ public record ExecutionOptions(
    * 8 workers, and short queries lost at one worker, which keeps native's rule.
    */
   public static final boolean DEFAULT_SPLIT_EVERY_NODE_TABLE = true;
+
+  /**
+   * Plain recursive walks with many sources run them on every worker: 3.2x on the temporal walk
+   * controls at 8 workers on the AWS gate host, and no other measured query changed.
+   */
+  public static final boolean DEFAULT_PARALLEL_WALK_SOURCES = true;
 
   /** The largest rows per worker a measurement may set: 128 node groups. */
   public static final int MAX_ROWS_PER_WORKER = 1 << 24;
@@ -241,7 +251,8 @@ public record ExecutionOptions(
         DEFAULT_ROWS_PER_WORKER,
         DEFAULT_SPLIT_EVERY_NODE_TABLE,
         DEFAULT_VECTOR_CAPACITY,
-        TimeRespectingSettings.DEFAULTS);
+        TimeRespectingSettings.DEFAULTS,
+        DEFAULT_PARALLEL_WALK_SOURCES);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -272,7 +283,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -293,7 +305,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -314,7 +327,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -335,7 +349,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -356,7 +371,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with every pipeline capped at one worker, or uncapped. */
@@ -377,7 +393,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with one region per execution, or one arena per owner. */
@@ -398,7 +415,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /**
@@ -422,7 +440,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with {@code rows} rows per worker of a source that reports its work. */
@@ -443,7 +462,8 @@ public record ExecutionOptions(
         rows,
         splitEveryNodeTable,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with every node table split into morsels per thread, or native's rule. */
@@ -464,7 +484,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         enabled,
         vectorCapacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
   }
 
   /** These options with execution vectors and chunks of {@code capacity} rows. */
@@ -485,7 +506,30 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         capacity,
-        timeRespecting);
+        timeRespecting,
+        parallelWalkSources);
+  }
+
+  /** These options with source-parallel plain walks on or off. */
+  public ExecutionOptions withParallelWalkSources(boolean enabled) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings,
+        rowsPerWorker,
+        splitEveryNodeTable,
+        vectorCapacity,
+        timeRespecting,
+        enabled);
   }
 
   /** These options with the time-respecting search mechanisms {@code settings}. */
@@ -506,7 +550,8 @@ public record ExecutionOptions(
         rowsPerWorker,
         splitEveryNodeTable,
         vectorCapacity,
-        settings);
+        settings,
+        parallelWalkSources);
   }
 
   /**

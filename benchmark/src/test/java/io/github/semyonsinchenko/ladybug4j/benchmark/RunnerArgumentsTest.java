@@ -422,6 +422,7 @@ class RunnerArgumentsTest {
           Map.entry("graph.timeRespecting.sourceBatch", List.of("1", "-1")),
           Map.entry("graph.timeRespecting.resultForms", List.of("false", "maybe")),
           Map.entry("graph.timeRespecting.dominance", List.of("false", "maybe")),
+          Map.entry("graph.parallelWalkSources", List.of("true", "maybe")),
           Map.entry("optimizer.rules", List.of("TimeRespectingOrderedSteps", "NoSuchRule")),
           Map.entry("optimizer.disabledRules", List.of("TopKBoundaryFlatten", "NoSuchRule")));
 

@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
+import io.github.semyonsinchenko.ladybug4j.planner.OperatorSchemas;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms.OrderedComparison;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
@@ -996,8 +997,16 @@ public final class CardinalityEstimator {
     }
     Map<String, Double> multipliers = new HashMap<>(carried(child, extend));
     int nbrGroup = extend.schema().groupPos(extend.nbrNode().internalId());
+    // A to-one extension writes its neighbour into the bound group, whose rows it scales by the
+    // rate (at most one) instead of opening a group of its own.
+    double groupRate =
+        OperatorSchemas.toOne(extend.alternatives())
+            ? rate
+                * multiplier(
+                    child, input.schema(), input.schema().groupPos(extend.boundNode().internalId()))
+            : rate;
     for (BoundExpression expression : extend.schema().expressionsInScope(nbrGroup)) {
-      multipliers.put(expression.uniqueName(), rate);
+      multipliers.put(expression.uniqueName(), groupRate);
     }
     return new Estimate(child.cardinality(), cost, Map.copyOf(multipliers));
   }

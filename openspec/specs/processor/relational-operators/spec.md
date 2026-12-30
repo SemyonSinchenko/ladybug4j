@@ -223,7 +223,7 @@ A recursive extend SHALL produce one row per path its pattern matches, with the 
 - **THEN** the extends emit fewer rows than walks, and both query results equal those of the unmarked extends
 
 ### Requirement: Recursive extend sources
-A recursive extend SHALL run one search per source node in ascending table and offset order; a time-respecting extend SHALL run its sources in batches in that order. Its sources SHALL be the visible nodes of its bound node tables, restricted to its input-node mask when it has one. A deleted node MUST NOT be a source.
+A recursive extend SHALL run one search per source node in ascending table and offset order; a time-respecting extend SHALL run its sources in batches in that order. With the execution option `parallelWalkSources` on (the default; engine option `graph.parallelWalkSources`), a walk that is not enumerating, not recording, not a shortest-path search, not time-respecting and has no limit, run with more than one worker and more than 64 sources per worker (masked sources counted exactly), SHALL instead run its sources on every worker: each worker claims morsels of 256 source offsets in table and offset order and runs each claimed source on its own runtime with its levels inline, appending its output batches to the shared rows one worker at a time; the rows SHALL be the serial run's as a multiset, in an unspecified order, and the run SHALL be counted under the `PARALLEL_SOURCE_WALKS` profile metric. Its sources SHALL be the visible nodes of its bound node tables, restricted to its input-node mask when it has one. A deleted node MUST NOT be a source.
 
 A plain walk (not recording, not time-respecting, no shortest-path search, no relationship predicate, no limit) masked at its input node, its output node or both, whose every relationship step stores the opposite direction, SHALL be mapped with a reversed graph and print `reversible` in its description. When such a walk starts, with its masks final, it SHALL count the masked nodes of its bound tables and of its output tables, an end or table without a mask (none planned, or one its masker disabled) counting every node, and, when the output count times 4 is at most the input count, run from the output end instead: one search per visible output-end node in ascending table and offset order over the reversed graph, ending at input-end nodes of its bound tables, each row emitted with its bound and neighbour IDs swapped back. The rows, their walk multiplicities, walk counts and distinct triples SHALL equal those of the forward walk, and the run SHALL be counted under the `REVERSED_WALKS` profile metric.
 
@@ -242,6 +242,18 @@ A plain walk (not recording, not time-respecting, no shortest-path search, no re
 #### Scenario: Reply threads from the smaller end
 - **WHEN** `MATCH (m:M)-[r:R*0..12]->(root:M) WHERE <reply filter> AND <root filter> RETURN m.id, root.id, length(r)` runs over a 2000-message reply tree with 1 and 4 workers in interpreted and eager execution, with filters whose estimates hold and with filters the estimator prices at its default selectivity (every message as replies, three roots)
 - **THEN** each returns the hand-derived walks, its extend prints `reversible`, it runs one source per node of the smaller end, and only the misestimated query reports a reversed walk
+
+#### Scenario: Source-parallel walks return the serial rows
+- **WHEN** walks of lengths 1..3 and 0..2, a walk with a null-tolerant step predicate, weighted walks under a count, distinct walks, a walk with masked sources, a walk from the smaller masked end and a walk from 20 sources run over a 2,000-node graph with self loops and parallel edges at one worker and at four workers with the option off and on
+- **THEN** every run returns the one-worker rows as a multiset, and only the four-worker runs with the option on and more than 256 sources report one parallel source walk
+
+#### Scenario: Cancelling a source-parallel walk
+- **WHEN** a source-parallel walk of four workers is cancelled while it emits rows
+- **THEN** the query fails with `LBJ-processor-execution-cancelled`, the governor's outstanding bytes return to zero and the query scope reports no leaked lease
+
+#### Scenario: Steady-state allocation of a source-parallel walk
+- **WHEN** warmed source-parallel walks of 1000 and 2000 sources with 100 rows per source run on four workers, under the allocation measurement of the coordinator and the workers
+- **THEN** the smallest growth between the two runs over five rounds is at most the documented per-run constant times the 1000 extra sources plus the per-batch constant times the extra output batches
 
 ### Requirement: Recursive predicates
 A recursive extend SHALL evaluate its relationship predicate once per neighbour batch through the edge-step hook before targets are recorded, following no edge whose predicate is false or null (a property a relationship table lacks reads as null), on the build-time generated kernels with equal results in every code-generation mode. A node predicate SHALL keep only paths whose intermediate nodes all satisfy it, through the path-node mask; source and destination are not tested.
@@ -379,6 +391,21 @@ A relationship scan in degree mode (the `DegreeCount` alternative, no adjacency,
 #### Scenario: A degree column sums to the row count
 - **WHEN** a degree-column scan feeds a grouped count, rewritten as a sum of its degree slot, over bound nodes with and without neighbours, at 1 and 4 workers
 - **THEN** each group's count equals its count in the decoding plan, and a group whose bound nodes all have degree zero makes no row
+
+### Requirement: To-one mode of a relationship scan
+A relationship scan in to-one mode (the `ToOne` alternative: directed, no pushed relationship predicate, no degree form, read relationship properties fixed-width, Boolean or internal IDs) SHALL NOT flatten its bound group. For each input batch it SHALL write, for every selected bound node with a visible neighbour over the scan's tables, the neighbour's internal ID and the relationship's read properties into vectors of the bound group at the bound node's position, narrow the bound group's selection in place, in position order, to the bound nodes with a neighbour, skip a batch none of whose bound nodes has one, keep the input multiplicity, and restore the input selection before pulling the next batch. A bound node with more than one visible neighbour over the scan's tables SHALL fail the query with a format error naming the relationship and the node before the batch is published; the scan SHALL never drop or invent a row. The scan SHALL allocate no Java object per bound node.
+
+#### Scenario: Neighbours written into the bound group
+- **WHEN** `MATCH (m:Post:Comment)-[:postHasCreator|commentHasCreator]->(p:Person) RETURN count(*), min(m.length), max(m.length)`, a scan of a declared `MANY_ONE` table returning a relationship property with nulls, a neighbour-property filter on both ends and a to-one hop feeding a many hop run over an in-memory graph at 1 and 4 workers
+- **THEN** each to-one plan's rows equal the native plan's rows as multisets, and an empty input returns no row
+
+#### Scenario: A second neighbour fails the query
+- **WHEN** a to-one scan reads a store whose `MANY_ONE` table holds a bound node with two neighbours
+- **THEN** the query fails with a message saying the bound node has more than one neighbour
+
+#### Scenario: No object per bound node
+- **WHEN** a warmed to-one plan runs over a graph with four times the bound nodes
+- **THEN** the worker heap bytes of an execution do not grow with the extra bound nodes beyond the per-morsel constant, and every execution leases the same number of native owners
 
 ### Requirement: Top-k boundary check at a flatten
 A top-k sink worker whose first key has the boundary pre-filter SHALL offer its boundary to the operators of its pipeline worker. A flatten with a top-k boundary key SHALL, for each input batch while a boundary is offered and set, keep only the batch's selected rows whose key orders at or before the boundary under the top-k's order of its first key (ties kept), flatten only those, skip a batch that keeps none, count the dropped rows as top-k boundary rejections of the flatten, and restore its input's selection unchanged. Without an offered or set boundary it SHALL flatten every row.

@@ -26,7 +26,8 @@ class Database:
     runs; ``"interpreted"`` never compiles.
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
     ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks``,
-    ``TopKBoundaryFlatten`` and ``MaskedClosingBuilds`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    ``TopKBoundaryFlatten``, ``MaskedClosingBuilds``, ``UnrollShortWalks`` and
+    ``CorrelatedKeyMasks`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
@@ -85,6 +86,15 @@ class Database:
     query starts there and checks the closing relationship only for the nodes it reached.
     If such a query gets slower, switch it off with
     ``disabled_optimizer_rules=["MaskedClosingBuilds"]``.
+    ``UnrollShortWalks`` (on by default) runs a path of a fixed length from 1 to 4, such as
+    ``-[:Transfer*2..2]->``, as that many single steps when the query does not read the path
+    itself; such counts get much faster. ``CorrelatedKeyMasks`` (on by default) makes an
+    ``OPTIONAL MATCH`` that continues from earlier rows read only the nodes those rows reached.
+    ``["ToOneExtensions"]`` makes steps to a node's only neighbour, such as a message's creator,
+    run without splitting the rows; it makes such queries much faster and a few very short
+    queries slightly slower. ``["ToOneExtensionCosts"]``, used with it, also lets the query start
+    from the other end of such a step; it pays on some queries and makes others several times
+    slower, so it is experimental.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

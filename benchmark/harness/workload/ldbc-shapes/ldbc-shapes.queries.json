@@ -72,6 +72,18 @@
     {
       "name": "bi06-reply-chains",
       "path": "bi06-reply-chains.cypher"
+    },
+    {
+      "name": "bi07-tag-active-posters",
+      "path": "bi07-tag-active-posters.cypher"
+    },
+    {
+      "name": "sc2-message-creators",
+      "path": "sc2-message-creators.cypher"
+    },
+    {
+      "name": "sc4-comment-creator-ends",
+      "path": "sc4-comment-creator-ends.cypher"
     }
   ]
 }

@@ -12,6 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.graph.BidirectionalShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.EdgeStepFactory;
 import io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntime;
 import io.github.semyonsinchenko.ladybug4j.graph.FrontierView;
+import io.github.semyonsinchenko.ladybug4j.graph.IterationControl;
+import io.github.semyonsinchenko.ladybug4j.graph.LevelExecutor;
 import io.github.semyonsinchenko.ladybug4j.graph.LevelSink;
 import io.github.semyonsinchenko.ladybug4j.graph.PathEnumerator;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
@@ -25,6 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.IterativeSink;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorSharedState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
@@ -40,6 +43,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The variable-length extend of a recursive relationship: native {@code RecursiveExtend} ({@code
@@ -102,6 +106,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
    * startsAtOutput}.
    */
   static final int REVERSE_RATIO = 4;
+
+  // A source-parallel walk runs only with more sources than this per slot.
+  static final int PARALLEL_SOURCES_PER_SLOT = 64;
+
+  // The source offsets one slot job claims at a time.
+  static final long SOURCE_MORSEL = 256;
 
   private final int hash;
 
@@ -630,8 +640,6 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     private ShortestDestinations destinations;
     private long enumerated;
     private long emitted;
-    // The walk-count order of a weighted fill batch, reused across batches.
-    private long[] weightOrder = new long[0];
     private boolean closed;
 
     RecursiveExtendShared(RecursiveExtend operator, ExecutionContext context) {
@@ -738,6 +746,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       if (reversed) {
         runner.execution().profile().add(QueryProfile.Metric.REVERSED_WALKS, operator.id(), 1);
       }
+      if (shortest == null && !operator.enumerating() && walksSourcesInParallel(runner)) {
+        try {
+          walkSourcesInParallel(runner, policy);
+        } finally {
+          runner.recordPaths(enumerated, emitted);
+        }
+        return;
+      }
       try {
         runtime =
             new FrontierRuntime(
@@ -802,7 +818,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                   capacity,
                   stepFactory(runner));
           DataChunk paths = weightedPathChunk(governor, scope, operator.trackPath());
-          Emitter emitter = new Emitter(governor, scope, runner)) {
+          Emitter emitter = new Emitter(governor, scope, runner.control(), null)) {
         search.expandOnly(masks(pathMasks));
         boolean track = operator.trackPath();
         forEachSource(
@@ -879,7 +895,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                   capacity,
                   stepFactory(runner));
           DataChunk paths = pathChunk(governor, scope, track);
-          Emitter emitter = new Emitter(governor, scope, runner)) {
+          Emitter emitter = new Emitter(governor, scope, runner.control(), null)) {
         try {
           forEachSource(
               runner,
@@ -985,7 +1001,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                   runner.execution().queryScope(),
                   capacity,
                   stepFactory(runner));
-          Emitter emitter = new Emitter(coordinator.governor(), coordinator.scope(), runner)) {
+          Emitter emitter =
+              new Emitter(coordinator.governor(), coordinator.scope(), runner.control(), null)) {
         SourceBatch batch =
             new SourceBatch(search, emitter, runner, maxBatch, operator.limit() != Long.MAX_VALUE);
         try {
@@ -1103,13 +1120,13 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       boolean withoutMultiplicity = operator.distinctWalks;
       try (DataChunk source = sourceChunk(governor, scope, withoutMultiplicity);
           DataChunk frontier = idChunk(governor, scope);
-          Emitter emitter = new Emitter(governor, scope, runner)) {
+          Emitter emitter = new Emitter(governor, scope, runner.control(), null)) {
         long[] multiplicities = new long[capacity];
         LevelSink sink =
             (level, view) -> {
               runner.level(level, view);
               if (level >= operator.lowerBound()
-                  && !emitWalk(level, view, frontier, multiplicities, emitter, runner)) {
+                  && !emitWalk(level, view, frontier, multiplicities, emitter, runner, runtime)) {
                 return false;
               }
               return destinations == null || !destinations.allReached(runtime);
@@ -1127,20 +1144,193 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       }
     }
 
+    /**
+     * Whether a walk runs its sources on every worker, each worker with its own single-slot
+     * runtime: a walk without a limit, over more than {@link #PARALLEL_SOURCES_PER_SLOT} sources
+     * per slot.
+     */
+    private boolean walksSourcesInParallel(LevelRunner runner) {
+      if (!context.options().parallelWalkSources()
+          || runner.slots() < 2
+          || operator.limit() != Long.MAX_VALUE) {
+        return false;
+      }
+      SemiMask[] inputMask = masks(reversed ? outputMasks : inputMasks);
+      long sources = 0;
+      for (int table = 0; table < nodeTableIds.length; table++) {
+        if (!sourceTable(table)) continue;
+        SemiMask mask = inputMask == null ? null : inputMask[table];
+        sources += mask == null ? sizeOf(table) : mask.getNumMaskedNodes();
+      }
+      return sources > (long) PARALLEL_SOURCES_PER_SLOT * runner.slots();
+    }
+
+    private boolean sourceTable(int table) {
+      return reversed ? outputTables[table] : isBoundTable(nodeTableIds[table]);
+    }
+
+    private long sizeOf(int table) {
+      return operator.graph().nodes().get(table).maxOffset() + 1;
+    }
+
+    /**
+     * Runs the walk's sources on every slot: each slot job claims morsels of {@link #SOURCE_MORSEL}
+     * source offsets in table order and runs each source on its own runtime, its levels inline,
+     * appending its output batches to the shared rows under the rows' lock.
+     */
+    private void walkSourcesInParallel(LevelRunner runner, RecursiveRun policy) {
+      SemiMask[] inputMask = masks(reversed ? outputMasks : inputMasks);
+      long[] starts = new long[nodeTableIds.length + 1];
+      for (int table = 0; table < nodeTableIds.length; table++) {
+        starts[table + 1] = starts[table] + (sourceTable(table) ? sizeOf(table) : 0);
+      }
+      AtomicLong next = new AtomicLong();
+      FrontierRuntime[] runtimes = new FrontierRuntime[runner.slots()];
+      runner.execution().profile().add(QueryProfile.Metric.PARALLEL_SOURCE_WALKS, operator.id(), 1);
+      runner.run(
+          runner.slots(),
+          slot -> walkSlot(runner, slot, policy, inputMask, starts, next, runtimes));
+      for (FrontierRuntime slotRuntime : runtimes) {
+        if (slotRuntime != null) runner.record(slotRuntime);
+      }
+      // A walk does not enumerate: each emitted row is one walk of the multiset.
+      enumerated = emitted;
+    }
+
+    private void walkSlot(
+        LevelRunner runner,
+        int slot,
+        RecursiveRun policy,
+        SemiMask[] inputMask,
+        long[] starts,
+        AtomicLong next,
+        FrontierRuntime[] runtimes) {
+      WorkerContext worker = runner.worker(slot);
+      IterationControl control = runner.control(slot);
+      IterationControl slotControl =
+          new IterationControl() {
+            @Override
+            public boolean stopRequested() {
+              return control.stopRequested();
+            }
+
+            @Override
+            public IterationControl forSlot(int ignored) {
+              return control;
+            }
+          };
+      LevelExecutor inline =
+          new LevelExecutor() {
+            @Override
+            public int slots() {
+              return 1;
+            }
+
+            @Override
+            public void run(int jobs, io.github.semyonsinchenko.ladybug4j.graph.LevelJob job) {
+              job.run(0);
+            }
+          };
+      EdgeStepFactory steps =
+          (ignored, step, neighbours) -> {
+            ExpressionDescription predicate = operator.stepPredicates()[step];
+            return predicate == null ? null : new PredicateEdgeStep(predicate, neighbours, worker);
+          };
+      MemoryGovernor governor = worker.governor();
+      MemoryScope scope = worker.scope();
+      boolean withoutMultiplicity = operator.distinctWalks;
+      try (FrontierRuntime slotRuntime =
+              new FrontierRuntime(
+                  reversed ? operator.reversedGraph() : operator.graph(),
+                  policy,
+                  worker.snapshot(),
+                  governor,
+                  scope,
+                  1,
+                  capacity,
+                  steps);
+          DataChunk source = sourceChunk(governor, scope, withoutMultiplicity);
+          DataChunk frontier = idChunk(governor, scope);
+          Emitter emitter = new Emitter(governor, scope, slotControl, worker.profile())) {
+        runtimes[slot] = slotRuntime;
+        long[] multiplicities = new long[capacity];
+        LevelSink sink =
+            (level, view) -> {
+              runner.level(level, view);
+              return level < operator.lowerBound()
+                  || emitWalk(level, view, frontier, multiplicities, emitter, runner, slotRuntime);
+            };
+        long total = starts[nodeTableIds.length];
+        int table = 0;
+        for (long first = next.getAndAdd(SOURCE_MORSEL);
+            first < total;
+            first = next.getAndAdd(SOURCE_MORSEL)) {
+          while (starts[table + 1] <= first) table++;
+          long end = Math.min(first + SOURCE_MORSEL, total);
+          // A morsel may cross into later tables; each table's part runs in offset order.
+          for (int t = table; t < nodeTableIds.length && starts[t] < end; t++) {
+            if (starts[t + 1] == starts[t]) continue;
+            long from = Math.max(first, starts[t]) - starts[t];
+            long to = Math.min(end, starts[t + 1]) - starts[t];
+            if (!walkRange(
+                t,
+                from,
+                to,
+                inputMask,
+                source,
+                withoutMultiplicity,
+                slotRuntime,
+                inline,
+                slotControl,
+                sink)) {
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    /** Runs the sources of offsets [from, to) of node table {@code table}; false after a stop. */
+    private boolean walkRange(
+        int table,
+        long from,
+        long to,
+        SemiMask[] inputMask,
+        DataChunk source,
+        boolean withoutMultiplicity,
+        FrontierRuntime slotRuntime,
+        LevelExecutor inline,
+        IterationControl control,
+        LevelSink sink) {
+      SemiMask mask = inputMask == null ? null : inputMask[table];
+      NodeTableSource nodeTable = operator.nodeTables()[table];
+      long offset = mask == null ? from : mask.nextMasked(from, to);
+      while (offset >= 0 && offset < to) {
+        if (nodeTable.isVisible(offset)) {
+          if (control.stopRequested()) return false;
+          fillSource(source, table, offset, withoutMultiplicity);
+          slotRuntime.run(source, inline, control, sink);
+        }
+        offset = mask == null ? offset + 1 : mask.nextMasked(offset + 1, to);
+      }
+      return true;
+    }
+
     private boolean emitWalk(
         int level,
         FrontierView view,
         DataChunk frontier,
         long[] multiplicities,
         Emitter emitter,
-        LevelRunner runner) {
+        LevelRunner runner,
+        FrontierRuntime runtime) {
       for (long from = 0; from < view.size(); ) {
         int count = view.fill((int) from, frontier.vector(0), multiplicities);
         if (count <= 0) break;
         frontier.reset(count);
         ValueVector ids = frontier.vector(0);
         if (operator.weightedWalks) {
-          if (!emitWeighted(level, count, ids, multiplicities, emitter)) {
+          if (!emitWeighted(level, count, ids, multiplicities, emitter, runtime)) {
             return emitter.stopped ? false : complete(runner);
           }
           from += count;
@@ -1174,8 +1364,13 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
      * walk-count order, so the scan of the rows finds long runs of one count; false after a stop.
      */
     private boolean emitWeighted(
-        int level, int count, ValueVector ids, long[] multiplicities, Emitter emitter) {
-      long[] order = weightOrder = HeapScratch.ensure(weightOrder, count, capacity);
+        int level,
+        int count,
+        ValueVector ids,
+        long[] multiplicities,
+        Emitter emitter,
+        FrontierRuntime runtime) {
+      long[] order = emitter.order = HeapScratch.ensure(emitter.order, count, capacity);
       int bits = 32 - Integer.numberOfLeadingZeros(capacity);
       long sortable = 1L << (63 - bits);
       boolean sorted = true;
@@ -1215,7 +1410,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       PathEnumerator enumerator = runtime.pathEnumerator();
       try (DataChunk source = sourceChunk(governor, scope, true);
           DataChunk paths = pathChunk(governor, scope, operator.trackPath());
-          Emitter emitter = new Emitter(governor, scope, runner)) {
+          Emitter emitter = new Emitter(governor, scope, runner.control(), null)) {
         SemiMask[] pathMask = masks(pathMasks);
         SemiMask[] outputMask = masks(outputMasks);
         forEachSource(
@@ -1502,7 +1697,11 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
      */
     private final class Emitter implements AutoCloseable {
       private final DataChunk chunk;
-      private final LevelRunner runner;
+      private final IterationControl control;
+      // A source-parallel job's worker profile; null on the coordinator, which adds to the query's.
+      private final OperatorProfile slotProfile;
+      // The walk-count order of a weighted fill batch, reused across batches.
+      private long[] order = new long[0];
       private boolean stopped;
       private final VectorView[] views;
       private final int[] chunkOf;
@@ -1513,8 +1712,13 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       private final VectorView weight;
       private int count;
 
-      Emitter(MemoryGovernor governor, MemoryScope scope, LevelRunner runner) {
-        this.runner = runner;
+      Emitter(
+          MemoryGovernor governor,
+          MemoryScope scope,
+          IterationControl control,
+          OperatorProfile slotProfile) {
+        this.control = control;
+        this.slotProfile = slotProfile;
         this.chunk = DataChunk.create(capacity, governor, scope);
         chunk.setVector(
             0,
@@ -1628,12 +1832,16 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         if (count == 0) return;
         // The coordinator emits millions of rows per level in the worst case; observing the stop
         // signal once per output batch keeps cancellation and the deadline responsive.
-        if (runner.control().stopRequested()) {
+        if (control.stopRequested()) {
           stopped = true;
           count = 0;
           return;
         }
         chunk.reset(count);
+        if (slotProfile != null) {
+          flushShared();
+          return;
+        }
         long before = rows.copiedBytes();
         rows.append(views, chunkOf, positions, count);
         context
@@ -1641,6 +1849,20 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
             .add(QueryProfile.Metric.BYTES_COPIED, operator.id(), rows.copiedBytes() - before);
         context.profile().add(QueryProfile.Metric.OUTPUT_ROWS, operator.id(), count);
         emitted += count;
+        count = 0;
+      }
+
+      /** A source-parallel job's flush: one job appends to the shared rows at a time. */
+      private void flushShared() {
+        long copied;
+        synchronized (rows) {
+          long before = rows.copiedBytes();
+          rows.append(views, chunkOf, positions, count);
+          copied = rows.copiedBytes() - before;
+          emitted += count;
+        }
+        slotProfile.add(QueryProfile.Metric.BYTES_COPIED, operator.id(), copied);
+        slotProfile.add(QueryProfile.Metric.OUTPUT_ROWS, operator.id(), count);
         count = 0;
       }
 

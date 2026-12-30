@@ -236,6 +236,11 @@ public final class QueryProfile {
      * end's mask held fewer nodes: one per execution.
      */
     REVERSED_WALKS,
+    /**
+     * Walks a recursive operator ran with its sources partitioned over the workers, each worker
+     * running its own sources: one per execution.
+     */
+    PARALLEL_SOURCE_WALKS,
     /** Complete reported frontiers, including each source's level zero. */
     RECURSIVE_LEVELS,
     /** Entries summed over complete reported frontiers. */

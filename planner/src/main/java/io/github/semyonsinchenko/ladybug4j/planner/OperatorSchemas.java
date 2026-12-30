@@ -96,12 +96,26 @@ public final class OperatorSchemas {
   }
 
   /**
+   * Whether an extension's alternatives hold a {@link PhysicalAlternative.ToOneCandidate}: it
+   * writes its neighbour and relationship into the bound group.
+   */
+  public static boolean toOne(List<PhysicalAlternative> alternatives) {
+    for (PhysicalAlternative alternative : alternatives) {
+      if (alternative instanceof PhysicalAlternative.ToOneCandidate) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * The groups an extension flattens: its bound group, unless the extension writes degrees into it
-   * ({@link PhysicalAlternative.DegreeColumnCandidate}), which reads the bound group unflat.
+   * ({@link PhysicalAlternative.DegreeColumnCandidate}) or its neighbour ({@link
+   * PhysicalAlternative.ToOneCandidate}), which read the bound group unflat.
    */
   static SortedSet<Integer> extendFlattens(
       Schema child, NodeExpression boundNode, List<PhysicalAlternative> alternatives) {
-    if (degreeColumn(alternatives) != null) {
+    if (degreeColumn(alternatives) != null || toOne(alternatives)) {
       return new TreeSet<>();
     }
     return extendFlattens(child, boundNode);
@@ -330,7 +344,8 @@ public final class OperatorSchemas {
   /**
    * Native {@code LogicalExtend::computeFactorizedSchema}. Native flattens the bound group inside
    * this rule; Ladybug4j makes that flatten an explicit operator below, so the rule leaves it
-   * alone.
+   * alone. A to-one extension ({@link PhysicalAlternative.ToOneCandidate}) puts its neighbour and
+   * properties into the bound group instead of a new one.
    */
   public static Schema extend(
       Schema child,
@@ -351,7 +366,15 @@ public final class OperatorSchemas {
       }
       schema.insertToGroupAndScope(degree, boundPos);
     }
-    int pos = schema.createGroup();
+    int pos;
+    if (toOne(alternatives)) {
+      pos = child.groupPos(boundNode.internalId());
+      if (pos < 0) {
+        throw new PlannerInvariantException("EXTEND to one neighbour without its bound node");
+      }
+    } else {
+      pos = schema.createGroup();
+    }
     schema.insertToGroupAndScope(nbrNode.internalId(), pos);
     for (PropertyExpression property : properties) {
       schema.insertToGroupAndScope(property, pos);

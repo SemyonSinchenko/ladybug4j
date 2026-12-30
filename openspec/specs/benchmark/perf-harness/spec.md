@@ -106,26 +106,13 @@ The Java runner SHALL accept a per-query memory limit in measurement and load mo
 
 #### Scenario: Allowlist
 - **WHEN** the runner's accepted engine options are listed, and the runner is started with `--engine-option buffer.pool=1g`
-- **THEN** they are exactly `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `join.vectorIdHash`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `scheduler.splitEveryNodeTable`, `execution.vectorCapacity`, `database.exclusiveReads`, `spill.directory`, `adjacency.temporal`, `graph.timeRespecting.sourceBatch`, `graph.timeRespecting.resultForms`, `graph.timeRespecting.dominance` and `optimizer.rules`, and the unknown option exits with an error naming them and runs no query
+- **THEN** they are exactly `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `join.vectorIdHash`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `scheduler.splitEveryNodeTable`, `execution.vectorCapacity`, `database.exclusiveReads`, `spill.directory`, `adjacency.temporal`, `graph.timeRespecting.sourceBatch`, `graph.timeRespecting.resultForms`, `graph.timeRespecting.dominance`, `graph.parallelWalkSources`, `optimizer.rules` and `optimizer.disabledRules`, and the unknown option exits with an error naming them and runs no query
 
 #### Scenario: Options reach every process
 - **WHEN** the runner runs with `region.chunkBytes=1048576`, `scheduler.rowsPerWorker=65536`, `scheduler.splitEveryNodeTable=true`, `database.exclusiveReads=true`, `join.vectorIdHash=true`, or `adjacency.temporal=off`, or `spill.directory=/tmp/spill`
 - **THEN** every process uses that chunk size, one worker per 65,536 source rows up to the thread count, node-scan morsels of every node table split to eight per thread, exclusive reads, the vector internal-ID hash in hash joins, temporal adjacency `OFF`, or spilling into that directory with no quota, the document's settings list the option, and a rows-per-worker value outside 1 to 16,777,216, an adjacency value other than `off`, `auto` or `eager:<table.property,...>`, or a relative spill directory is rejected before any query
 
 ### Requirement: Query file
-A query file SHALL list named queries; each entry has a unique name, its Cypher text inline or as a path relative to the query file, and optional parameter values: a JSON integer is an `INT64`, a string a `STRING`, a Boolean a `BOOL`, `null` an untyped null, and `{"date": "YYYY-MM-DD"}` a `DATE`. A malformed file, a duplicate or empty name, an entry with both or neither text form, or an unreadable query path SHALL fail with code 2 before any fork, naming the entry.
-
-#### Scenario: Inline and file queries
-- **WHEN** a query file lists one entry with inline Cypher and one with a path to a `.cypher` file next to it
-- **THEN** both queries run, and the result names them with their entry names in file order
-
-#### Scenario: Invalid entries
-- **WHEN** two entries of a query file have the same name, or an entry's query path does not exist
-- **THEN** the runner exits with code 2 naming the duplicate, or the entry and the path, and no JVM is forked
-
-#### Scenario: Typed parameter values
-- **WHEN** an entry carries `{"id": 42, "name": "Ann", "flag": true, "none": null, "since": {"date": "2011-01-01"}}`
-- **THEN** the query runs with `id` as `INT64`, `name` as `STRING`, `flag` as `BOOL`, `none` as an untyped null and `since` as `DATE`
 
 ### Requirement: Fork protocol
 Without a client count, each combination of query, mode and fork index SHALL run in its own freshly started process (JVM or native worker) that opens the database once and prepares the query once, with no two forks alive at once. For each query every requested mode SHALL run before the next query, rotating the mode order by one position per query. The worker count SHALL bound every fork's engine threads, and the result SHALL record it. With a client count, "Load mode" applies.

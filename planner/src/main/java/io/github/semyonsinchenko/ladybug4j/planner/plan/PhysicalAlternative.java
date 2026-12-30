@@ -145,6 +145,19 @@ public sealed interface PhysicalAlternative {
     }
   }
 
+  /**
+   * An extension that reaches at most one neighbour per bound node: it keeps its bound group unflat
+   * and writes the neighbour's internal ID and the relationship's properties into the bound group,
+   * dropping the bound nodes without a neighbour, instead of flattening the bound group and opening
+   * a neighbour group.
+   */
+  record ToOneCandidate() implements PhysicalAlternative {
+    @Override
+    public String render() {
+      return "ToOne";
+    }
+  }
+
   /** A keyless count of rows or internal IDs over an unfiltered pattern: a direct count. */
   record DirectCountCandidate() implements PhysicalAlternative {
     @Override

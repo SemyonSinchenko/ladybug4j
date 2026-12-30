@@ -123,6 +123,56 @@ class RecursiveExtendCleanupTest {
 
   @Test
   @Timeout(60)
+  void cancellationDuringSourceParallelWalkLeavesNoLease() throws Exception {
+    try (InMemoryTables tables = layered()) {
+      Fixture fixture =
+          fixture(
+              tables,
+              1,
+              25,
+              false,
+              PathSemantic.WALK,
+              Long.MAX_VALUE,
+              1L << 30,
+              null,
+              ExecutionOptions.withThreads(4).withParallelWalkSources(true));
+      ExecutorService caller = Executors.newSingleThreadExecutor();
+      try {
+        Future<?> query =
+            caller.submit(
+                () -> {
+                  try (TaskScheduler scheduler = TaskScheduler.create(4);
+                      ResultBatches.Drained result =
+                          ResultBatches.execute(scheduler, fixture.plan, fixture.context)) {
+                    return result.rowCount();
+                  }
+                });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (fixture.context.profile() == null && System.nanoTime() < deadline) {
+          Thread.onSpinWait();
+        }
+        Thread.sleep(50);
+        fixture.context.cancel();
+        ExecutionException failure =
+            assertThrows(ExecutionException.class, () -> query.get(30, TimeUnit.SECONDS));
+        assertTrue(
+            failure.getCause().getMessage().contains("LBJ-processor-execution-cancelled"),
+            failure.getCause().getMessage());
+        assertEquals(
+            1,
+            fixture.context.profile().get(QueryProfile.Metric.PARALLEL_SOURCE_WALKS, 0),
+            "the walk ran its sources in parallel");
+        fixture.close();
+        assertEquals(0, fixture.governor.outstandingBytes(), "governor bytes after cancellation");
+        IterativePipelineTest.assertNoLeaseLeaks(fixture.scope);
+      } finally {
+        caller.shutdownNow();
+      }
+    }
+  }
+
+  @Test
+  @Timeout(60)
   void deniedReservationFailsWithTheManagedMemoryError() {
     try (InMemoryTables tables = dense()) {
       Fixture fixture = fixture(tables, 1, 2, false, PathSemantic.WALK, Long.MAX_VALUE, 120_000);
@@ -206,7 +256,10 @@ class RecursiveExtendCleanupTest {
    * per row or per path.
    */
   private static InMemoryTables wide() {
-    int sources = 1000;
+    return wide(1000);
+  }
+
+  private static InMemoryTables wide(int sources) {
     int fanout = 100;
     int nodes = sources + fanout;
     Object[] ids = new Object[nodes];
@@ -325,6 +378,80 @@ class RecursiveExtendCleanupTest {
       }
       fixture.close();
     }
+  }
+
+  /**
+   * Rounds that measure the growth of a source-parallel walk; the smallest growth counts, as in the
+   * shared allocation-budget helper, so a round that met a JIT deoptimization does not fail it.
+   */
+  private static final int PARALLEL_WALK_ROUNDS = 5;
+
+  @Tag("allocation")
+  @Test
+  @Timeout(300)
+  void warmedSourceParallelWalkAllocatesAConstantPerSourceAndBatch() {
+    int slots = 4;
+    ExecutionOptions options = ExecutionOptions.withThreads(slots).withParallelWalkSources(true);
+    try (InMemoryTables small = wide(1000);
+        InMemoryTables large = wide(2000);
+        TaskScheduler scheduler = TaskScheduler.create(slots)) {
+      // Per-query and per-slot setup is the same for both sizes and cancels out in the growth.
+      for (int warmUp = 0; warmUp < 3; warmUp++) {
+        parallelWalkAllocation(scheduler, small, options);
+        parallelWalkAllocation(scheduler, large, options);
+      }
+      long smallest = Long.MAX_VALUE;
+      StringBuilder rounds = new StringBuilder();
+      for (int round = 0; round < PARALLEL_WALK_ROUNDS; round++) {
+        long growth =
+            parallelWalkAllocation(scheduler, large, options)
+                - parallelWalkAllocation(scheduler, small, options);
+        smallest = Math.min(smallest, growth);
+        rounds.append(' ').append(growth);
+      }
+      long extraSources = 1000;
+      long extraBatches =
+          (100L * extraSources + Limits.DEFAULT_VECTOR_CAPACITY - 1)
+              / Limits.DEFAULT_VECTOR_CAPACITY;
+      long budget =
+          extraSources * COORDINATOR_BYTES_PER_SOURCE_RUN
+              + extraBatches * WORKER_BYTES_PER_OUTPUT_BATCH;
+      assertTrue(
+          smallest <= budget,
+          "1000 extra sources and "
+              + extraBatches
+              + " extra batches of a source-parallel walk on "
+              + slots
+              + " slots allocated, per round,"
+              + rounds
+              + " bytes; budget "
+              + budget);
+    }
+  }
+
+  /**
+   * Runs one warmed source-parallel walk of {@code tables} and returns the heap bytes the calling
+   * thread and the scheduler's workers allocated.
+   */
+  private static long parallelWalkAllocation(
+      TaskScheduler scheduler, InMemoryTables tables, ExecutionOptions options) {
+    com.sun.management.ThreadMXBean threads =
+        (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+    Fixture fixture =
+        fixture(tables, 1, 1, false, PathSemantic.WALK, Long.MAX_VALUE, 1L << 30, null, options);
+    long before = scheduler.workerAllocatedBytes() + threads.getCurrentThreadAllocatedBytes();
+    long rows;
+    try (ResultBatches.Drained result =
+        ResultBatches.execute(scheduler, fixture.plan, fixture.context)) {
+      rows = result.rowCount();
+    }
+    long allocated =
+        scheduler.workerAllocatedBytes() + threads.getCurrentThreadAllocatedBytes() - before;
+    long walks = fixture.context.profile().get(QueryProfile.Metric.PARALLEL_SOURCE_WALKS, 0);
+    fixture.close();
+    assertEquals(100L * (tables.nodeTable("N").cardinality() - 100), rows, "100 rows per source");
+    assertEquals(1, walks, "the walk ran its sources in parallel");
+    return allocated;
   }
 
   // -------------------------------------------------------------------------------------------

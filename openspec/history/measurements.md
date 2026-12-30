@@ -3043,3 +3043,49 @@ Scope: AWS c7i.4xlarge, C1E/C6 off; one fork per query per cell and round, four 
 | Fan-out grid (24) | 0.993 | 0.981 | - | 0.996 | 0.866 | 0.880 | - |
 
 Temporal a06_ctl and a14_ctl are bimodal per fork, settling on the generated path (1.5 s, 2.9 s) or the interpreted one (3.0 s, 5.4 s): rounds on the slow mode were a06_ctl base 0/4, mid 0/4, head 3/4, twin 0/4; a14_ctl base 3/4, mid 0/4, head 4/4, twin 4/4.
+
+### 438, 439, 441 — to-one extensions, short walk unrolling, correlated key masks (2026-12-30)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, matrix plan `gate-438-441-planner-fixes`, adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 rounds of one fork each, warm median of the per-fork medians (ms). Base = the same tree with the rules off; LDBC regression queries and LDBC-shaped queries on `ldbc-snb-sf1`, temporal controls on `temporal-medium` (10 M transfers). Unordered checksums equal in every cell. Noise twin at 8 workers: within 0.89-1.03 (ic12 0.89, every other query 0.97-1.03).
+
+| Query | workers | base | ToOneExtensions | + ToOneExtensionCosts | CorrelatedKeyMasks |
+|---|---|---|---|---|---|
+| q01 | 1 / 8 | 0.19 / 0.19 | 0.21 / 0.20 | 0.21 / 0.21 | |
+| q18 | 1 / 8 | 0.68 / 0.68 | 0.39 / 0.39 | 0.40 / 0.39 | |
+| q19 | 1 / 8 | 2.35 / 1.81 | 1.65 / 1.20 | 1.67 / 1.21 | |
+| q22 | 1 / 8 | 0.34 / 0.23 | 0.36 / 0.25 | 0.36 / 0.26 | |
+| q30 | 1 / 8 | 157 / 25.1 | 154 / 24.7 | 439 / 69.7 | |
+| sc2 | 1 / 8 | 945 / 121 | 77.5 / 10.2 | 79.0 / 10.1 | 933 / 121 |
+| sc4 | 1 / 8 | 240 / 42.2 | 246 / 41.9 | 169 / 22.5 | 237 / 44.1 |
+| bi05 | 1 / 8 | 37.5 / 6.98 | 30.3 / 5.79 | 30.0 / 5.80 | 37.9 / 6.95 |
+| bi06 | 1 / 8 | 732 / 101 | 765 / 105 | 575 / 80.5 | 720 / 109 |
+| bi07 (BI5) | 1 / 8 | 989 / 143 | 982 / 139 | 990 / 144 | 26.0 / 13.0 |
+| ic12 | 1 / 8 | 137 / 119 | 120 / 103 | 117 / 111 | 143 / 128 |
+
+| Query (8 workers) | base | UnrollShortWalks | noise twin |
+|---|---|---|---|
+| c01_ctl | 8,090 | 82.8 | 80.2 |
+| c02_ctl | 7,982 | 46.4 | 46.8 |
+| c03_ctl | 21.2 | 9.56 | 8.76 |
+| c01 (time-respecting twin, unchanged plan) | 2,807 | 2,530 | 2,481 |
+
+At 1 worker with `UnrollShortWalks`: c01_ctl 518 ms, c02_ctl 358 ms, c03_ctl 17 ms (no base cell). q01's loss under `ToOneExtensions` (every fork slower): an extra `FLATTEN` above the to-one scan for the hash-join key and 49 native owners instead of 26 per execution (single-process profile, same instance).
+
+### 440 — source-parallel plain walks (2026-12-30)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 disabled, matrix plan `gate-440-parallel-walk-sources`, adaptive, 8 workers on cpus 2-9, 4 rounds of one fork each, warm median of fork medians (ms); `UnrollShortWalks` off so the temporal controls stay recursive. Unordered checksums equal in every cell.
+
+| Query | serial sources | parallel sources | noise twin (parallel) |
+|---|---|---|---|
+| temporal c02_ctl | 8,191 | 2,582 | 2,618 |
+| temporal c03_ctl | 22.1 | 21.0 | 20.0 |
+| temporal c05_ctl | 14,281 | 4,482 | 4,452 |
+| temporal c08_ctl | 24,226 | 7,377 | 7,570 |
+| ic01 | 4.78 | 4.75 | 4.91 |
+| ic03 | 52.7 | 53.4 | 54.2 |
+| ic05 | 221 | 213 | 219 |
+| ic06 | 293 | 285 | 283 |
+| ic09 | 75.0 | 75.1 | 82.0 |
+| ic11 | 4.46 | 4.44 | 4.48 |
+
+Execution-pool high water (round 1): c02_ctl 850 MB to 1,032 MB, c05_ctl 3,297 to 3,499 MB, c08_ctl 6,568 to 6,835 MB. Attribution probe (same instance, single process, interpreted, warm, 3-4 runs): c02_ctl 5.8 s serial at 8 workers, 6.3 s at 1 worker, 1.1 s parallel; c05_ctl 11.9 s to 3.0 s (14.9 s CPU in 2.9 s wall); c08_ctl 21.6 s to 6.4 s.

@@ -44,6 +44,7 @@ final class EngineOptions {
           "graph.timeRespecting.sourceBatch",
           "graph.timeRespecting.resultForms",
           "graph.timeRespecting.dominance",
+          "graph.parallelWalkSources",
           "optimizer.rules",
           "optimizer.disabledRules");
 
@@ -145,6 +146,8 @@ final class EngineOptions {
                 new ExecutionOptions.TimeRespectingSettings(
                     timeRespecting.sourceBatch(), booleanValue(value), false);
         case "graph.timeRespecting.dominance" -> booleanValue(value);
+        case "graph.parallelWalkSources" ->
+            execution = execution.withParallelWalkSources(booleanValue(value));
         // Applied after the loop: database options, not execution options.
         case "optimizer.rules", "optimizer.disabledRules" ->
             optimizerRules(
@@ -267,7 +270,8 @@ final class EngineOptions {
         execution.rowsPerWorker(),
         execution.splitEveryNodeTable(),
         execution.vectorCapacity(),
-        execution.timeRespecting());
+        execution.timeRespecting(),
+        execution.parallelWalkSources());
   }
 
   private static ExecutionOptions withVectorIdHash(ExecutionOptions execution, boolean vector) {
@@ -287,7 +291,8 @@ final class EngineOptions {
         execution.rowsPerWorker(),
         execution.splitEveryNodeTable(),
         execution.vectorCapacity(),
-        execution.timeRespecting());
+        execution.timeRespecting(),
+        execution.parallelWalkSources());
   }
 
   private static CodegenOptions withTieredThreshold(CodegenOptions codegen, int threshold) {

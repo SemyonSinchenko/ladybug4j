@@ -41,11 +41,20 @@ public final class OptimizerRules {
           new ClosureSampleEstimates(),
           new GreedyJoinOrderBound(),
           new UncappedCorrelatedDomains(),
-          new MaskedClosingBuilds());
+          new MaskedClosingBuilds(),
+          new ToOneExtensions(),
+          new ToOneExtensionCosts(),
+          new UnrollShortWalks(),
+          new CorrelatedKeyMasks());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
-      Set.of("WeightedRecursiveWalks", "TopKBoundaryFlatten", "MaskedClosingBuilds");
+      Set.of(
+          "WeightedRecursiveWalks",
+          "TopKBoundaryFlatten",
+          "MaskedClosingBuilds",
+          "UnrollShortWalks",
+          "CorrelatedKeyMasks");
 
   private static final OptimizerRules DEFAULTS =
       new OptimizerRules(List.of(), List.of(), List.of());
@@ -285,6 +294,10 @@ public final class OptimizerRules {
     if (used.contains("MaskedClosingBuilds")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withMaskedClosingBuilds());
+    }
+    if (used.contains("ToOneExtensionCosts")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withToOneExtensions());
     }
     return sequence;
   }

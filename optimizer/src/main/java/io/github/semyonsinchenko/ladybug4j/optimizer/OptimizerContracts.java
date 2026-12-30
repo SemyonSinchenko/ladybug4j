@@ -512,7 +512,51 @@ public final class OptimizerContracts {
                 + " masks, and whose probe reads no earlier query part, counts its build cost and"
                 + " build penalty at the share of the scanned node's domain the probe's flat key"
                 + " tuples name, plus those tuples;"
-                + " estimates attached to the final plan stay native's; preserves results"));
+                + " estimates attached to the final plan stay native's; preserves results"),
+        implemented(
+            "optimizer",
+            "ToOneExtensions",
+            "LBJ-optimizer-rule-to-one-extensions",
+            Set.of(),
+            "opt-in rule, off by default, before FactorizationRewriter: a directed extension"
+                + " without pushed predicates or degree forms, whose relationship properties are"
+                + " fixed-width, Boolean or internal IDs, and whose every scanned relationship"
+                + " table declares ONE on the neighbour side or has a maximum degree of at most one"
+                + " in the direction, at most one scanned table per bound node table, writes the"
+                + " neighbour and the relationship properties into the bound group, which it keeps"
+                + " unflat, and drops the bound nodes without a neighbour; a bound node with a"
+                + " second neighbour fails the query; preserves results"),
+        implemented(
+            "optimizer",
+            "ToOneExtensionCosts",
+            "LBJ-optimizer-rule-to-one-extension-costs",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: the join-order step's native costs"
+                + " price an extension that ToOneExtensions would mark by its output alone, without"
+                + " native's input term; cardinalities and attached estimates stay native's;"
+                + " preserves results"),
+        implemented(
+            "optimizer",
+            "UnrollShortWalks",
+            "LBJ-optimizer-rule-unroll-short-walks",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before JoinOrder: before planning,"
+                + " a directed WALK variable-length relationship of a MATCH with equal bounds from"
+                + " 1 to 4, no node predicate, a relationship predicate over the step's"
+                + " relationship alone, and whose value, path and properties nothing reads becomes"
+                + " a chain of plain relationships through fresh intermediate nodes, with the"
+                + " relationship predicate once per step; ranges stay recursive; preserves the"
+                + " result multiset"),
+        implemented(
+            "optimizer",
+            "CorrelatedKeyMasks",
+            "LBJ-optimizer-rule-correlated-key-masks",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, after HashJoinSIPOptimizer: an"
+                + " inner hash join left without SIP whose probe side is the expressions scan of a"
+                + " correlated leg's keys accumulates the keys and masks the build side's scans and"
+                + " extensions of each key node, whatever the planning cardinalities, as the"
+                + " probe-to-build rule does for a qualified probe; preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

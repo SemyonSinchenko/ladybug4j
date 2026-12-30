@@ -242,6 +242,11 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:restore"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          // Once per relationship column of a to-one scan, at setup and per bound batch.
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/ToOneColumns.java:scatterColumn"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/ToOneColumns.java:writableForm"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/TableColumnGather.java:copyValue"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/TableColumnGather.java:writeFixed"

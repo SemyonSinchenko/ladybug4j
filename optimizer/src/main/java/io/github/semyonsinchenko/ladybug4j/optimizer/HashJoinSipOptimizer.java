@@ -219,6 +219,49 @@ final class HashJoinSipOptimizer implements OptimizerRule {
         SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, probe), build);
   }
 
+  /**
+   * {@link CorrelatedKeyMasks}: an inner hash join without SIP whose probe side, below flattens and
+   * a distinct, is the expressions scan of a correlated leg's keys gets the probe-to-build masks
+   * the native probe qualification declines; {@code join} itself otherwise. No cardinality test
+   * applies: the keys are distinct IDs of the correlated node, so the mask can only narrow the
+   * build's scans, and their planning estimates are those of the capped correlated domain on both
+   * sides.
+   */
+  static LogicalOperator maskFromCorrelatedKeys(HashJoin join, RuleContext context) {
+    if (join.joinType() != JoinType.INNER
+        || join.sipInfo().position() != SemiMaskPosition.NONE
+        || CorrelatedScans.outerAccumulate(join) != null) {
+      return join;
+    }
+    LogicalOperator keys = join.probe();
+    while (keys instanceof Flatten || keys instanceof Distinct) {
+      keys = keys.children().getFirst();
+    }
+    if (!(keys instanceof ExpressionsScan)) {
+      return join;
+    }
+    String what = Describe.operator(join);
+    CardinalityEstimator estimator = context.estimator().orElse(null);
+    if (estimator == null) {
+      context.reason(what + ": correlated key masks declined, " + context.statisticsState());
+      return join;
+    }
+    LogicalOperator probe = join.probe();
+    LogicalOperator build = join.build();
+    for (PropertyExpression key : join.joinNodeIds()) {
+      Masked masked = masked(key, probe, build, true, estimator);
+      probe = masked.from();
+      build = masked.to();
+    }
+    if (probe == join.probe()) {
+      context.reason(what + ": correlated key masks declined, no target on the build side");
+      return join;
+    }
+    context.reason(what + ": PROBE_TO_BUILD from the correlated keys");
+    return join.withSides(
+        SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, probe), build);
+  }
+
   /** Whether the build-to-probe rule applies, ignoring the target side. */
   static boolean buildToProbeQualifies(HashJoin join, RuleContext context) {
     if (join.joinType() != JoinType.INNER) {

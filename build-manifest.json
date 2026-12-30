@@ -3161,6 +3161,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "CorrelatedKeyMasks",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-correlated-key-masks",
+        "ownership": [],
+        "supportedScope": "built-in rule, on by default, switched off by name, after HashJoinSIPOptimizer: an inner hash join left without SIP whose probe side is the expressions scan of a correlated leg's keys accumulates the keys and masks the build side's scans and extensions of each key node, whatever the planning cardinalities, as the probe-to-build rule does for a qualified probe; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "CountExtendTrees",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-count-extend-trees",
@@ -3257,6 +3265,22 @@
       },
       {
         "area": "optimizer",
+        "contract": "ToOneExtensionCosts",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-to-one-extension-costs",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: the join-order step's native costs price an extension that ToOneExtensions would mark by its output alone, without native's input term; cardinalities and attached estimates stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
+        "contract": "ToOneExtensions",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-to-one-extensions",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: a directed extension without pushed predicates or degree forms, whose relationship properties are fixed-width, Boolean or internal IDs, and whose every scanned relationship table declares ONE on the neighbour side or has a maximum degree of at most one in the direction, at most one scanned table per bound node table, writes the neighbour and the relationship properties into the bound group, which it keeps unflat, and drops the bound nodes without a neighbour; a bound node with a second neighbour fails the query; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "TopKBoundaryFlatten",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-top-k-boundary-flatten",
@@ -3278,6 +3302,14 @@
         "diagnosticId": "LBJ-optimizer-rule-unique-keys-by-multiplicity",
         "ownership": [],
         "supportedScope": "Ladybug4j step, on by default, before FactorizationRewriter: a hash join whose node-ID build key comes from an extension over one relationship table declared ONE on its bound side, out of unique bound nodes, keeps its probe key unflat and puts every build column in the probe key's group; the build verifies the claim and fails on data that breaks the declaration; preserves results"
+      },
+      {
+        "area": "optimizer",
+        "contract": "UnrollShortWalks",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-unroll-short-walks",
+        "ownership": [],
+        "supportedScope": "built-in rule, on by default, switched off by name, before JoinOrder: before planning, a directed WALK variable-length relationship of a MATCH with equal bounds from 1 to 4, no node predicate, a relationship predicate over the step's relationship alone, and whose value, path and properties nothing reads becomes a chain of plain relationships through fresh intermediate nodes, with the relationship predicate once per step; ranges stay recursive; preserves the result multiset"
       },
       {
         "area": "optimizer",

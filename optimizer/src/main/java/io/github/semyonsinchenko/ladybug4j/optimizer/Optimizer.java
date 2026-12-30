@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.ShortWalkUnrolling;
 import io.github.semyonsinchenko.ladybug4j.planner.StatementPlanning;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
@@ -69,6 +70,15 @@ public final class Optimizer {
       Optional<PlannerStatistics> statistics,
       long snapshotId,
       PassSequence sequence) {
+    if (unrollsShortWalks(sequence)) {
+      // The rewrite changes the query graph, which every pass and estimate reads, so it is planned
+      // before the passes run rather than inside one of them.
+      BoundStatement unrolled = ShortWalkUnrolling.apply(statement);
+      if (unrolled != statement) {
+        statement = unrolled;
+        reference = Planner.plan(statement);
+      }
+    }
     PassContext context = PassContext.create(statement, statistics, snapshotId);
     StatementPlanning planning = StatementPlanning.of(statement);
     LogicalOperator root = reference.root();
@@ -132,6 +142,15 @@ public final class Optimizer {
     }
     validate(plan, planning, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
     return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));
+  }
+
+  private static boolean unrollsShortWalks(PassSequence sequence) {
+    for (PassSequence.Step step : sequence.steps()) {
+      if (step.rule() instanceof UnrollShortWalks) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static void validate(

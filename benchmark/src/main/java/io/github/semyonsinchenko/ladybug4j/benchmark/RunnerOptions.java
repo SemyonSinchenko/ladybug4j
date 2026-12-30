@@ -214,6 +214,7 @@ record RunnerOptions(
                                  graph.timeRespecting.sourceBatch,
                                  graph.timeRespecting.resultForms,
                                  graph.timeRespecting.dominance,
+                                 graph.parallelWalkSources,
                                  optimizer.rules (rule names to switch on,
                                  comma-separated) and optimizer.disabledRules
                                  (rule names to switch off). The result file

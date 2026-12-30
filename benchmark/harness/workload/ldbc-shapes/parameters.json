@@ -2,16 +2,19 @@
   "ldbc-snb-sf0.1": {
     "person": "4398046512376",
     "person2": "13194139534340",
-    "firstName": "John"
+    "firstName": "John",
+    "tag": "Abbas_I_of_Persia"
   },
   "ldbc-snb-sf1": {
     "person": "28587302327183",
     "person2": "28587302331604",
-    "firstName": "John"
+    "firstName": "John",
+    "tag": "Abbas_I_of_Persia"
   },
   "ldbc-snb-sf10": {
     "person": "6597069780295",
     "person2": "4398046511667",
-    "firstName": "John"
+    "firstName": "John",
+    "tag": "Abbas_I_of_Persia"
   }
 }

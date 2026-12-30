@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ExpressionsScan;
@@ -11,10 +12,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskPosition;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalDouble;
 
 /**
@@ -34,8 +37,12 @@ import java.util.OptionalDouble;
  * would give probe-to-build masks (no build-to-probe mask, a selective probe below the build's
  * cardinality), and whose probe reads no earlier query part, counts its build's cost and build
  * penalty only at the share of the scanned key's domain the probe names (its flat key tuples over
- * that node domain) and adds those tuples, which the SIP accumulation materializes. Every other
- * cost, the cardinalities, and the costs attached to the final plan stay native's.
+ * that node domain) and adds those tuples, which the SIP accumulation materializes.
+ *
+ * <p>With to-one extension costs on ({@link ToOneExtensionCosts}, not native), an extension that
+ * reaches at most one neighbour per bound node costs its output alone: native's input term counts
+ * the bound nodes its flatten serves one at a time, which a to-one extension does not flatten.
+ * Every other cost, the cardinalities, and the costs attached to the final plan stay native's.
  *
  * <p>Lifetime: confined to one optimization, like its estimator.
  */
@@ -46,7 +53,10 @@ public final class NativeCostModel implements JoinOrderCostModel {
 
   private final CardinalityEstimator estimator;
   private final boolean maskedClosingBuilds;
+  // The statistics to-one extensions are recognized by, or null when they cost as native's.
+  private final Optional<PlannerStatistics> toOneStatistics;
   private final Map<LogicalOperator, Double> maskedCosts = new IdentityHashMap<>();
+  private final Map<String, Boolean> toOne = new HashMap<>();
 
   /** Native's costs. */
   public NativeCostModel(CardinalityEstimator estimator) {
@@ -55,6 +65,18 @@ public final class NativeCostModel implements JoinOrderCostModel {
 
   /** Native's costs, with masked closing builds when {@code maskedClosingBuilds} is set. */
   public NativeCostModel(CardinalityEstimator estimator, boolean maskedClosingBuilds) {
+    this(estimator, maskedClosingBuilds, null);
+  }
+
+  /**
+   * Native's costs, with masked closing builds when {@code maskedClosingBuilds} is set and to-one
+   * extensions recognized by {@code toOneStatistics} unless it is {@code null}.
+   */
+  public NativeCostModel(
+      CardinalityEstimator estimator,
+      boolean maskedClosingBuilds,
+      Optional<PlannerStatistics> toOneStatistics) {
+    this.toOneStatistics = toOneStatistics;
     this.estimator = Objects.requireNonNull(estimator, "estimator");
     if (estimator.mode() != CardinalityEstimator.Mode.PLANNING) {
       throw new IllegalArgumentException("join order is costed with planning estimates");
@@ -64,7 +86,7 @@ public final class NativeCostModel implements JoinOrderCostModel {
 
   @Override
   public long cost(LogicalOperator plan) {
-    return maskedClosingBuilds ? saturate(maskedCost(plan)) : estimator.cost(plan);
+    return adjusted() ? saturate(maskedCost(plan)) : estimator.cost(plan);
   }
 
   @Override
@@ -76,7 +98,7 @@ public final class NativeCostModel implements JoinOrderCostModel {
   public long hashJoinCandidateCost(
       LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
     long nativeCost = estimator.hashJoinCandidateCost(probe, build, keys);
-    if (!maskedClosingBuilds) {
+    if (!adjusted()) {
       return nativeCost;
     }
     return saturate(
@@ -85,7 +107,9 @@ public final class NativeCostModel implements JoinOrderCostModel {
             - estimator.cost(build)
             + maskedCost(probe)
             + maskedCost(build)
-            - closingBuildCredit(probe, build, keys, estimator.planningCardinality(probe)));
+            - (maskedClosingBuilds
+                ? closingBuildCredit(probe, build, keys, estimator.planningCardinality(probe))
+                : 0));
   }
 
   @Override
@@ -93,7 +117,15 @@ public final class NativeCostModel implements JoinOrderCostModel {
     return estimator.extendFanoutUncertainty(extend);
   }
 
-  /** {@code plan}'s native cost with every masked closing build at its share. */
+  /** Whether any cost departs from native's. */
+  private boolean adjusted() {
+    return maskedClosingBuilds || toOneStatistics != null;
+  }
+
+  /**
+   * {@code plan}'s native cost with every masked closing build at its share and every to-one
+   * extension without its input term, as configured.
+   */
   private double maskedCost(LogicalOperator plan) {
     Double cached = maskedCosts.get(plan);
     if (cached != null) {
@@ -103,7 +135,18 @@ public final class NativeCostModel implements JoinOrderCostModel {
     for (LogicalOperator child : plan.children()) {
       total += maskedCost(child) - estimator.cost(child);
     }
-    if (plan instanceof HashJoin join
+    if (plan instanceof Extend extend && toOneStatistics != null && toOne(extend)) {
+      // The input whose cardinality the estimator's extension cost adds, as it looks through the
+      // bound group's flatten.
+      LogicalOperator input = extend.child();
+      int boundGroup = input.schema().groupPos(extend.boundNode().internalId());
+      while (input instanceof Flatten flatten && flatten.groupPos() == boundGroup) {
+        input = flatten.child();
+      }
+      total -= estimator.cardinality(input);
+    }
+    if (maskedClosingBuilds
+        && plan instanceof HashJoin join
         && join.joinType() == JoinType.INNER
         && join.sipInfo().position() == SemiMaskPosition.NONE) {
       total -=
@@ -112,6 +155,19 @@ public final class NativeCostModel implements JoinOrderCostModel {
     }
     maskedCosts.put(plan, total);
     return total;
+  }
+
+  /** Whether {@code extend} reaches at most one neighbour per bound node, cached per pattern. */
+  private boolean toOne(Extend extend) {
+    String key =
+        extend.boundNode().uniqueName()
+            + "|"
+            + extend.rel().uniqueName()
+            + "|"
+            + extend.direction()
+            + "|"
+            + extend.nbrNode().uniqueName();
+    return toOne.computeIfAbsent(key, ignored -> ToOneExtensions.toOne(extend, toOneStatistics));
   }
 
   /**

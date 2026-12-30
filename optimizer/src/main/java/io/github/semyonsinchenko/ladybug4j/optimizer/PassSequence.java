@@ -153,7 +153,7 @@ public final class PassSequence {
         named("JoinOrder") instanceof JoinOrderStep step
             ? step.withSubplanTrace()
             : new JoinOrderStep(
-                true, false, false, false, false, false, false, false, false, false, false));
+                true, false, false, false, false, false, false, false, false, false, false, false));
   }
 
   /**

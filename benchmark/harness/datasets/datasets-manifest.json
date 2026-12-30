@@ -9153,6 +9153,10 @@
         "sha256": "fa6f9f4e59b3ac29c3b1c9da24c97d1518b2350afa91aaa7be0e9fe1d86a5762"
       },
       {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi07-tag-active-posters.cypher",
+        "sha256": "1a5b827e1eed5a4cfcd1e42ce9006104c05e0873ad0cb7332b84528fed59d506"
+      },
+      {
         "path": "benchmark/harness/workload/ldbc-shapes/ic01-friends-by-name.cypher",
         "sha256": "191099ade4db2041b2a8404850bfd5889ab8149cee633fd497c687ceda652415"
       },
@@ -9202,15 +9206,23 @@
       },
       {
         "path": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
-        "sha256": "920429305b27494b6a48a40c16032b4bd4ff814181fdba4690131e11aaf5df99"
+        "sha256": "88970b46307347ebcb52537df238d8d78f2cfbbc491304d14f4429bf4476cf57"
       },
       {
         "path": "benchmark/harness/workload/ldbc-shapes/parameters.json",
-        "sha256": "53949704b46206bcb713d89aec7de040560dc2568bc79f0616f72b9edce880e2"
+        "sha256": "9df1ec00e89830c456c3986dd7bbc0413c52476373c2b3d93efb9bc715f5133d"
       },
       {
         "path": "benchmark/harness/workload/ldbc-shapes/pick_parameters.py",
         "sha256": "c95a74b1ff11917e697b545e38e3f4417a1fd1bc46ca66c51630be6fd879e0ad"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/sc2-message-creators.cypher",
+        "sha256": "8fec844d59dd35337ebed913922d96d6d893354c648c23e05ad0f0bd12f4e4bc"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/sc4-comment-creator-ends.cypher",
+        "sha256": "8a8258346bad4b7e8def95e7fe8560d0f6632e5bf9f46a8d471bf100bb1795b2"
       }
     ]
   }

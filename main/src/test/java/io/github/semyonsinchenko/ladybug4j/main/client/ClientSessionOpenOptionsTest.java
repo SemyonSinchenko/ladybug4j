@@ -272,7 +272,11 @@ class ClientSessionOpenOptionsTest {
           "ClosureSampleEstimates",
           "GreedyJoinOrderBound",
           "UncappedCorrelatedDomains",
-          "MaskedClosingBuilds"
+          "MaskedClosingBuilds",
+          "ToOneExtensions",
+          "ToOneExtensionCosts",
+          "UnrollShortWalks",
+          "CorrelatedKeyMasks"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =
@@ -287,11 +291,18 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds",
+          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;"
+              + "UnrollShortWalks;CorrelatedKeyMasks",
           session.database().options().optimizerRules().identity());
     }
     assertArrayEquals(
-        new String[] {"WeightedRecursiveWalks", "TopKBoundaryFlatten", "MaskedClosingBuilds"},
+        new String[] {
+          "WeightedRecursiveWalks",
+          "TopKBoundaryFlatten",
+          "MaskedClosingBuilds",
+          "UnrollShortWalks",
+          "CorrelatedKeyMasks"
+        },
         ClientSession.defaultOptimizerRules());
     try (ClientSession session =
         ClientSession.open(
@@ -305,7 +316,7 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds",
+          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks",
           session.database().options().optimizerRules().identity());
     }
     try (ClientSession session =
@@ -315,7 +326,13 @@ class ClientSessionOpenOptionsTest {
             1,
             "INTERPRETED",
             new String[0],
-            new String[] {"WeightedRecursiveWalks", "TopKBoundaryFlatten", "MaskedClosingBuilds"},
+            new String[] {
+              "WeightedRecursiveWalks",
+              "TopKBoundaryFlatten",
+              "MaskedClosingBuilds",
+              "UnrollShortWalks",
+              "CorrelatedKeyMasks"
+            },
             "",
             0L,
             false)) {

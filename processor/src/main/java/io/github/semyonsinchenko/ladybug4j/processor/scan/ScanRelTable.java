@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor.scan;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
@@ -230,6 +231,13 @@ public final class ScanRelTable implements PredicateScan {
   private final DataPos degreeColumn;
 
   /**
+   * Where a to-one extension writes each decoded slot (the neighbour's internal ID, then the
+   * relationship's properties), all in the bound group, or {@code null} for every other form; see
+   * the constructor.
+   */
+  private final List<DataPos> toOneOutputs;
+
+  /**
    * The output slot of an undirected relationship's direction, after the storage slots, or {@code
    * -1}; per scan, whether it writes true ({@link DirectionOutput#FLIPPED}).
    */
@@ -458,6 +466,66 @@ public final class ScanRelTable implements PredicateScan {
       boolean degreesOnly,
       DataPos degreeColumn,
       Set<Integer> predicateOnlySlots) {
+    this(
+        id,
+        child,
+        relName,
+        direction,
+        scans,
+        bound,
+        chunkPosition,
+        outputScope,
+        scanPredicates,
+        flattensBound,
+        flatChunks,
+        adjacencyStore,
+        splitsLists,
+        degreesOnly,
+        degreeColumn,
+        predicateOnlySlots,
+        null);
+  }
+
+  /**
+   * As above; with {@code toOneOutputs} (which requires the plain form: no flatten, degrees,
+   * predicates, list splits, temporal adjacency or direction slot) the extension reaches at most
+   * one neighbour per bound node and reads each input batch of bound nodes whole: it decodes into a
+   * worker-local chunk, writes decoded slot {@code i} of every bound node with a neighbour at that
+   * node's position of {@code toOneOutputs[i]}, a vector of the bound group, narrows the bound
+   * group's selection to those nodes, and emits the batch once with the input's multiplicity. A
+   * bound node with a second neighbour fails the batch with a {@link FormatException} before it is
+   * emitted. {@code chunkPosition} is then the bound group.
+   */
+  public ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound,
+      Set<Integer> flatChunks,
+      TemporalAdjacencyStore adjacencyStore,
+      boolean splitsLists,
+      boolean degreesOnly,
+      DataPos degreeColumn,
+      Set<Integer> predicateOnlySlots,
+      List<DataPos> toOneOutputs) {
+    if (toOneOutputs != null) {
+      requireToOneForm(
+          relName,
+          scans,
+          bound,
+          toOneOutputs,
+          scanPredicates,
+          flattensBound,
+          splitsLists,
+          degreesOnly || degreeColumn != null);
+    }
+    this.toOneOutputs = toOneOutputs == null ? null : List.copyOf(toOneOutputs);
     this.predicateOnlySlots = Set.copyOf(predicateOnlySlots);
     if (degreeColumn != null
         && (!degreesOnly
@@ -524,6 +592,41 @@ public final class ScanRelTable implements PredicateScan {
     this.hash = 31 * id + PhysicalOperatorType.SCAN_REL_TABLE.stableCode();
   }
 
+  private static void requireToOneForm(
+      String relName,
+      List<RelScan> scans,
+      DataPos bound,
+      List<DataPos> outputs,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound,
+      boolean splitsLists,
+      boolean degrees) {
+    if (flattensBound || splitsLists || degrees || !scanPredicates.isEmpty()) {
+      throw new IllegalArgumentException(
+          "extend "
+              + relName
+              + " to one neighbour flattens nothing, owns no predicate, splits no list and reads"
+              + " no degrees");
+    }
+    for (RelScan scan : scans) {
+      if (scan.adjacency() != null
+          || scan.directionOutput() != DirectionOutput.NONE
+          || scan.columnIds().size() != outputs.size()) {
+        throw new IllegalArgumentException(
+            "extend "
+                + relName
+                + " to one neighbour writes one bound-group slot per decoded column and no"
+                + " direction, without a temporal adjacency");
+      }
+    }
+    for (DataPos output : outputs) {
+      if (output.chunkPosition() != bound.chunkPosition()) {
+        throw new IllegalArgumentException(
+            "extend " + relName + " to one neighbour writes its columns into the bound group");
+      }
+    }
+  }
+
   @Override
   public int id() {
     return id;
@@ -577,6 +680,7 @@ public final class ScanRelTable implements PredicateScan {
             : " predicateOnly=" + new java.util.TreeSet<>(predicateOnlySlots))
         + adjacencyDescription()
         + (flattensBound ? " flatBound" : "")
+        + (toOneOutputs == null ? "" : " toOne")
         + (degreesOnly ? " degrees" : "")
         + (degreeColumn == null
             ? ""
@@ -626,6 +730,11 @@ public final class ScanRelTable implements PredicateScan {
   /** The scanned (relationship table, direction) pairs. */
   List<RelScan> relScans() {
     return scans;
+  }
+
+  /** Whether this extend writes its neighbour into the bound group, for tests. */
+  public boolean toOne() {
+    return toOneOutputs != null;
   }
 
   /** Whether this extend flattens its bound group in place, for tests. */
@@ -766,6 +875,15 @@ public final class ScanRelTable implements PredicateScan {
     // group's selection was narrowed and must be restored before the next pull.
     private final ValueVector degrees;
     private boolean narrowed;
+    // To-one protocol (toOneOutputs): the worker-local decode chunk (also `output`), the columns
+    // written into the bound group, and per bound position the batch that wrote it; the decoded
+    // rows and bound positions of one decoded batch.
+    private final DataChunk decodeChunk;
+    private final ToOneColumns toOneColumns;
+    private int[] toOneStamps;
+    private int toOneBatch;
+    private int[] toOneRows;
+    private int[] toOnePositions;
     private int listSlice;
     private int listSlices = 1;
     private long listSliceRows = Long.MAX_VALUE;
@@ -801,8 +919,12 @@ public final class ScanRelTable implements PredicateScan {
     LocalState(WorkerContext worker, OperatorLocalState input) {
       super(id, worker);
       this.input = input;
-      this.output = worker.chunk(chunkPosition);
       this.boundChunk = worker.chunk(bound.chunkPosition());
+      this.decodeChunk =
+          toOneOutputs == null
+              ? null
+              : DataChunk.create(boundChunk.capacity(), worker.governor(), worker.scope());
+      this.output = decodeChunk != null ? decodeChunk : worker.chunk(chunkPosition);
       this.boundIds = boundChunk.vector(bound.vectorPosition());
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
       this.states = new RelTableScan[scans.size()];
@@ -814,7 +936,9 @@ public final class ScanRelTable implements PredicateScan {
       this.windowed = flattensBound && scans.size() == 1 && directionSlot < 0;
       this.slicesLists = splitsLists && worker.pipeline().slicesListsOf(ScanRelTable.this);
       this.savedBound =
-          flattensBound || degreeColumn != null ? new SavedSelection(boundChunk.capacity()) : null;
+          flattensBound || degreeColumn != null || toOneOutputs != null
+              ? new SavedSelection(boundChunk.capacity())
+              : null;
       this.degreeScratchAllocation =
           degreesOnly
               ? ScratchBuffers.allocate(
@@ -865,7 +989,17 @@ public final class ScanRelTable implements PredicateScan {
         if (directionSlot >= 0) {
           layouts.add(DIRECTION_LAYOUT);
         }
-        VectorLayouts.install(output, layouts, worker);
+        if (decodeChunk != null) {
+          ValueVector[] decoded =
+              VectorLayouts.install(output, layouts, worker.governor(), worker.scope());
+          this.toOneColumns = new ToOneColumns(List.of(decoded), toOneTargets(layouts));
+          this.toOneStamps = new int[boundChunk.capacity()];
+          this.toOneRows = new int[output.capacity()];
+          this.toOnePositions = new int[output.capacity()];
+        } else {
+          VectorLayouts.install(output, layouts, worker);
+          this.toOneColumns = null;
+        }
         if (directionSlot >= 0) {
           directionVector = output.vector(directionSlot);
         }
@@ -892,6 +1026,26 @@ public final class ScanRelTable implements PredicateScan {
     }
 
     /**
+     * The to-one extension's vectors of the bound group, one per decoded slot in {@code layouts},
+     * installed at {@code toOneOutputs}; the bound chunk owns them.
+     */
+    private List<ValueVector> toOneTargets(List<VectorLayout> layouts) {
+      List<ValueVector> targets = new ArrayList<>(layouts.size());
+      for (int slot = 0; slot < layouts.size(); slot++) {
+        ValueVector target =
+            ValueVector.allocate(
+                layouts.get(slot),
+                boundChunk.capacity(),
+                boundChunk.state(),
+                worker.governor(),
+                worker.scope());
+        boundChunk.setVector(toOneOutputs.get(slot).vectorPosition(), target);
+        targets.add(target);
+      }
+      return targets;
+    }
+
+    /**
      * The nearest upstream extend of this extend's bound vector, reached through extends only, when
      * this extend may serve runs of its parents: a flat-bound single-table scan without a temporal
      * window, list slices, scan predicates or a degree protocol, over a storage that captures
@@ -901,6 +1055,7 @@ public final class ScanRelTable implements PredicateScan {
       if (flattensBound
           || degreesOnly
           || degreeColumn != null
+          || toOneOutputs != null
           || directionSlot >= 0
           || states.length != 1
           || windows[0] != null
@@ -912,7 +1067,10 @@ public final class ScanRelTable implements PredicateScan {
       OperatorLocalState state = child;
       while (state instanceof LocalState upstream) {
         ScanRelTable operator = upstream.operator();
-        if (operator.degreesOnly || operator.degreeColumn != null || operator.directionSlot >= 0) {
+        if (operator.degreesOnly
+            || operator.degreeColumn != null
+            || operator.toOneOutputs != null
+            || operator.directionSlot >= 0) {
           return null;
         }
         if (operator.bound.equals(bound)) {
@@ -958,6 +1116,9 @@ public final class ScanRelTable implements PredicateScan {
 
     @Override
     public boolean next() {
+      if (toOneColumns != null) {
+        return nextToOne();
+      }
       if (degreeColumn != null) {
         return nextDegreeColumn();
       }
@@ -1073,6 +1234,120 @@ public final class ScanRelTable implements PredicateScan {
             SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
         return true;
       }
+    }
+
+    /**
+     * The to-one protocol ({@code toOneOutputs}): the next input batch with a bound node that has a
+     * neighbour, its neighbour's slots written into the bound group at the bound positions and the
+     * bound group's selection narrowed to those nodes. The input's selection is restored before
+     * every pull.
+     */
+    private boolean nextToOne() {
+      while (true) {
+        if (narrowed) {
+          savedBound.restore(boundChunk);
+          narrowed = false;
+        }
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        savedBound.save(boundChunk);
+        boundSize = savedBound.selected();
+        if (boundSize == 0) {
+          continue;
+        }
+        int kept = expandToOne();
+        if (kept == 0) {
+          continue;
+        }
+        if (kept < boundSize) {
+          narrowToStamped(kept);
+        }
+        profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, kept);
+        profile.add(
+            QueryProfile.Metric.OUTPUT_ROWS,
+            operatorId,
+            SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+        return true;
+      }
+    }
+
+    /**
+     * Decodes the saved bound batch through every scan and writes each served parent's neighbour
+     * into the bound group; returns the bound nodes with a neighbour, stamped with this batch.
+     *
+     * @throws FormatException when a bound node has more than one neighbour
+     */
+    private int expandToOne() {
+      if (++toOneBatch == Integer.MAX_VALUE) {
+        Arrays.fill(toOneStamps, 0);
+        toOneBatch = 1;
+      }
+      toOneColumns.open(boundChunk.capacity());
+      int kept = 0;
+      try {
+        for (RelTableScan scan : states) {
+          scan.init(boundIds, BoundCapture.MATCHING_NON_NULL);
+          int children;
+          while ((children = scan.next(output)) >= 0) {
+            if (children > 0) {
+              kept += collectToOne(scan);
+            }
+          }
+        }
+      } finally {
+        toOneColumns.close();
+      }
+      return kept;
+    }
+
+    /** Collects and scatters the served parents of the scan's last decoded batch. */
+    private int collectToOne(RelTableScan scan) {
+      int parents = scan.servedParentCount();
+      int count = 0;
+      for (int parent = 0; parent < parents; parent++) {
+        long start = scan.prefixOffsetAt(parent);
+        long children = scan.prefixOffsetAt(parent + 1) - start;
+        int position = scan.servedParentAt(parent);
+        if (children > 1 || toOneStamps[position] == toOneBatch) {
+          throw secondNeighbour(position);
+        }
+        if (children == 1) {
+          toOneStamps[position] = toOneBatch;
+          toOneRows[count] = (int) start;
+          toOnePositions[count] = position;
+          count++;
+        }
+      }
+      toOneColumns.scatter(toOneRows, toOnePositions, count);
+      return count;
+    }
+
+    private FormatException secondNeighbour(int position) {
+      return new FormatException(
+          "extend "
+              + relName
+              + ": bound node "
+              + boundIds.tableIdAt(position)
+              + ":"
+              + boundIds.offsetAt(position)
+              + " has more than one neighbour, which the relationship's to-one plan excludes");
+    }
+
+    /** Narrows the bound group's selection to the stamped positions, in the saved order. */
+    private void narrowToStamped(int kept) {
+      int domain = boundChunk.state().selection().domainCount();
+      SelectionWriter writer = boundChunk.selectionWriter();
+      java.lang.foreign.MemorySegment positions = writer.beginIndexed(domain, kept);
+      int written = 0;
+      for (int i = 0; i < boundSize; i++) {
+        int position = savedBound.position(i);
+        if (toOneStamps[position] == toOneBatch) {
+          positions.setAtIndex(NativeLayouts.LE_INT, written++, position);
+        }
+      }
+      writer.publishTrusted(kept);
+      narrowed = true;
     }
 
     /**
@@ -1551,6 +1826,9 @@ public final class ScanRelTable implements PredicateScan {
       if (degreeScratchAllocation != null) {
         failure = Cleanup.close(degreeScratchAllocation.lease(), failure);
         failure = Cleanup.close(degreeScratchAllocation.owner(), failure);
+      }
+      if (decodeChunk != null) {
+        failure = Cleanup.close(decodeChunk, failure);
       }
       if (failure != null) {
         throw failure;

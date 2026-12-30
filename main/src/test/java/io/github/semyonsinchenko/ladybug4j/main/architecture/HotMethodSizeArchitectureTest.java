@@ -125,6 +125,7 @@ class HotMethodSizeArchitectureTest {
           "processor.aggregate.SimpleAggregateScan",
           "processor.sort.SortRun",
           "processor.scan.TableColumnGather",
+          "processor.scan.ToOneColumns",
           "storage.ArtIndex",
           "storage.Codec",
           "storage.Codecs",

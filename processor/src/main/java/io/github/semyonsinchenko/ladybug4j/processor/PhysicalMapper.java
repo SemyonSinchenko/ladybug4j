@@ -32,6 +32,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.OperatorSchemas;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
@@ -1753,6 +1754,9 @@ public final class PhysicalMapper {
   }
 
   private PhysicalOperator extend(LogicalOperator.Extend extend, PipelineLayout layout) {
+    if (OperatorSchemas.toOne(extend.alternatives())) {
+      return toOneExtend(extend, layout);
+    }
     DataPos boundPos = layout.position(extend.boundNode().internalId());
     // A logical Flatten of the bound group directly below the extend is fused into
     // the extend, which flattens the group in place as native ScanRelTable does; its native
@@ -1865,6 +1869,66 @@ public final class PhysicalMapper {
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
+    mappedTargets.put(extend, physical);
+    return physical;
+  }
+
+  /**
+   * A to-one extension ({@link PhysicalAlternative.ToOneCandidate}): the plain scans of {@link
+   * #extend}, writing the neighbour's internal ID and the relationship's properties into their
+   * positions in the bound group. It owns no predicate (its filters stay above it), reads no
+   * temporal adjacency and splits no list.
+   */
+  private PhysicalOperator toOneExtend(LogicalOperator.Extend extend, PipelineLayout layout) {
+    DataPos boundPos = layout.position(extend.boundNode().internalId());
+    PhysicalOperator child = build(extend.child(), layout);
+    List<DataPos> outputs = new ArrayList<>();
+    outputs.add(layout.position(extend.nbrNode().internalId()));
+    for (PropertyExpression property : extend.properties()) {
+      outputs.add(layout.position(property));
+    }
+    List<ScanRelTable.RelScan> scans = new ArrayList<>();
+    for (RelScanCandidate candidate : relScans(extend)) {
+      List<Integer> columns = new ArrayList<>();
+      columns.add(0);
+      for (PropertyExpression property : extend.properties()) {
+        int column = relColumn(candidate.table(), property);
+        columns.add(column < 0 ? RelTableSource.ABSENT_COLUMN_ID : column);
+      }
+      Map<Integer, VectorLayout> absentLayouts = new HashMap<>();
+      for (int i = 0; i < extend.properties().size(); i++) {
+        absentLayouts.put(1 + i, VectorLayouts.of(extend.properties().get(i).type()));
+      }
+      scans.add(
+          new ScanRelTable.RelScan(
+              candidate.table(),
+              candidate.direction(),
+              candidate.boundTableId(),
+              columns,
+              null,
+              ScanRelTable.DirectionOutput.NONE,
+              absentLayouts));
+    }
+    ScanRelTable physical =
+        register(
+            new ScanRelTable(
+                nextId(),
+                child,
+                extend.rel().variableName(),
+                extend.direction().name(),
+                scans,
+                boundPos,
+                boundPos.chunkPosition(),
+                PipelineLayout.groupsInScope(extend.schema()),
+                List.of(),
+                false,
+                layout.flatChunks(extend.schema()),
+                storage.temporalAdjacency(),
+                false,
+                false,
+                null,
+                Set.of(),
+                outputs));
     mappedTargets.put(extend, physical);
     return physical;
   }
@@ -4134,7 +4198,8 @@ public final class PhysicalMapper {
         && scan.scanType() != ScanNodeTableType.PRIMARY_KEY_SCAN) {
       projected = scan.properties();
       scanSchema = scan.schema();
-    } else if (current instanceof LogicalOperator.Extend extend) {
+    } else if (current instanceof LogicalOperator.Extend extend
+        && !OperatorSchemas.toOne(extend.alternatives())) {
       projected = extend.properties();
       scanSchema = extend.schema();
     } else {

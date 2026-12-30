@@ -1,0 +1,107 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-440-parallel-walk-sources",
+ "description": "Change 440: plain recursive walks with many sources run their sources on every worker (engine option graph.parallelWalkSources=true) against the same tree with serial sources. The temporal walk controls of 2, 3 and 4 steps, kept recursive by switching UnrollShortWalks off and the LDBC-shaped friend-of-friend queries with variable-length knows paths (one masked source each; their plans must not change). 8 workers only: at one worker the option changes nothing (one slot). Adaptive, a noise twin of the option cell, 4 rounds interleaved.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "40s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "40s",
+  "forkTimeout": "1200s"
+ },
+ "jvmArgs": [
+  "--add-opens=java.base/java.nio=ALL-UNNAMED"
+ ],
+ "workloads": {
+  "shapes": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+   "select": [
+    "ic01-friends-by-name",
+    "ic03-fof-posts-in-countries",
+    "ic05-fof-forums",
+    "ic06-fof-tag-cooccurrence",
+    "ic09-fof-recent-comments",
+    "ic11-fof-job-referral"
+   ]
+  },
+  "temporal": {
+   "dataset": "temporal-medium",
+   "queries": "benchmark/harness/workload/temporal/temporal.queries.json",
+   "select": [
+    "c02_paths_k2_count_ctl",
+    "c03_paths_k2_endpoints_ctl",
+    "c05_paths_k3_count_ctl",
+    "c08_paths_k4_count_ctl"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "parallel",
+   "engineOptions": {
+    "graph.parallelWalkSources": "true"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "parallel-noise",
+   "engineOptions": {
+    "graph.parallelWalkSources": "true"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "engineOptions": {
+    "optimizer.disabledRules": "UnrollShortWalks"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "parallel",
+   "engineOptions": {
+    "graph.parallelWalkSources": "true",
+    "optimizer.disabledRules": "UnrollShortWalks"
+   }
+  },
+  {
+   "workload": "temporal",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "parallel-noise",
+   "engineOptions": {
+    "graph.parallelWalkSources": "true",
+    "optimizer.disabledRules": "UnrollShortWalks"
+   }
+  }
+ ]
+}
