@@ -113,6 +113,19 @@ The Java runner SHALL accept a per-query memory limit in measurement and load mo
 - **THEN** every process uses that chunk size, one worker per 65,536 source rows up to the thread count, node-scan morsels of every node table split to eight per thread, exclusive reads, the vector internal-ID hash in hash joins, temporal adjacency `OFF`, or spilling into that directory with no quota, the document's settings list the option, and a rows-per-worker value outside 1 to 16,777,216, an adjacency value other than `off`, `auto` or `eager:<table.property,...>`, or a relative spill directory is rejected before any query
 
 ### Requirement: Query file
+A query file SHALL list named queries; each entry has a unique name, its Cypher text inline or as a path relative to the query file, and optional parameter values: a JSON integer is an `INT64`, a string a `STRING`, a Boolean a `BOOL`, `null` an untyped null, and `{"date": "YYYY-MM-DD"}` a `DATE`. A malformed file, a duplicate or empty name, an entry with both or neither text form, or an unreadable query path SHALL fail with code 2 before any fork, naming the entry.
+
+#### Scenario: Inline and file queries
+- **WHEN** a query file lists one entry with inline Cypher and one with a path to a `.cypher` file next to it
+- **THEN** both queries run, and the result names them with their entry names in file order
+
+#### Scenario: Invalid entries
+- **WHEN** two entries of a query file have the same name, or an entry's query path does not exist
+- **THEN** the runner exits with code 2 naming the duplicate, or the entry and the path, and no JVM is forked
+
+#### Scenario: Typed parameter values
+- **WHEN** an entry carries `{"id": 42, "name": "Ann", "flag": true, "none": null, "since": {"date": "2011-01-01"}}`
+- **THEN** the query runs with `id` as `INT64`, `name` as `STRING`, `flag` as `BOOL`, `none` as an untyped null and `since` as `DATE`
 
 ### Requirement: Fork protocol
 Without a client count, each combination of query, mode and fork index SHALL run in its own freshly started process (JVM or native worker) that opens the database once and prepares the query once, with no two forks alive at once. For each query every requested mode SHALL run before the next query, rotating the mode order by one position per query. The worker count SHALL bound every fork's engine threads, and the result SHALL record it. With a client count, "Load mode" applies.
@@ -551,3 +564,25 @@ A Ladybug4j cell of a matrix plan MAY list runner memory arguments, each `--name
 #### Scenario: Runner memory arguments
 - **WHEN** a Ladybug4j cell lists `--memory-budget=1g` and `--no-execution-region`
 - **THEN** each of its forks starts the runner with `--memory-budget 1g --no-execution-region`
+
+### Requirement: Compile timeline of a fork
+The Java runner SHALL list per fork every JIT compilation of a generated method (method, tier level, on-stack replacement, success, code size, inlined bytes, duration, end time from fork start) and every compile request of a query region (pipeline, first operator, cache status, whether a class was generated, class bytes, render, compile and queue-wait time, end time from fork start); a fixed series SHALL record each run's start from fork start on the same clock. Native records null.
+
+#### Scenario: Eager compile timeline
+- **WHEN** a query with an eligible region runs in mode `eager` in one fork
+- **THEN** the fork lists at least one region compile request with positive class bytes, and every listed compilation of a generated method has a positive end time from fork start
+
+#### Scenario: Series run starts
+- **WHEN** a fixed series of 22 runs is measured in one fork
+- **THEN** the fork lists 22 run starts from fork start, the first positive and the last after the first
+
+### Requirement: Query profiles of chosen runs
+The Java runner SHALL keep per fork the rendered query profile (one line per operator with its counters) of the cold run and the first measured run, or for a fixed series of runs 1, 5, 20 and the last, each labelled by its run. Rendering SHALL happen outside every timed window. Native records null.
+
+#### Scenario: Cold and first measured profile
+- **WHEN** a query runs in one mode with warm-up and measured executions in one fork
+- **THEN** the fork keeps two profiles labelled `cold` and `measured`, and the measured one names the plan's operators
+
+#### Scenario: Series profiles
+- **WHEN** a fixed series of 22 runs is measured in one fork
+- **THEN** the fork keeps profiles labelled `cold`, `run-1`, `run-5`, `run-20` and `run-22`, in that order
