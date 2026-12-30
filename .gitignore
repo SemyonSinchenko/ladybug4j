@@ -1,5 +1,6 @@
 # Gradle
 .gradle/
+.kotlin/
 build/
 !/openspec/specs/project/build/
 !gradle/wrapper/gradle-wrapper.jar

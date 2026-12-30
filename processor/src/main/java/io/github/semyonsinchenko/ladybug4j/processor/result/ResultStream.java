@@ -234,10 +234,11 @@ public final class ResultStream implements AutoCloseable {
   /**
    * Whether the stream is at its end without waiting: production ended after publishing every unit
    * and no published unit is left to take, so {@link #nextUnit()} returns {@code null} at once,
-   * unless the stream is cancelled first. Never waits; callable from any thread.
+   * unless the stream is cancelled first. True once the end can be taken, also before production
+   * released its resources. Never waits; callable from any thread.
    */
   public boolean exhausted() {
-    return handOff.productionDone() && task.succeeded() && handOff.queued() == 0;
+    return handOff.exhausted();
   }
 
   /** Whether production ended after publishing every batch. */

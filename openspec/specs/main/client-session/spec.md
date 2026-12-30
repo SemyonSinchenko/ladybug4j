@@ -449,11 +449,15 @@ A database SHALL bound the executions of all its connections whose production ru
 - **THEN** the third fails at once with `LBJ-processor-admission-rejected`, the status counts one rejection, and the waiting execution is admitted when the running one ends
 
 ### Requirement: Starting an execution without waiting
-The public `Connection` SHALL start an execution of a prepared statement and return its result without waiting for the first unit; the first `nextUnit` then waits as for any result. The public `QueryResult` SHALL answer, without waiting, whether its production ended successfully and every unit was taken.
+The public `Connection` SHALL start an execution of a prepared statement and return its result without waiting for the first unit; the first `nextUnit` then waits as for any result. The public `QueryResult` SHALL answer, without waiting, whether its production ended successfully and every unit was taken; the answer SHALL be true as soon as `nextUnit` can return the end, also before production released its resources, and SHALL stay true.
 
 #### Scenario: A started result reports its end only when known
 - **WHEN** a query is started, then read unit by unit
 - **THEN** the start returns before production ends, the result is not exhausted while units remain, and it is exhausted once `nextUnit` returned the end
+
+#### Scenario: Exhaustion is known before production released its resources
+- **WHEN** a streamed result is read to its end while the thread ending production is held after it published the end and before it released its resources
+- **THEN** the result is exhausted in that window and stays exhausted once production released its resources; a failed result is never exhausted
 
 ### Requirement: Cause codes of client errors
 A `ClientException` SHALL carry a cause code: for an execution failure, `LBJ-client-value-overflow` for an aggregate overflow or an overflowing function value, `LBJ-client-value-conversion` or `LBJ-client-value-runtime` for the other function value errors, `LBJ-client-unsupported` when an unsupported-feature exception is anywhere in its cause chain, and otherwise the engine's diagnostic id; for every other error, its own error code. An unsupported feature reported before execution SHALL also carry `LBJ-client-unsupported`.

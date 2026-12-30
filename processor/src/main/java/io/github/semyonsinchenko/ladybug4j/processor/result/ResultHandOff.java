@@ -488,6 +488,20 @@ public final class ResultHandOff<W> {
     }
   }
 
+  /**
+   * Whether the stream ended successfully and no published batch is left to take. True as soon as
+   * the end was handed out, which may be before production released its resources: a successful end
+   * is final, because no failure is recorded once the stream ended.
+   */
+  public boolean exhausted() {
+    lock.lock();
+    try {
+      return ended && size == 0;
+    } finally {
+      lock.unlock();
+    }
+  }
+
   /** Whether production released its resources. */
   public boolean productionDone() {
     lock.lock();
