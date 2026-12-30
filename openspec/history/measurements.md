@@ -3043,3 +3043,23 @@ Scope: AWS c7i.4xlarge, C1E/C6 off; one fork per query per cell and round, four 
 | Fan-out grid (24) | 0.993 | 0.981 | - | 0.996 | 0.866 | 0.880 | - |
 
 Temporal a06_ctl and a14_ctl are bimodal per fork, settling on the generated path (1.5 s, 2.9 s) or the interpreted one (3.0 s, 5.4 s): rounds on the slow mode were a06_ctl base 0/4, mid 0/4, head 3/4, twin 0/4; a14_ctl base 3/4, mid 0/4, head 4/4, twin 4/4.
+
+### 411-31 and 411-32 — warm operator stages gate (2026-12-29/30)
+Scope: AWS c7i.4xlarge, C1E/C6 off; one fork per query per cell and round, four rounds; warm (10-20 s warm-up, 10 runs, 3-10 s measured); 1 worker on CPUs 2,3, 8 workers on 0-15; base = the 411-31 tree, head = 411-32, twin = head again, one session per suite and host; ratio = geomean of per-query medians of round medians. Cold forks: four processes per query and cell, one cold run then 20 timed runs, 1 worker. Compute = 12 expression-heavy queries over LDBC SF1 run from the gate kit, not committed (draft 442).
+
+| suite (queries) | head / base | twin / head | head / base, 8 workers | adaptive / interpreted | eager / interpreted | head / min(interpreted, eager) |
+|---|---|---|---|---|---|---|
+| LDBC SF1 (30) | 1.001 | 0.994 | 1.002 | - | - | - |
+| LSQB SF1 (9) | 0.994 | 0.997 | 0.977 | - | - | - |
+| Temporal medium, no controls (15) | 0.999 | 1.000 | 1.000 | 0.787 | 0.793 | 0.999 |
+| Compute (12) | 0.936 | 1.000 | 1.017 | 0.810 | 0.825 | 0.983 |
+| Fan-out grid (24) | 1.000 | 1.012 | 0.987 | 0.872 | 0.881 | 0.995 |
+| Types medium (11) | 1.025 | 0.992 | 0.977 | 0.860 | 0.854 | - |
+
+| cold forks | first run head / base | 20 runs head / base | 20 runs head / min(interpreted, eager) | base / min |
+|---|---|---|---|---|
+| Temporal | 0.991 | 0.996 | 1.055 | 1.059 |
+| Compute | 0.999 | 1.015 | 1.106 | 1.089 |
+| Fan-out | 1.004 | 1.008 | 0.995 | 0.988 |
+
+Compute b1-bool-knows is bimodal on the base (116, 152, 201, 204 ms per round) and not on head (118-134 ms). Types 1.025 is round drift: per round head / base 0.989, 1.05, 1.005, 1.018 against twin / base 1.004, 1.049, 0.995, 1.005. Compute with 8 workers is 1.002-1.017 per round with no 8-worker twin. In cold processes adaptive reaches the generated path late on boolean queries (b1 18.5 s over 20 runs against eager 14.1 s; b3 21.6 s against 13.7 s); draft 444.
