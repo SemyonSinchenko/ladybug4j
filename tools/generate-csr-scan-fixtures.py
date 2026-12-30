@@ -23,12 +23,14 @@ The change-113 database graph-values-db (node and relationship values) is built 
 `--database graph-values-db`, which leaves the CSR databases untouched and merges its facts into the
 manifest's `graphValues` entry: native `-m csv` captures of node and relationship value queries, the
 native refusals for ORDER BY and MIN over values, and the native Arrow schemas of value results read
-through the released `liblbug` C API.
+through the released `liblbug` C API. The change-460 database nested-rel-db (nested relationship
+properties) is built the same way with `--database nested-rel-db` into the `nestedRelValues` entry.
 
 Usage:
     python3 tools/generate-csr-scan-fixtures.py            # (re)generate fixtures + manifest
     python3 tools/generate-csr-scan-fixtures.py --check    # verify hashes + expected facts offline
     python3 tools/generate-csr-scan-fixtures.py --database graph-values-db  # change 113 database
+    python3 tools/generate-csr-scan-fixtures.py --database nested-rel-db    # change 460 database
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import random
 import re
 import shutil
 import struct
@@ -1949,6 +1952,324 @@ def generate_graph_values() -> int:
 
 
 # ---------------------------------------------------------------------------
+# nested-rel-db (change 460): nested relationship property columns.
+# ---------------------------------------------------------------------------
+# At v0.22.1 RelTableData::initPropertyColumns builds every relationship property column with
+# ColumnFactory::createColumn, as NodeTable does, so a nested relationship property is a ListColumn
+# or StructColumn chunk of the same layout as a node column, addressed by CSR data rows.
+
+NESTED_DB = "nested-rel-db"
+NESTED_NODES = 2500
+NESTED_SEED = 46001
+NESTED_VALUES_FILE = f"{NESTED_DB}/expected-values.json"
+NESTED_VALUES_SCHEMA = "ladybug4j.nested-rel-expected-values/1"
+NESTED_HUB_DEGREE = 2100
+NESTED_BIG_ROWS = 12
+NESTED_BIG_SIZE = 300
+
+NESTED_COLUMNS = [
+    ("s", ("STRUCT", [("a", "INT64"), ("b", "STRING")])),
+    ("arr", ("ARRAY", "DOUBLE", 3)),
+    ("l", ("LIST", "INT64")),
+    ("ls", ("LIST", "STRING")),
+    ("m", ("MAP", "STRING", "INT64")),
+    ("u", ("UNION", [("x", "INT64"), ("y", "STRING")])),
+    ("nst", ("STRUCT", [
+        ("x", ("STRUCT", [("y", "INT64"), ("z", "STRING")])),
+        ("arr", ("ARRAY", "INT64", 2)),
+        ("l", ("LIST", "STRING"))])),
+]
+
+
+def nested_edges():
+    """(src, dst) pairs in creation order: a 2,100-edge hub list that spans two batches, one edge
+    from every odd node, and a self edge on every fifth node from 2."""
+    edges = [(0, (j * 3 + 1) % NESTED_NODES) for j in range(NESTED_HUB_DEGREE)]
+    edges += [(i, (i * 7 + 3) % NESTED_NODES) for i in range(1, NESTED_NODES, 2)]
+    edges += [(i, i) for i in range(2, NESTED_NODES, 5)]
+    return edges
+
+
+def nested_word(rng):
+    return "".join(rng.choice("abcxyz09-_") for _ in range(rng.randint(0, 6)))
+
+
+def nested_value(rng, name, k):
+    """The recipe value of column ``name`` for relationship ``k``, in the scan-struct-db JSON form:
+    a struct is its field list, a map its [key, value] pairs, a union {"tag", "value"}. Map keys are
+    never null, and union tags follow k, as in scan-struct-db's recipe."""
+    if k % 19 == 7:
+        return None
+    if name == "s":
+        return [None if k % 11 == 3 else rng.randint(-500, 500),
+                None if k % 13 == 4 else nested_word(rng)]
+    if name == "arr":
+        return [None if (k + j) % 17 == 0 else rng.randint(-4000, 4000) / 8 for j in range(3)]
+    if name == "l":
+        if k % 23 == 5:
+            return []
+        return [None if rng.random() < 0.1 else rng.randint(-99, 99)
+                for _ in range(rng.randint(1, 5))]
+    if name == "ls":
+        if k % 29 == 6:
+            return []
+        return [None if rng.random() < 0.1 else nested_word(rng) for _ in range(rng.randint(1, 4))]
+    if name == "m":
+        if k % 31 == 8:
+            return []
+        return [[f"k{j}", None if rng.random() < 0.15 else rng.randint(0, 999)]
+                for j in range(rng.randint(1, 3))]
+    if name == "u":
+        if k % 2 == 0:
+            return {"tag": "x", "value": None if k % 37 == 10 else 3 * k}
+        return {"tag": "y", "value": None if k % 41 == 11 else f"u{k}"}
+    if name == "nst":
+        return [None if k % 43 == 12 else [rng.randint(0, 9), nested_word(rng)],
+                [rng.randint(-9, 9), None if k % 7 == 1 else rng.randint(-9, 9)],
+                [nested_word(rng) for _ in range(k % 3)]]
+    raise AssertionError(name)
+
+
+def nested_literal(value, t):
+    """Cypher literal of a recipe value; DOUBLE arrays are written here, the rest through
+    scan-struct-db's literal writer."""
+    if value is None:
+        return "NULL"
+    if t == ("ARRAY", "DOUBLE", 3) or t == ("ARRAY", "DOUBLE", NESTED_BIG_SIZE):
+        return "[" + ",".join("NULL" if e is None else repr(float(e)) for e in value) + "]"
+    return ns.struct_slit(value, t)
+
+
+def nested_updates():
+    """(k, column, value) SET updates of the second session, after the first checkpoint: rewritten
+    lists land after the checkpointed ones, so list ranges stop being monotonic in data-row order."""
+    return [
+        (5, "l", list(range(40))),
+        (5, "s", None),
+        (2050, "m", [["upd", 1], ["upd2", None]]),
+        (2101, "ls", ["rewritten", None, "list"]),
+        (3000, "nst", [[1, "one"], [2, 3], ["p", "q", "r", "s"]]),
+        (3001, "arr", [0.5, None, -0.25]),
+        (3002, "u", {"tag": "y", "value": "later"}),
+    ]
+
+
+def nested_rows():
+    """[src, dst, k, values...] per relationship, after the updates, in k order."""
+    rng = random.Random(NESTED_SEED)
+    rows = []
+    for k, (src, dst) in enumerate(nested_edges()):
+        rows.append([src, dst, k] + [nested_value(rng, name, k) for name, _ in NESTED_COLUMNS])
+    column = {name: 3 + i for i, (name, _) in enumerate(NESTED_COLUMNS)}
+    for k, name, value in nested_updates():
+        rows[k][column[name]] = value
+    return rows
+
+
+def nested_base_rows():
+    rng = random.Random(NESTED_SEED)
+    return [[src, dst, k] + [nested_value(rng, name, k) for name, _ in NESTED_COLUMNS]
+            for k, (src, dst) in enumerate(nested_edges())]
+
+
+def nested_big_rows():
+    rows = []
+    for k in range(NESTED_BIG_ROWS):
+        if k == 5:
+            rows.append([k, k + 1, k, None])
+            continue
+        rows.append([k, k + 1, k, [None if (k == 3 and j == 7) else k + j / 8
+                                   for j in range(NESTED_BIG_SIZE)]])
+    return rows
+
+
+# Upstream issue 1841's graph: a triangle whose STRUCT relationship properties native v0.22.1 reads
+# wrongly (INT64 fields) or crashes on (a STRING field) through INTERSECT. Native builds it; the
+# query's expected rows are derived by hand in the Java test, not captured.
+NESTED_TRIANGLE_STATEMENTS = [
+    "CREATE NODE TABLE P(id INT64, PRIMARY KEY(id));",
+    "CREATE REL TABLE K(FROM P TO P, st STRUCT(a INT64, b INT64), "
+    "sx STRUCT(a INT64, b STRING), MANY_MANY);",
+    "CREATE (:P {id: 1}), (:P {id: 2}), (:P {id: 3}), (:P {id: 4}), (:P {id: 5});",
+    "MATCH (a:P), (b:P) WHERE a.id = 1 AND b.id = 2 "
+    "CREATE (a)-[:K {st: {a: 0, b: 0}, sx: {a: 0, b: 'x'}}]->(b);",
+    "MATCH (a:P), (c:P) WHERE a.id = 1 AND c.id >= 3 CREATE (a)-[:K {st: {a: c.id, b: c.id * 100}, "
+    "sx: {a: c.id, b: concat('a long string value number ', cast(c.id AS STRING))}}]->(c);",
+    "MATCH (b:P), (c:P) WHERE b.id = 2 AND c.id >= 3 CREATE (b)-[:K {st: {a: c.id * 10, "
+    "b: c.id * 1000}, sx: {a: c.id * 10, b: concat('b long string value number ', "
+    "cast(c.id AS STRING))}}]->(c);",
+]
+
+
+def nested_ddl():
+    columns = ", ".join(f"{name} {ns.struct_type_string(t)}" for name, t in NESTED_COLUMNS)
+    return [
+        "CREATE NODE TABLE N(id INT64, PRIMARY KEY(id));",
+        f"CREATE REL TABLE R(FROM N TO N, k INT64, {columns}, MANY_MANY);",
+        f"CREATE REL TABLE BIG(FROM N TO N, k INT64, v DOUBLE[{NESTED_BIG_SIZE}], MANY_MANY);",
+    ]
+
+
+def nested_create_statements():
+    statements = []
+    for row in nested_base_rows():
+        props = [f"k: {row[2]}"] + [f"{name}: {nested_literal(v, t)}"
+                                    for (name, t), v in zip(NESTED_COLUMNS, row[3:])]
+        statements.append(f"MATCH (a:N), (b:N) WHERE a.id = {row[0]} AND b.id = {row[1]} "
+                          f"CREATE (a)-[:R {{{', '.join(props)}}}]->(b);")
+    big_type = ("ARRAY", "DOUBLE", NESTED_BIG_SIZE)
+    for src, dst, k, v in nested_big_rows():
+        statements.append(f"MATCH (a:N), (b:N) WHERE a.id = {src} AND b.id = {dst} "
+                          f"CREATE (a)-[:BIG {{k: {k}, v: {nested_literal(v, big_type)}}}]->(b);")
+    for statement in statements:
+        if len(statement) > ns.STRUCT_LINE_BUDGET:
+            die(f"{NESTED_DB}: a statement does not fit one shell input line: {statement[:80]}")
+    return statements
+
+
+def nested_update_statements():
+    types = dict(NESTED_COLUMNS)
+    return [f"MATCH ()-[r:R]->() WHERE r.k = {k} SET r.{name} = {nested_literal(v, types[name])};"
+            for k, name, v in nested_updates()]
+
+
+def build_nested_rel_db(binary, db_path, history_dir, tmp_dir):
+    """Two shell sessions: the nodes, both relationship tables and a checkpoint, then the SET
+    updates and a second checkpoint. The nodes come from one UNWIND, so offset equals id."""
+    first = (["CALL threads=1;"] + nested_ddl()
+             + [f"UNWIND range(0, {NESTED_NODES - 1}) AS i CREATE (:N {{id: i}});"]
+             + nested_create_statements() + NESTED_TRIANGLE_STATEMENTS
+             + ["CHECKPOINT;", ":quit"])
+    second = ["CALL threads=1;"] + nested_update_statements() + ["CHECKPOINT;", ":quit"]
+    for name, statements in (("nested-rel-build", first), ("nested-rel-update", second)):
+        ns.run_lbug_script(binary, db_path, "\n".join(statements) + "\n", history_dir, tmp_dir,
+                           name, timeout=1800)
+        ns.assert_clean_close(db_path)
+    return {
+        # The per-relationship CREATE statements are the recipe rows; the manifest records their
+        # count rather than repeating expected-values.json.
+        "sessions": [
+            {"name": "nested-rel-build", "rollback": False,
+             "statements": first[:5]
+             + [f"<{len(first) - 7 - len(NESTED_TRIANGLE_STATEMENTS)} MATCH ... CREATE statements "
+                f"of the recipe in {NESTED_VALUES_FILE}>"]
+             + NESTED_TRIANGLE_STATEMENTS + first[-2:]},
+            {"name": "nested-rel-update", "rollback": False, "statements": second},
+        ],
+        "tables": {
+            "N": {"rows": NESTED_NODES, "properties": "id INT64"},
+            "R": {"rows": len(nested_edges()), "pairs": ["N->N"],
+                  "properties": "k INT64, " + ", ".join(
+                      f"{name} {ns.struct_type_string(t)}" for name, t in NESTED_COLUMNS)},
+            "BIG": {"rows": NESTED_BIG_ROWS, "pairs": ["N->N"],
+                    "properties": f"k INT64, v DOUBLE[{NESTED_BIG_SIZE}]"},
+            "P": {"rows": 5, "properties": "id INT64"},
+            "K": {"rows": 7, "pairs": ["P->P"],
+                  "properties": "st STRUCT(a INT64, b INT64), sx STRUCT(a INT64, b STRING)"},
+        },
+    }
+
+
+NESTED_VALUE_COLUMNS = "r.k, " + ", ".join(f"r.{name}" for name, _ in NESTED_COLUMNS)
+
+# Every capture orders by the unique k, so rows compare in order.
+NESTED_QUERIES = [
+    ("values-r-fwd",
+     f"MATCH (a:N)-[r:R]->(b:N) WHERE r.k % 3 = 0 RETURN a.id, b.id, {NESTED_VALUE_COLUMNS} "
+     "ORDER BY r.k;"),
+    ("values-r-bwd",
+     f"MATCH (b:N)<-[r:R]-(a:N) WHERE b.id < 400 RETURN a.id, b.id, {NESTED_VALUE_COLUMNS} "
+     "ORDER BY r.k;"),
+    ("values-r-hub",
+     "MATCH (a:N)-[r:R]->(b:N) WHERE a.id = 0 AND r.k % 97 = 0 RETURN r.k, r.s, r.l, r.m, r.nst "
+     "ORDER BY r.k;"),
+    ("fields-r",
+     "MATCH (a:N)-[r:R]->(b:N) WHERE r.k % 5 = 0 RETURN r.k, r.s.a, r.s.b, r.nst.x.z, r.arr[2], "
+     "size(r.l), r.u ORDER BY r.k;"),
+    ("values-big", "MATCH (a:N)-[r:BIG]->(b:N) RETURN r.k, r.v ORDER BY r.k;"),
+]
+
+
+def generate_nested_rel_values() -> int:
+    if not MANIFEST.is_file():
+        die(f"missing manifest {MANIFEST}; generate the CSR databases first")
+    binary = ns.oracle_binary()
+    identity = ns.verify_oracle(binary)
+    root = FIXTURE_ROOT / NESTED_DB
+    if root.is_dir():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    db_path = root / NESTED_DB
+    with tempfile.TemporaryDirectory(prefix="nested-rel-fixtures-") as temp:
+        tmp_dir = Path(temp)
+        history_dir = tmp_dir / "history"
+        history_dir.mkdir()
+        (history_dir / "history.txt").touch()
+        description = build_nested_rel_db(binary, db_path, history_dir, tmp_dir)
+        captures = [capture(binary, db_path, history_dir, label, statement)
+                    for label, statement in NESTED_QUERIES]
+    rows = nested_rows()
+    # The native rows must be the recipe's relationships in k order: a dropped or reordered
+    # CREATE would otherwise surface only as a Java value mismatch.
+    fwd = json.loads((FIXTURE_ROOT / captures[0]["expectedRowsFile"]).read_text())["rows"]
+    if [[int(r[0]), int(r[1]), int(r[2])] for r in fwd] != [row[:3] for row in rows
+                                                              if row[2] % 3 == 0]:
+        die(f"{NESTED_DB}: native relationships differ from the recipe's (src, dst, k)")
+    big = json.loads((FIXTURE_ROOT / captures[-1]["expectedRowsFile"]).read_text())["rows"]
+    if [int(r[0]) for r in big] != list(range(NESTED_BIG_ROWS)):
+        die(f"{NESTED_DB}: native BIG relationships differ from the recipe")
+    (FIXTURE_ROOT / NESTED_VALUES_FILE).write_text(json.dumps({
+        "schema": NESTED_VALUES_SCHEMA,
+        "columns": ["src", "dst", "k"] + [name for name, _ in NESTED_COLUMNS],
+        "types": {name: ns.struct_type_string(t) for name, t in NESTED_COLUMNS},
+        "rows": rows,
+        "bigColumns": ["src", "dst", "k", "v"],
+        "bigRows": nested_big_rows(),
+    }) + "\n")
+    (root / "queries.json").write_text(json.dumps(
+        {"captures": [{key: item[key] for key in ("label", "statement", "expectedRowsFile")}
+                      for item in captures]}, indent=1) + "\n")
+    manifest = json.loads(MANIFEST.read_text())
+    manifest["nestedRelValues"] = {
+        "database": f"{NESTED_DB}/{NESTED_DB}",
+        "databaseSha256": sha256_bytes(db_path.read_bytes()),
+        "generator": "python3 tools/generate-csr-scan-fixtures.py --database nested-rel-db",
+        "generatedAt": "2026-12-30",
+        "change": "460-decode-struct-and-array-relationship-columns",
+        "oracle": {
+            "assetUrl": identity["assetUrl"],
+            "assetSha256": identity["assetSha256"],
+            "reportedVersion": ORACLE_VERSION,
+            "platform": "linux-x86_64",
+            "source": "released binary used as-is; no compilation performed",
+            "invocation": "CALL threads=1; :mode csv; one statement per process, read-only",
+        },
+        "sourceFacts": [
+            "src/storage/table/rel_table_data.cpp RelTableData::initPropertyColumns and "
+            "src/storage/table/node_table.cpp NodeTable::NodeTable both create property columns "
+            "with ColumnFactory::createColumn (src/storage/table/column.cpp), so LIST, ARRAY, "
+            "MAP, STRUCT and UNION relationship properties are ListColumn and StructColumn "
+            "chunks of the node-table layout; verified at commit "
+            "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+        ],
+        "expectedValues": NESTED_VALUES_FILE,
+        "updates": [{"k": k, "column": name} for k, name, _ in nested_updates()],
+        "tables": description["tables"],
+        "sessions": description["sessions"],
+        "captures": captures,
+    }
+    files = record_files(fixture_files())
+    manifest["files"] = files
+    manifest["sizeBytes"] = sum(entry["size"] for relative, entry in files.items()
+                                if relative.startswith("csr-"))
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    total = sum(entry["size"] for relative, entry in files.items()
+                if relative.startswith(NESTED_DB + "/"))
+    print(f"wrote {NESTED_DB} ({total} bytes) into {MANIFEST.relative_to(REPO)}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Generate and check.
 # ---------------------------------------------------------------------------
 
@@ -2165,8 +2486,9 @@ def generate() -> int:
             "coverage": {"checks": checks},
             "notes": manifest_notes(),
         }
-        if "graphValues" in previous:
-            manifest["graphValues"] = previous["graphValues"]
+        for kept in ("graphValues", "nestedRelValues"):
+            if kept in previous:
+                manifest[kept] = previous[kept]
         MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
         print(f"wrote {MANIFEST.relative_to(REPO)} ({total_size} fixture bytes)")
     return 0
@@ -2259,7 +2581,7 @@ def main() -> int:
                         help="verify fixture hashes and expected facts offline")
     parser.add_argument("--manifest-only", action="store_true",
                         help="refresh the manifest from the committed corpus without the oracle")
-    parser.add_argument("--database", choices=[GRAPH_DB],
+    parser.add_argument("--database", choices=[GRAPH_DB, NESTED_DB],
                         help="build only this database and merge it into the manifest")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
@@ -2276,6 +2598,8 @@ def main() -> int:
         return refresh_manifest_only()
     if args.database == GRAPH_DB:
         return generate_graph_values()
+    if args.database == NESTED_DB:
+        return generate_nested_rel_values()
     return generate()
 
 

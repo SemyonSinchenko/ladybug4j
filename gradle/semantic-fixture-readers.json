@@ -610,6 +610,16 @@
       "reason": "native INTERVAL value text of interval-db captures"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.NestedRelUpstreamCasesTest",
+      "storage": "api-over-file",
+      "reason": "nested relationship properties of nested-rel-db through an intersect and the Arrow stream"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.NestedRelValueCompatibilityTest",
+      "area": "end-to-end query set",
+      "reason": "native shell text of nested-rel-db relationship property queries"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.NativeValueTextTimestampTest",
       "area": "semantic oracle",
       "reason": "native timestamp value text of temporal-db captures"

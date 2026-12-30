@@ -5586,7 +5586,7 @@
           "EXECUTION_GLOBAL",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "read-only directional CSR relationship reads of clean v0.22.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties, packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers, all inside a read snapshot; writes, recursive traversal, and index-backed access are not delivered"
+        "supportedScope": "read-only directional CSR relationship reads of clean v0.22.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties (nested types included), packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers, all inside a read snapshot; writes, recursive traversal, and index-backed access are not delivered"
       },
       {
         "area": "storage",

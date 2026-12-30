@@ -53216,6 +53216,78 @@
   "negatives/header-value-count-mismatch": {
    "sha256": "49021a2e75a2207ed91191c2013d2627830d9f4cccf946feeff4e6b8577a6c75",
    "size": 438272
+  },
+  "nested-rel-db/expected-values.json": {
+   "sha256": "049225e2af6d3ba1116d9cda52dafb7d60c53e4321337da892c5082bd5df2bcc",
+   "size": 705381
+  },
+  "nested-rel-db/fields-r.expected.json": {
+   "sha256": "37b67af2f24478f968cb8f694eae1f2cb1b5f2e20bb75dd8dbf12edad1f5466d",
+   "size": 65598
+  },
+  "nested-rel-db/fields-r.raw.txt": {
+   "sha256": "22227e9330f51eae7b1e8b80ca489f17f35b63bdb777728dc678ddbcb903b4b3",
+   "size": 27373
+  },
+  "nested-rel-db/fields-r.txt": {
+   "sha256": "7b169d24ffb6e904ae32316f02a9e3e66cb881cbc8e1ac4f2209d977a59eb375",
+   "size": 27185
+  },
+  "nested-rel-db/nested-rel-db": {
+   "sha256": "e4ebb976128a28453baaf72acfd885ad19e28ec0cd172e4f264dcc95a76df2ed",
+   "size": 5611520
+  },
+  "nested-rel-db/queries.json": {
+   "sha256": "eed7b3f5beab4ca3b001329b82c5afa16bc0895e86e46c17270b3538231261ef",
+   "size": 1138
+  },
+  "nested-rel-db/values-big.expected.json": {
+   "sha256": "e6662bef6c327f772ec023d643a8fd505e30b54b35fe242295111bfc5e47b91e",
+   "size": 32935
+  },
+  "nested-rel-db/values-big.raw.txt": {
+   "sha256": "067d99b6e94901536689279bae89757bb682fd7e07d8d932f8ac1939be05d867",
+   "size": 33007
+  },
+  "nested-rel-db/values-big.txt": {
+   "sha256": "90af139f6b8f1bee93e57750390a0418d6a6bd4f3eb4aa1a555cc4a7e6a56919",
+   "size": 32820
+  },
+  "nested-rel-db/values-r-bwd.expected.json": {
+   "sha256": "0636ab59f59fade10fcd1a545c77beafcdc839cab3a9cabc25b12b71e1f61096",
+   "size": 142072
+  },
+  "nested-rel-db/values-r-bwd.raw.txt": {
+   "sha256": "a109b4913a037a164a0d5882628a05f73db0c4ace644c1d860ddfef6fa2a1aa4",
+   "size": 102648
+  },
+  "nested-rel-db/values-r-bwd.txt": {
+   "sha256": "e3093ac7bc5637e0db66da6a768bb04bd175837b15edb38025942fa7a3b6e290",
+   "size": 102461
+  },
+  "nested-rel-db/values-r-fwd.expected.json": {
+   "sha256": "80f167c40c4f22e60b2dbfacc01adb78ea6969432ed63ee958e18a4aea5a2e35",
+   "size": 267267
+  },
+  "nested-rel-db/values-r-fwd.raw.txt": {
+   "sha256": "32e5e3c9ca2f07f67d11866e2e89f389f576d5fb585e46cdf7b6489f8e136d18",
+   "size": 192782
+  },
+  "nested-rel-db/values-r-fwd.txt": {
+   "sha256": "98afaa95a5c9cbf2f39bcf7550c340837dae8c64630f904ef9c7da62f2eff72e",
+   "size": 192595
+  },
+  "nested-rel-db/values-r-hub.expected.json": {
+   "sha256": "5f57bfdee4eebf2b7290a7dfbd5fbe25118a0725125a29f33df889d2987838e2",
+   "size": 2881
+  },
+  "nested-rel-db/values-r-hub.raw.txt": {
+   "sha256": "a880f3a03a5ea021c9f1835f0565f4697505e18078c4f93be0924dc1b74c066c",
+   "size": 2468
+  },
+  "nested-rel-db/values-r-hub.txt": {
+   "sha256": "94a1e771d1a3f81460ddb006edf6c5dbfb402a24c6648336221715b257dbbf4b",
+   "size": 2281
   }
  },
  "coverage": {
@@ -54333,6 +54405,210 @@
    "fixtures/native-v49/provenance/with-clause-native-facts.md",
    "fixtures/native-v49/provenance/optional-match-native-facts.md",
    "fixtures/native-v49/provenance/subquery-native-facts.md"
+  ]
+ },
+ "nestedRelValues": {
+  "database": "nested-rel-db/nested-rel-db",
+  "databaseSha256": "e4ebb976128a28453baaf72acfd885ad19e28ec0cd172e4f264dcc95a76df2ed",
+  "generator": "python3 tools/generate-csr-scan-fixtures.py --database nested-rel-db",
+  "generatedAt": "2026-12-30",
+  "change": "460-decode-struct-and-array-relationship-columns",
+  "oracle": {
+   "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+   "assetSha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
+   "reportedVersion": "Lbug 0.22.1",
+   "platform": "linux-x86_64",
+   "source": "released binary used as-is; no compilation performed",
+   "invocation": "CALL threads=1; :mode csv; one statement per process, read-only"
+  },
+  "sourceFacts": [
+   "src/storage/table/rel_table_data.cpp RelTableData::initPropertyColumns and src/storage/table/node_table.cpp NodeTable::NodeTable both create property columns with ColumnFactory::createColumn (src/storage/table/column.cpp), so LIST, ARRAY, MAP, STRUCT and UNION relationship properties are ListColumn and StructColumn chunks of the node-table layout; verified at commit 9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928"
+  ],
+  "expectedValues": "nested-rel-db/expected-values.json",
+  "updates": [
+   {
+    "k": 5,
+    "column": "l"
+   },
+   {
+    "k": 5,
+    "column": "s"
+   },
+   {
+    "k": 2050,
+    "column": "m"
+   },
+   {
+    "k": 2101,
+    "column": "ls"
+   },
+   {
+    "k": 3000,
+    "column": "nst"
+   },
+   {
+    "k": 3001,
+    "column": "arr"
+   },
+   {
+    "k": 3002,
+    "column": "u"
+   }
+  ],
+  "tables": {
+   "N": {
+    "rows": 2500,
+    "properties": "id INT64"
+   },
+   "R": {
+    "rows": 3850,
+    "pairs": [
+     "N->N"
+    ],
+    "properties": "k INT64, s STRUCT(a INT64, b STRING), arr DOUBLE[3], l INT64[], ls STRING[], m MAP(STRING, INT64), u UNION(x INT64, y STRING), nst STRUCT(x STRUCT(y INT64, z STRING), arr INT64[2], l STRING[])"
+   },
+   "BIG": {
+    "rows": 12,
+    "pairs": [
+     "N->N"
+    ],
+    "properties": "k INT64, v DOUBLE[300]"
+   },
+   "P": {
+    "rows": 5,
+    "properties": "id INT64"
+   },
+   "K": {
+    "rows": 7,
+    "pairs": [
+     "P->P"
+    ],
+    "properties": "st STRUCT(a INT64, b INT64), sx STRUCT(a INT64, b STRING)"
+   }
+  },
+  "sessions": [
+   {
+    "name": "nested-rel-build",
+    "rollback": false,
+    "statements": [
+     "CALL threads=1;",
+     "CREATE NODE TABLE N(id INT64, PRIMARY KEY(id));",
+     "CREATE REL TABLE R(FROM N TO N, k INT64, s STRUCT(a INT64, b STRING), arr DOUBLE[3], l INT64[], ls STRING[], m MAP(STRING, INT64), u UNION(x INT64, y STRING), nst STRUCT(x STRUCT(y INT64, z STRING), arr INT64[2], l STRING[]), MANY_MANY);",
+     "CREATE REL TABLE BIG(FROM N TO N, k INT64, v DOUBLE[300], MANY_MANY);",
+     "UNWIND range(0, 2499) AS i CREATE (:N {id: i});",
+     "<3862 MATCH ... CREATE statements of the recipe in nested-rel-db/expected-values.json>",
+     "CREATE NODE TABLE P(id INT64, PRIMARY KEY(id));",
+     "CREATE REL TABLE K(FROM P TO P, st STRUCT(a INT64, b INT64), sx STRUCT(a INT64, b STRING), MANY_MANY);",
+     "CREATE (:P {id: 1}), (:P {id: 2}), (:P {id: 3}), (:P {id: 4}), (:P {id: 5});",
+     "MATCH (a:P), (b:P) WHERE a.id = 1 AND b.id = 2 CREATE (a)-[:K {st: {a: 0, b: 0}, sx: {a: 0, b: 'x'}}]->(b);",
+     "MATCH (a:P), (c:P) WHERE a.id = 1 AND c.id >= 3 CREATE (a)-[:K {st: {a: c.id, b: c.id * 100}, sx: {a: c.id, b: concat('a long string value number ', cast(c.id AS STRING))}}]->(c);",
+     "MATCH (b:P), (c:P) WHERE b.id = 2 AND c.id >= 3 CREATE (b)-[:K {st: {a: c.id * 10, b: c.id * 1000}, sx: {a: c.id * 10, b: concat('b long string value number ', cast(c.id AS STRING))}}]->(c);",
+     "CHECKPOINT;",
+     ":quit"
+    ]
+   },
+   {
+    "name": "nested-rel-update",
+    "rollback": false,
+    "statements": [
+     "CALL threads=1;",
+     "MATCH ()-[r:R]->() WHERE r.k = 5 SET r.l = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39];",
+     "MATCH ()-[r:R]->() WHERE r.k = 5 SET r.s = NULL;",
+     "MATCH ()-[r:R]->() WHERE r.k = 2050 SET r.m = map(['upd','upd2'], [1,CAST(NULL AS INT64)]);",
+     "MATCH ()-[r:R]->() WHERE r.k = 2101 SET r.ls = ['rewritten',CAST(NULL AS STRING),'list'];",
+     "MATCH ()-[r:R]->() WHERE r.k = 3000 SET r.nst = {x: {y: 1, z: 'one'}, arr: [2,3], l: ['p','q','r','s']};",
+     "MATCH ()-[r:R]->() WHERE r.k = 3001 SET r.arr = [0.5,NULL,-0.25];",
+     "MATCH ()-[r:R]->() WHERE r.k = 3002 SET r.u = union_value(y := 'later');",
+     "CHECKPOINT;",
+     ":quit"
+    ]
+   }
+  ],
+  "captures": [
+   {
+    "label": "values-r-fwd",
+    "statement": "MATCH (a:N)-[r:R]->(b:N) WHERE r.k % 3 = 0 RETURN a.id, b.id, r.k, r.s, r.arr, r.l, r.ls, r.m, r.u, r.nst ORDER BY r.k;",
+    "columns": [
+     "a.id",
+     "b.id",
+     "r.k",
+     "r.s",
+     "r.arr",
+     "r.l",
+     "r.ls",
+     "r.m",
+     "r.u",
+     "r.nst"
+    ],
+    "tuples": 1284,
+    "rawFile": "nested-rel-db/values-r-fwd.raw.txt",
+    "normalizedFile": "nested-rel-db/values-r-fwd.txt",
+    "expectedRowsFile": "nested-rel-db/values-r-fwd.expected.json"
+   },
+   {
+    "label": "values-r-bwd",
+    "statement": "MATCH (b:N)<-[r:R]-(a:N) WHERE b.id < 400 RETURN a.id, b.id, r.k, r.s, r.arr, r.l, r.ls, r.m, r.u, r.nst ORDER BY r.k;",
+    "columns": [
+     "a.id",
+     "b.id",
+     "r.k",
+     "r.s",
+     "r.arr",
+     "r.l",
+     "r.ls",
+     "r.m",
+     "r.u",
+     "r.nst"
+    ],
+    "tuples": 680,
+    "rawFile": "nested-rel-db/values-r-bwd.raw.txt",
+    "normalizedFile": "nested-rel-db/values-r-bwd.txt",
+    "expectedRowsFile": "nested-rel-db/values-r-bwd.expected.json"
+   },
+   {
+    "label": "values-r-hub",
+    "statement": "MATCH (a:N)-[r:R]->(b:N) WHERE a.id = 0 AND r.k % 97 = 0 RETURN r.k, r.s, r.l, r.m, r.nst ORDER BY r.k;",
+    "columns": [
+     "r.k",
+     "r.s",
+     "r.l",
+     "r.m",
+     "r.nst"
+    ],
+    "tuples": 22,
+    "rawFile": "nested-rel-db/values-r-hub.raw.txt",
+    "normalizedFile": "nested-rel-db/values-r-hub.txt",
+    "expectedRowsFile": "nested-rel-db/values-r-hub.expected.json"
+   },
+   {
+    "label": "fields-r",
+    "statement": "MATCH (a:N)-[r:R]->(b:N) WHERE r.k % 5 = 0 RETURN r.k, r.s.a, r.s.b, r.nst.x.z, r.arr[2], size(r.l), r.u ORDER BY r.k;",
+    "columns": [
+     "r.k",
+     "STRUCT_EXTRACT(r.s,a)",
+     "STRUCT_EXTRACT(r.s,b)",
+     "STRUCT_EXTRACT(STRUCT_EXTRACT(r.nst,x),z)",
+     "LIST_EXTRACT(r.arr,2)",
+     "SIZE(r.l)",
+     "r.u"
+    ],
+    "tuples": 770,
+    "rawFile": "nested-rel-db/fields-r.raw.txt",
+    "normalizedFile": "nested-rel-db/fields-r.txt",
+    "expectedRowsFile": "nested-rel-db/fields-r.expected.json"
+   },
+   {
+    "label": "values-big",
+    "statement": "MATCH (a:N)-[r:BIG]->(b:N) RETURN r.k, r.v ORDER BY r.k;",
+    "columns": [
+     "r.k",
+     "r.v"
+    ],
+    "tuples": 12,
+    "rawFile": "nested-rel-db/values-big.raw.txt",
+    "normalizedFile": "nested-rel-db/values-big.txt",
+    "expectedRowsFile": "nested-rel-db/values-big.expected.json"
+   }
   ]
  }
 }

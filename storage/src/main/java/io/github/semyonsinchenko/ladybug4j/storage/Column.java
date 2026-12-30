@@ -110,6 +110,12 @@ final class Column {
   // Window offsets of the current dense span; grows to the largest span and is reused.
   private int[] spanOffsets = new int[0];
 
+  // Shared so that opening a column per CSR group allocates no position scratch.
+  private static final int[] NO_POSITIONS = new int[0];
+
+  // Int chunk positions of a list or struct column read through CSR data rows; reused.
+  private int[] nestedPositions = NO_POSITIONS;
+
   /**
    * A string morsel decodes its referenced dictionary offsets as one window when the index span is
    * at most this many times its non-null row count; sparser morsels read each row's offset pair.
@@ -701,9 +707,10 @@ final class Column {
     }
     int physical = type.physicalCode();
     if (id == LogicalTypeId.LIST || id == LogicalTypeId.ARRAY || id == LogicalTypeId.MAP) {
-      // Lists and maps decode on node scans only, when every descendant is a list, an array, a
-      // struct, a union, or a decodable scalar; a parent's support row never admits its children.
-      if (support != StorageContracts.NODE_TABLE || !TypeAdmission.isStorageReadable(type.type())) {
+      // Lists and maps decode on node and relationship scans when every descendant is a list, an
+      // array, a struct, a union, or a decodable scalar; a parent's support row never admits its
+      // children.
+      if (!nestedScan(support) || !TypeAdmission.isStorageReadable(type.type())) {
         throw noDecodableBody(tableName, columnId, columnName, type, support);
       }
       requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
@@ -711,8 +718,8 @@ final class Column {
     }
     if (id == LogicalTypeId.STRUCT || id == LogicalTypeId.UNION) {
       // A struct is one null chunk over row-aligned field chunks; a union adds a leading UINT16
-      // tag child. Both decode on node scans only.
-      if (support != StorageContracts.NODE_TABLE || !TypeAdmission.isStorageReadable(type.type())) {
+      // tag child. Both decode on node and relationship scans.
+      if (!nestedScan(support) || !TypeAdmission.isStorageReadable(type.type())) {
         throw noDecodableBody(tableName, columnId, columnName, type, support);
       }
       requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
@@ -777,6 +784,15 @@ final class Column {
       case ANY, NODE, REL, RECURSIVE_REL, LIST, ARRAY, STRUCT, UNION, MAP, POINTER ->
           throw noDecodableBody(tableName, columnId, columnName, type, support);
     };
+  }
+
+  /**
+   * Whether nested columns decode under {@code support}: node and relationship table scans, whose
+   * list and struct chunks have the same native layout ({@code list_column.cpp}, {@code
+   * struct_column.cpp} serve both table kinds at {@code v0.22.1}).
+   */
+  private static boolean nestedScan(SupportEntry support) {
+    return support == StorageContracts.NODE_TABLE || support == StorageContracts.REL_TABLE;
   }
 
   private static UnsupportedFeatureException noDecodableBody(
@@ -1214,11 +1230,14 @@ final class Column {
       scanStrings(null, positions, 0, count, output, 0);
       return;
     }
-    if (form == ValueForm.LIST) {
-      throw new IllegalStateException("list columns are not read through CSR positions");
-    }
-    if (form == ValueForm.STRUCT) {
-      throw new IllegalStateException("struct columns are not read through CSR positions");
+    if (form == ValueForm.LIST || form == ValueForm.STRUCT) {
+      int[] rows = nestedPositions(positions, count);
+      if (form == ValueForm.LIST) {
+        list.scan(rows, count, output);
+      } else {
+        struct.scan(rows, count, output);
+      }
+      return;
     }
     VectorView out = openOutput(output, 0, count);
     boolean spans = decodesSpans();
@@ -1284,6 +1303,35 @@ final class Column {
   private long spanWindowEnd(long last) {
     Segment segment = requireSegment(last);
     return segment.startValue + segment.blockEnd(last + 1 - segment.startValue);
+  }
+
+  /**
+   * The CSR data rows {@code positions[0, count)} as the int chunk positions the list and struct
+   * readers take, in reused scratch. A row past the int range fails as unsupported before any read:
+   * it needs one CSR group of more than 2^31 relationships.
+   */
+  private int[] nestedPositions(long[] positions, int count) {
+    if (nestedPositions.length < count) {
+      nestedPositions = new int[Math.max(count, nestedPositions.length * 2)];
+    }
+    int[] rows = nestedPositions;
+    for (int i = 0; i < count; i++) {
+      long row = positions[i];
+      if (row > Integer.MAX_VALUE) {
+        throw new UnsupportedFeatureException(
+            StorageContracts.REL_TABLE,
+            tableName
+                + " column "
+                + columnName
+                + " (id "
+                + columnId
+                + "): nested relationship property at CSR data row "
+                + row
+                + " past the int range");
+      }
+      rows[i] = (int) row;
+    }
+    return rows;
   }
 
   /** The reused window offsets of a span of {@code count} positions. */
