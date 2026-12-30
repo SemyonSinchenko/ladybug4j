@@ -141,16 +141,18 @@ public final class ChunkedNodeGroup {
                 + numRows);
       }
     }
-    if (numRows > NativeFormat.NODE_GROUP_SIZE) {
+    if (numRows > NativeFormat.NODE_GROUP_SIZE - startRowIdx) {
       // v0.22.1 checkpoints merge each node group into one chunked group holding all its rows,
-      // split into segments; only corruption can exceed the node-group size.
+      // split into segments; only corruption can pass the node-group size.
       throw new FormatException(
           tableName
               + " "
               + location
               + ": chunked group holds "
               + numRows
-              + " rows over the node-group size "
+              + " rows from row "
+              + startRowIdx
+              + ", past the node-group size "
               + NativeFormat.NODE_GROUP_SIZE);
     }
     CommittedVisibility visibility = CommittedVisibility.from(body.versions());

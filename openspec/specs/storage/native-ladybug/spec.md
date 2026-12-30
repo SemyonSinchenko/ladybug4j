@@ -221,7 +221,7 @@ The provider SHALL validate all entry OIDs, next-ID values, property and column 
 - **THEN** the published snapshot is immutable and equal across repeated reads of the same bytes
 
 ### Requirement: Node-group geometry
-The provider SHALL read node tables through the native geometry: node groups of 131,072 rows, checkpointed chunked groups of up to 2,048 rows, and per-column chunk segments. Group indexes, chunked-group start rows, chunk counts per column, segment value counts, and segment page ranges MUST be validated against the decoded storage metadata and file geometry before any page is decoded, and rows SHALL be emitted only inside each group's declared row count.
+The provider SHALL read node tables through the native geometry: node groups of 131,072 rows, checkpointed chunked groups of up to 2,048 rows, and per-column chunk segments. Group indexes, chunked-group start rows, chunk counts per column, segment value counts, and segment page ranges MUST be validated against the decoded storage metadata and file geometry before any page is decoded, and rows SHALL be emitted only inside each group's declared row count. A node group's first chunked group MAY start past row 0: native checkpoints a group whose rows were all deleted as an empty chunked group starting at its old row count, and later inserts append to it (`NodeGroup::checkpoint`, `ChunkedNodeGroup::flushEmpty` at `v0.22.1`). The rows below that start are deleted offsets that no scan, offset range, semi mask, or lookup returns; they still count in the group's row count and the table cardinality. Every later chunked group MUST start where the previous one ends, and no chunked group may end past the node-group size.
 
 #### Scenario: Multi-group table scans in row order
 - **WHEN** a fixture table spans multiple chunked groups and multiple node groups
@@ -230,6 +230,10 @@ The provider SHALL read node tables through the native geometry: node groups of 
 #### Scenario: Geometry mismatch is rejected
 - **WHEN** a derived fixture corrupts a segment's declared value count or page range
 - **THEN** validation fails with a deterministic diagnostic naming the table, column, group, and source location before decoding
+
+#### Scenario: Node groups with a deleted prefix
+- **WHEN** `node-scan/deleted-prefix-db`'s `N` (5,000 rows checkpointed, all deleted and checkpointed, then 3,000 inserted and checkpointed, so its chunked group starts at row 5,000) and `D` (100 rows deleted the same way, no rows after) are scanned whole, by offset ranges below, across and above the start, under a semi mask with offsets on both sides of it, by lookups, by a primary-key filter, and through relationships between the new rows
+- **THEN** only the 3,000 new rows are returned, at offsets 5,000 to 7,999, `N`'s cardinality is 8,000 and `D` returns no row, every lookup or masked offset below the start finds nothing, and every captured query returns native's values at one worker and at four
 
 #### Scenario: Scans honor declared group row counts
 - **WHEN** a fixture table's declared group row count is smaller than its chunked-group capacity
@@ -355,7 +359,7 @@ The provider SHALL decode each page range of a fixed-width or boolean column dir
 - **THEN** the output vector reports it may not have nulls and every validity bit in the morsel is set
 
 ### Requirement: Dictionary strings
-String columns SHALL decode from index, dictionary-offset, and dictionary-data sub-chunks into owned UTF-8 buffers without Java strings. Indexes SHALL be validated and byte ranges resolved (dense spans check their offset window, sparse spans their own pairs) before any copy, sizes checked; bytes are copied once, nulls kept. A dictionary data body is accepted only uncompressed or as `CONSTANT` with zero values and pages (empty dictionary); other codecs fail at open naming the sub-chunk.
+String columns SHALL decode from index, dictionary-offset, and dictionary-data sub-chunks into owned UTF-8 buffers without Java strings. Indexes SHALL be validated and byte ranges resolved (dense spans check their offset window, sparse spans their own pairs) before any copy, sizes checked; bytes are copied once, nulls kept. A dictionary data body is accepted uncompressed or as `CONSTANT` without pages, which native writes whenever all its bytes are equal (`column_chunk_metadata.cpp:61` at `v0.22.1`) and which holds its value count of that one byte, an empty dictionary included; such a body SHALL decode without a page pin and SHALL serve byte-range predicates as the paged body does. Other codecs, and a `CONSTANT` body that declares pages, fail at open naming the sub-chunk.
 
 #### Scenario: String values are byte-exact
 - **WHEN** a fixture string column is scanned, including values whose dictionary data spans pages
@@ -370,8 +374,12 @@ String columns SHALL decode from index, dictionary-offset, and dictionary-data s
 - **THEN** validation fails with a deterministic diagnostic naming the dictionary before any byte of the morsel is copied or any string view is published, and no page pin stays outstanding
 
 #### Scenario: Dictionary data body codecs
-- **WHEN** a dictionary data body declares a codec other than uncompressed, or `CONSTANT` with values or pages, and another chunk's empty dictionary body is `CONSTANT` with zero values and pages
-- **THEN** the first fails at column open naming the sub-chunk before any page read, and the second opens and scans its nulls and empty values correctly
+- **WHEN** a dictionary data body declares a codec other than uncompressed or `CONSTANT`, or `CONSTANT` with pages, and other chunks' data bodies are `CONSTANT` without pages, empty or holding values
+- **THEN** the first fails at column open naming the sub-chunk before any page read, and the others open and scan their values, nulls and empty values correctly
+
+#### Scenario: Constant dictionary data bodies
+- **WHEN** `node-scan/constant-dictionary-db`, whose dictionaries of one repeated byte are `CONSTANT` bodies without pages (a one-row key `'A'`, a `'Y'` flag over 3,000 rows, codes `'a'`, `'aa'`, `'aaa'`, `''` and null, `STRING[]` elements of `'x'` runs, a relationship property `'r'`, and 40 distinct runs of `'z'` with a null), is scanned, filtered by predicates evaluated per dictionary entry and on the stored bytes, and looked up by key
+- **THEN** every value equals the recipe and every captured query returns native's values at one worker and at four; the distinct runs' predicate runs on the stored bytes; and a warmed scan of the flat constant columns allocates nothing per batch, of the list column the same per batch at 2,048 and 952 rows
 
 ### Requirement: Dictionary page runs
 Dictionary string copies SHALL proceed one page run at a time: a maximal sequence of consecutive non-null values, in output order, whose bytes lie in the same data page, taking one page pin and one counter update per run. Sparse offset pairs SHALL likewise share one pin and one decode call per run of consecutive positions in one offset page. Pins, page lookups, and counter updates MUST NOT happen once per value.

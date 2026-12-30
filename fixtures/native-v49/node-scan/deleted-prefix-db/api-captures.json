@@ -1,0 +1,176 @@
+{
+ "oracle": {
+  "asset": "liblbug-linux-x86_64.tar.gz",
+  "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+  "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+  "reportedVersion": "0.22.1"
+ },
+ "entryPoint": "lbug_connection_query on the shipped database opened read-only; every non-null cell is native lbug_value_to_string text, a null is JSON null",
+ "queries": {
+  "count": "MATCH (n:N) RETURN count(*), min(n.id), max(n.id), count(n.v)",
+  "first-rows": "MATCH (n:N) WHERE n.id < 10005 RETURN n.id, n.v ORDER BY n.id",
+  "offsets": "MATCH (n:N) WHERE n.id IN [10000, 10001, 12999] RETURN n.id, id(n) ORDER BY n.id",
+  "lookup": "MATCH (n:N) WHERE n.id = 12345 RETURN n.v",
+  "filter": "MATCH (n:N) WHERE n.v STARTS WITH 'y1299' RETURN count(*)",
+  "empty": "MATCH (d:D) RETURN count(*)",
+  "rel": "MATCH (a:N)-[l:L]->(b:N) RETURN count(*), sum(l.w), min(b.id), max(b.id)",
+  "rel-backward": "MATCH (a:N)<-[l:L]-(b:N) WHERE a.id = 10050 RETURN b.id, l.w"
+ },
+ "results": {
+  "count": {
+   "columns": [
+    "COUNT_STAR()",
+    "MIN(n.id)",
+    "MAX(n.id)",
+    "COUNT(n.v)"
+   ],
+   "types": [
+    "INT64",
+    "INT64",
+    "INT64",
+    "INT64"
+   ],
+   "rows": [
+    [
+     "3000",
+     "10000",
+     "12999",
+     "3000"
+    ]
+   ]
+  },
+  "first-rows": {
+   "columns": [
+    "n.id",
+    "n.v"
+   ],
+   "types": [
+    "INT64",
+    "STRING"
+   ],
+   "rows": [
+    [
+     "10000",
+     "y10000"
+    ],
+    [
+     "10001",
+     "y10001"
+    ],
+    [
+     "10002",
+     "y10002"
+    ],
+    [
+     "10003",
+     "y10003"
+    ],
+    [
+     "10004",
+     "y10004"
+    ]
+   ]
+  },
+  "offsets": {
+   "columns": [
+    "n.id",
+    "n._ID"
+   ],
+   "types": [
+    "INT64",
+    "INTERNAL_ID"
+   ],
+   "rows": [
+    [
+     "10000",
+     "0:5000"
+    ],
+    [
+     "10001",
+     "0:5001"
+    ],
+    [
+     "12999",
+     "0:7999"
+    ]
+   ]
+  },
+  "lookup": {
+   "columns": [
+    "n.v"
+   ],
+   "types": [
+    "STRING"
+   ],
+   "rows": [
+    [
+     "y12345"
+    ]
+   ]
+  },
+  "filter": {
+   "columns": [
+    "COUNT_STAR()"
+   ],
+   "types": [
+    "INT64"
+   ],
+   "rows": [
+    [
+     "10"
+    ]
+   ]
+  },
+  "empty": {
+   "columns": [
+    "COUNT_STAR()"
+   ],
+   "types": [
+    "INT64"
+   ],
+   "rows": [
+    [
+     "0"
+    ]
+   ]
+  },
+  "rel": {
+   "columns": [
+    "COUNT_STAR()",
+    "SUM(l.w)",
+    "MIN(b.id)",
+    "MAX(b.id)"
+   ],
+   "types": [
+    "INT64",
+    "INT128",
+    "INT64",
+    "INT64"
+   ],
+   "rows": [
+    [
+     "100",
+     "1004950",
+     "10001",
+     "10100"
+    ]
+   ]
+  },
+  "rel-backward": {
+   "columns": [
+    "b.id",
+    "l.w"
+   ],
+   "types": [
+    "INT64",
+    "INT64"
+   ],
+   "rows": [
+    [
+     "10049",
+     "10049"
+    ]
+   ]
+  }
+ }
+}
