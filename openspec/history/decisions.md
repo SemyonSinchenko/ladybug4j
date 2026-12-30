@@ -542,6 +542,7 @@ former archive, which survives only in git history.
 - **`SpreadFanOut` reaches masked one-seed chains** — the cut is safe inside a masked subtree unless a semi masker could target the first extension, because the mapper orders every target's pipeline after its masker's; ic12 0.21 at 8 workers on AWS c7i (129, design D4, Gate). Status: binding when the opt-in rule is on; default-on still fails on sub-ms plans (ic07, ic08, q03 1.11-1.17 at 8 workers).
 - **No run-time hand-off of fanned-out batches** — it would cross decisions 051, 084 and 124.14; open for the maintainer (129, design D6).
 - **Rank slices are cut in storage, before predicates** — a small expanding node scan with owned predicates only is sliced by rank of the positions after visibility and the semi mask, so every slice decodes and filters only its own rows; sampled scans stay whole, estimated owned predicates size slices by kept rows (132, design D1-D2, Gate: ic03 0.85 at 8 workers, AWS host A SF1). Status: binding (storage/provider-contract, processor/pipeline-runtime deltas). Re-open D4 (estimated-only slicing) if an unestimated selective predicate loses at another scale or worker count.
+- **A stream is exhausted once its successful end is published and every batch taken, not once production released its resources; a successful end is final because `ResultHandOff.fail` records nothing after `ended`** — exhaustion read from "production done" was false for a window after the consumer had read the end. Evidence: deterministic hook test (403). Status: binding.
 
 ## operators
 

@@ -34,6 +34,34 @@ class ResultHandOffTest {
 
   @Test
   @Timeout(30)
+  void exhaustionIsKnownOnceASuccessfulEndIsPublishedAndEveryBatchTaken() {
+    ResultHolder holder = ResultBatches.holder(1L << 30);
+    ResultHandOff<String> handOff = new ResultHandOff<>(1);
+    handOff.workersStarting(1);
+    List<ResultBatch> published = batches(holder, 1);
+    assertTrue(handOff.offer(published.getFirst()));
+    assertTrue(handOff.workerFinished());
+    assertTrue(handOff.endProduction(null).isEmpty());
+    assertFalse(handOff.exhausted(), "a published batch is left to take");
+    handOff.take(far()).unit().close();
+    assertTrue(handOff.exhausted(), "the end is published before production is done");
+    assertFalse(handOff.productionDone());
+    assertFalse(handOff.fail(new IllegalStateException("late")));
+    assertTrue(handOff.exhausted(), "a successful end is final");
+    handOff.markProductionDone();
+    assertTrue(handOff.exhausted());
+
+    ResultHandOff<String> failed = new ResultHandOff<>(1);
+    failed.workersStarting(1);
+    assertTrue(failed.workerFinished());
+    ResultHandOff.closeAll(failed.endProduction(new IllegalStateException("failed")));
+    failed.markProductionDone();
+    assertFalse(failed.exhausted(), "a failed stream is never exhausted");
+    holder.release();
+  }
+
+  @Test
+  @Timeout(30)
   void timedWaitsSumTheConsumersWaitsIncludingOneInProgress() throws Exception {
     ResultHolder holder = ResultBatches.holder(1L << 30);
     ResultHandOff<String> untimed = new ResultHandOff<>(1);

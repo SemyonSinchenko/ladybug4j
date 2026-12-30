@@ -817,6 +817,48 @@ class ResultStreamTest {
 
   @Test
   @Timeout(60)
+  void aStreamReadToItsEndIsExhaustedBeforeProductionIsDone() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("exhausted", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, options(2));
+      // More batches than the hand-off holds: production cannot end before the hook is installed.
+      try (ResultBatches.Stream started =
+          ResultBatches.start(scheduler, numbers(400, 64), context)) {
+        ResultStream stream = started.stream();
+        assertTrue(400 > stream.handOffCapacity() + 2);
+        CountDownLatch inWindow = new CountDownLatch(1);
+        CountDownLatch checked = new CountDownLatch(1);
+        stream.beforeProductionDone(
+            () -> {
+              inWindow.countDown();
+              TestPlans.awaitIgnoringInterrupts(checked);
+            });
+        long rows = 0;
+        try {
+          assertFalse(stream.exhausted());
+          for (ResultBatch batch = stream.next(); batch != null; batch = stream.next()) {
+            rows += batch.rowCount();
+            batch.close();
+          }
+          // The end was taken, and production is held before it is done.
+          assertTrue(inWindow.await(10, TimeUnit.SECONDS));
+          assertFalse(stream.productionEnded());
+          assertTrue(stream.exhausted(), "the end was handed out");
+        } finally {
+          checked.countDown();
+        }
+        assertEquals(400L * 64, rows);
+        await(stream::productionEnded, "production ended");
+        assertTrue(stream.exhausted());
+      }
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
   void theLastConsumerReleaseAfterTheEndReturnsEveryByteBeforeProductionIsDone() throws Exception {
     MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
     try (TaskScheduler scheduler = TaskScheduler.create(2)) {
