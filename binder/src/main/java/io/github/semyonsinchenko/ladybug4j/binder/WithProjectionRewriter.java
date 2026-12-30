@@ -18,7 +18,8 @@ import java.util.Set;
  * non-final part's projected node becomes its internal ID plus the node's properties the statement
  * reads, and every projected relationship becomes its source, destination and own internal IDs plus
  * its read properties, so node and relationship values are assembled only where the final part
- * needs them. Constant items are then dropped from parts that neither order nor aggregate.
+ * needs them. Constant items are then dropped from parts that neither order nor aggregate, unless
+ * they are all a {@code DISTINCT} part projects.
  *
  * <p>Native collects the properties into an unordered set; Ladybug4j keeps first-seen order, which
  * only orders intermediate columns. Native may list an expanded internal ID or property twice (the
@@ -126,7 +127,11 @@ final class WithProjectionRewriter {
 
   private BoundProjectionBody rewrite(BoundProjectionBody body) {
     List<BoundExpression> projection = rewrite(body.projectionExpressions(), false);
-    if (!body.hasAggregates() && body.orderByExpressions().isEmpty()) {
+    // A DISTINCT part whose items are all constants keeps them as its keys: without them the
+    // distinct would have no key, while it must still return one row over a non-empty input.
+    if (!body.hasAggregates()
+        && body.orderByExpressions().isEmpty()
+        && !(body.distinct() && projection.stream().allMatch(ExpressionBinder::isConstant))) {
       projection.removeIf(ExpressionBinder::isConstant);
     }
     return new BoundProjectionBody(

@@ -352,7 +352,7 @@ A bound regular query SHALL be an ordered list of single queries, each an ordere
 - **THEN** the first part holds one merged match clause and the second part holds its own
 
 ### Requirement: Bind-time constant folding
-Constant expressions SHALL fold at bind time through the scalar functions, the folded literal getting a fresh unique name and keeping the original rendering as alias. Before folding the binder SHALL simplify `AND`, `OR` and `NOT` with non-null Boolean literal operands, `CASE` alternatives with literal WHENs, and `x+0`, `0+x`, `x-0`, `x*1`, `1*x`, `x/1` when the result type equals the survivor's; a dropped operand is not evaluated. A folding error SHALL fail binding in its category.
+Constant expressions SHALL fold at bind time through the scalar functions, the folded literal getting a fresh unique name and keeping the original rendering as alias. Before folding the binder SHALL simplify `AND`, `OR` and `NOT` with non-null Boolean literal operands, `CASE` alternatives with literal WHENs, `x+0`, `0+x`, `x-0`, `x*1`, `1*x`, `x/1` when the result type equals the survivor's, and `e IS NULL OR e IS NOT NULL` (either order) to `true` with the `OR`'s rendering as alias when `e` is a property, node, relationship or variable; a dropped operand is not evaluated. A folding error SHALL fail binding in its category; a folding error inside an operand of an `AND`, `OR` or `CASE` SHALL fail binding only when the simplification keeps that operand (beyond native `v0.22.1`, which raises it).
 
 #### Scenario: Folded columns
 - **WHEN** `RETURN "abc" CONTAINS "b" AS found, 1 < 2, true AND NULL` is bound
@@ -369,6 +369,14 @@ Constant expressions SHALL fold at bind time through the scalar functions, the f
 #### Scenario: Folding error
 - **WHEN** `RETURN 1 / 0` and `RETURN 9223372036854775807 + 1` are bound
 - **THEN** binding fails with a runtime divide-by-zero error and with an overflow error naming the operands and `INT64`
+
+#### Scenario: A dropped operand raises nothing
+- **WHEN** `RETURN true OR 1 / 0 > 0, false AND 1 % 0 = 1, CASE WHEN true OR 1 / 0 > 0 THEN 1 ELSE 2 END, CASE WHEN true THEN 1 ELSE 1 / 0 END` is bound, and `RETURN false OR 1 / 0 > 0`, `RETURN NULL OR 1 / 0 > 0`, `RETURN CASE WHEN false THEN 1 ELSE 1 / 0 END` and `MATCH (p:Person) RETURN p.ID > 0 OR 1 / 0 > 0` are bound
+- **THEN** the first binds to the literals `true`, `false`, `1` and `1`, and each of the others fails with the divide-by-zero error
+
+#### Scenario: A null test or its complement is true
+- **WHEN** `MATCH (p:Person) RETURN p.ID IS NULL OR p.ID IS NOT NULL, p IS NOT NULL OR p IS NULL, p.ID IS NULL OR p.firstName IS NOT NULL, (p.ID + 1) IS NULL OR (p.ID + 1) IS NOT NULL` is bound
+- **THEN** the first two items are the literal `true`, the first named `OR(IS_NULL(p.ID),IS_NOT_NULL(p.ID))`, and the last two stay `OR` expressions
 
 ### Requirement: Simplification keeps the clause's aggregates
 A simplification SHALL NOT drop an aggregate of the clause: when the simplified form of a `CASE`, `AND` or `OR` contains no aggregate while the original does, the binder SHALL keep the original. Aggregates that reach the clause as scope expressions of an earlier clause do not count and simplify normally.
@@ -519,7 +527,7 @@ A `WITH` SHALL check, in order: every item has an alias (a bare variable is its 
 - **THEN** binding succeeds with two columns named `x`
 
 ### Requirement: Carried graph variables are rewritten
-After binding, each non-final part's projected node SHALL be replaced by its internal ID plus the properties a later part uses, and each projected relationship by its source, destination and own internal IDs plus its used properties. Constant items SHALL then be removed from a part without `ORDER BY` or aggregates.
+After binding, each non-final part's projected node SHALL be replaced by its internal ID plus the properties a later part uses, and each projected relationship by its source, destination and own internal IDs plus its used properties. Constant items SHALL then be removed from a part without `ORDER BY` or aggregates, unless the part is `DISTINCT` and they are all its items, which it keeps as its keys.
 
 #### Scenario: Carried node value
 - **WHEN** `MATCH (a:Person) WITH a RETURN a` is bound
@@ -532,6 +540,10 @@ After binding, each non-final part's projected node SHALL be replaced by its int
 #### Scenario: Constant item removed
 - **WHEN** `MATCH (a:Person) WITH a, 1 AS one RETURN a.ID, one` is bound
 - **THEN** the first part projects no item for `one`, and the final part returns the constant `1` as column `one`
+
+#### Scenario: A distinct part of constants keeps them
+- **WHEN** `MATCH (a:Person) WITH DISTINCT 1 AS one RETURN count(one)` and `MATCH (a:Person) WITH DISTINCT a.ID AS id, 1 AS one RETURN id, one` are bound
+- **THEN** the first part of the first projects exactly the literal `1`, and the first part of the second projects no literal
 
 ### Requirement: Optional match clauses bind like match clauses
 An `OPTIONAL_MATCH` clause SHALL bind like `MATCH`: pattern, then WHERE, then the self-loop and inline-property rewrites ANDed into the clause's own predicate. Its new variables SHALL enter the scope and names already in scope SHALL be reused. No binder error specific to optional matches SHALL exist beyond "Unsupported binder categories".

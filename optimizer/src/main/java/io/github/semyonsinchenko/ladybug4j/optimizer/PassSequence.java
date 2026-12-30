@@ -109,6 +109,7 @@ public final class PassSequence {
             Step.partial(new CountRelTableOptimizer()),
             Step.placeholder("ForeignJoinPushDownOptimizer"),
             Step.nativePass(new BoolFoldingOptimizer()),
+            Step.ladybug4j(new EmptyLimitFolding()),
             Step.nativePass(new GroupKeyPredicatePushDownOptimizer()),
             Step.partial(new FilterPushDownOptimizer()),
             Step.partial(new ProjectionPushDownOptimizer()),

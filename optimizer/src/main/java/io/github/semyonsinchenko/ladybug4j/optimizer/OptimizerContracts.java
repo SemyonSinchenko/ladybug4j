@@ -564,6 +564,15 @@ public final class OptimizerContracts {
     return List.of(
         implemented(
             "optimizer",
+            "EmptyLimitFolding",
+            "LBJ-optimizer-rule-empty-limit-folding",
+            Set.of(),
+            "Ladybug4j step, on by default, after BoolFoldingOptimizer: a LIMIT 0 (a literal or a"
+                + " parameter that is 0 at bind), with or without SKIP, and its subtree become an"
+                + " empty result of the limit's schema, so nothing below it runs; preserves"
+                + " results"),
+        implemented(
+            "optimizer",
             "UniqueKeysByMultiplicity",
             "LBJ-optimizer-rule-unique-keys-by-multiplicity",
             Set.of(),

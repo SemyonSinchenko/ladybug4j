@@ -202,7 +202,7 @@ A distinct whose plan records a skip and a limit SHALL be capped at `skip + limi
 - **THEN** with one worker it stops after its first batch, reading fewer rows than the input and reporting one early stop; with 4 the source claims fewer morsels than the input has, at least one worker stops at the cap, the distinct reports one early completion, and the result holds 1 row
 
 #### Scenario: No cap reached
-- **WHEN** a capped distinct runs over fewer distinct values than its cap, and a distinct is mapped with limit 0 and no skip
+- **WHEN** a capped distinct runs over fewer distinct values than its cap, and a distinct is mapped with limit 0 and no skip from a plan optimized without `EmptyLimitFolding`
 - **THEN** no worker stops early and the result holds every distinct value; the limit-0 distinct has no cap, its explanation shows none, and it reads its whole input
 
 #### Scenario: Early stop releases its resources

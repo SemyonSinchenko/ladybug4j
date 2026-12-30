@@ -1484,7 +1484,7 @@ public final class PhysicalMapper {
         yield register(new DummyScan(nextId(), 0, group.flat() || group.singleState()));
       }
       case LogicalOperator.TableFunctionCall call -> tableFunctionCall(call, layout);
-      case LogicalOperator.EmptyResult ignored -> register(new EmptyResult(nextId()));
+      case LogicalOperator.EmptyResult empty -> emptyResult(empty, layout);
       case LogicalOperator.Extend extend -> extend(extend, layout);
       case LogicalOperator.RecursiveExtend recursive -> recursiveExtend(recursive, layout);
       case LogicalOperator.PathPropertyProbe probe -> pathPropertyProbe(probe, layout);
@@ -3253,6 +3253,27 @@ public final class PhysicalMapper {
    * ({@code BUILD_DEPENDS_ON_PROBE}). The scan's pipeline therefore depends on the collector's.
    */
   /** The source of an in-query {@code CALL}: output column {@code i} at slot i. */
+  /** An empty source with a vector for every expression in scope of the plan it replaced. */
+  private PhysicalOperator emptyResult(LogicalOperator.EmptyResult empty, PipelineLayout layout) {
+    int[] groups = PipelineLayout.groupsInScope(empty.schema());
+    int[] chunkPositions = new int[groups.length];
+    int[][] slots = new int[groups.length][];
+    List<List<VectorLayout>> layouts = new ArrayList<>();
+    for (int g = 0; g < groups.length; g++) {
+      List<BoundExpression> expressions = empty.schema().expressionsInScope(groups[g]);
+      slots[g] = new int[expressions.size()];
+      List<VectorLayout> group = new ArrayList<>();
+      for (int e = 0; e < expressions.size(); e++) {
+        DataPos position = layout.position(expressions.get(e));
+        chunkPositions[g] = position.chunkPosition();
+        slots[g][e] = position.vectorPosition();
+        group.add(VectorLayouts.of(expressions.get(e)));
+      }
+      layouts.add(group);
+    }
+    return register(new EmptyResult(nextId(), chunkPositions, slots, layouts));
+  }
+
   private PhysicalOperator tableFunctionCall(
       LogicalOperator.TableFunctionCall call, PipelineLayout layout) {
     DataPos first = layout.position(call.columns().getFirst());
