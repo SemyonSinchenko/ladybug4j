@@ -722,11 +722,9 @@
 - id: list-lambda-multiple-variables
   intent: parsed
   query: "RETURN list_filter([1,2], (x, y) -> x > 1)"
-- id: unsupported-star-property-lookup
-  intent: unsupported
+- id: star-property-lookup
+  intent: parsed
   query: "MATCH (a:Person) RETURN a.*"
-  feature: STAR_PROPERTY_LOOKUP
-  span: ".*"
 - id: unsupported-surrogate-escape
   intent: unsupported
   query: "RETURN \"a\\uD800b\""
@@ -747,5 +745,5 @@
 - id: unsupported-first-in-source-order
   intent: unsupported
   query: "MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.*, a.ID!"
-  feature: STAR_PROPERTY_LOOKUP
-  span: ".*"
+  feature: UNARY_OPERATOR
+  span: "a.ID!"

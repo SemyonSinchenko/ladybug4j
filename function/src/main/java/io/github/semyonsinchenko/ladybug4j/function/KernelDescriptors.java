@@ -2528,6 +2528,33 @@ public final class KernelDescriptors {
             "src/expression_evaluator/pattern_evaluator.cpp",
             List.of()));
     table.add(
+        new KernelDescriptor(
+            ScalarImplementation.PROPERTIES_PACK,
+            new KernelMethod("NestedDefinitions", "propertiesPack"),
+            List.of(any),
+            struct,
+            NullRule.NEVER_NULL,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            8,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            WRITES_STRUCT,
+            "src/function/struct/struct_extract_function.cpp",
+            List.of()));
+    table.add(
+        descriptor(
+            ScalarImplementation.OFFSET,
+            new KernelMethod("NestedDefinitions", "offset"),
+            List.of(PhysicalTypeId.INTERNAL_ID),
+            PhysicalTypeId.INT64,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/function/vector_node_rel_functions.cpp"));
+    table.add(
         nestedDescriptor(
             ScalarImplementation.STRUCT_PACK,
             "structPack",
@@ -3618,7 +3645,9 @@ public final class KernelDescriptors {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(comparison + " is not a comparison");
     };
   }

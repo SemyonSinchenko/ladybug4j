@@ -34,6 +34,10 @@ class RewriteFunctionSetTest {
                     List.of(LogicalTypeId.REL),
                     List.of(LogicalTypeId.STRUCT)))),
         set);
+    // Native rowid_function.cpp: ROWID over (NODE) and (REL).
+    assertEquals(
+        List.of(List.of(LogicalTypeId.NODE), List.of(LogicalTypeId.REL)),
+        REGISTRY.rewrite("rowid").orElseThrow().overloads());
     // Native label_function.cpp: LABEL over the same three types, and LABELS its alias.
     for (String label : List.of("label", "labels")) {
       assertEquals(
@@ -44,7 +48,7 @@ class RewriteFunctionSetTest {
           REGISTRY.rewrite(label).orElseThrow().overloads());
     }
     assertEquals(
-        List.of("ID", "LABEL", "LABELS", "LENGTH", "COST"),
+        List.of("ID", "LABEL", "LABELS", "LENGTH", "COST", "ROWID"),
         REGISTRY.rewriteSets().stream().map(RewriteFunctionSet::name).toList());
     assertEquals(Optional.empty(), REGISTRY.rewrite("start_node"));
   }

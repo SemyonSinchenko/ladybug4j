@@ -55,6 +55,22 @@ public final class NestedKernels {
     return structPack(arguments, out, position);
   }
 
+  /**
+   * The one-argument {@code PROPERTIES}: null where operand 0 is null, else a struct whose field
+   * {@code i} is operand {@code i + 1} at {@code position}, null fields included.
+   */
+  public static boolean propertiesPack(ArgumentAccess arguments, StructWriter out, int position) {
+    if (!arguments.access(0).view().isValid(arguments.row(0, position))) {
+      return false;
+    }
+    out.begin(position);
+    for (int i = 1; i < arguments.count(); i++) {
+      out.writeField(i - 1, arguments.access(i), arguments.row(i, position), position);
+    }
+    out.end(position);
+    return true;
+  }
+
   /** The selected field of the valid struct at {@code row}, null included. */
   public static boolean structExtract(ValueAccess struct, int row, ValueWriter out, int position) {
     VectorView field = struct.selected();

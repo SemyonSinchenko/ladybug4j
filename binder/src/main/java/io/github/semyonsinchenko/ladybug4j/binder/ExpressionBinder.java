@@ -118,7 +118,7 @@ final class ExpressionBinder {
       expression =
           switch (parsed) {
             case ParsedOperatorExpression operator -> bindOperator(operator);
-            case ParsedFunctionExpression function -> bindFunction(function);
+            case ParsedFunctionExpression function -> bindFunctionOrComprehension(function);
             case ParsedPropertyExpression property -> bindProperty(property);
             case ParsedLiteralExpression literal -> bindLiteral(literal);
             case ParsedVariableExpression variable -> bindVariable(variable);
@@ -140,6 +140,39 @@ final class ExpressionBinder {
       return foldOrDefer(expression);
     }
     return expression;
+  }
+
+  /**
+   * A list literal shaped like a pattern comprehension, {@code [(a)-->(b) | b.name]}: an element
+   * that is a top-level {@code |} whose left operand is written {@code (…)-…-(…)}. Native has no
+   * pattern comprehension and parses it as a list literal over {@code |} and arithmetic, whose
+   * pattern variables are not in scope.
+   */
+  private static final java.util.regex.Pattern PATTERN_COMPREHENSION =
+      java.util.regex.Pattern.compile(
+          "\\(.*\\)\\s*<?-.*-\\s*>?\\s*\\(.*\\)", java.util.regex.Pattern.DOTALL);
+
+  /**
+   * {@link #bindFunction}, except that a list literal shaped like a pattern comprehension that
+   * fails to bind reports pattern comprehension as unsupported instead of native's misleading
+   * binder error. A list literal that binds is unaffected.
+   */
+  private BoundExpression bindFunctionOrComprehension(ParsedFunctionExpression function) {
+    if (!function.functionName().equals("LIST_CREATION")) {
+      return bindFunction(function);
+    }
+    try {
+      return bindFunction(function);
+    } catch (BinderException failure) {
+      for (ParsedExpression element : function.children()) {
+        if (element instanceof ParsedFunctionExpression or
+            && or.functionName().equals("BITWISE_OR")
+            && PATTERN_COMPREHENSION.matcher(or.children().getFirst().rawName()).matches()) {
+          throw UnsupportedExpressions.reject("pattern comprehension: " + function.rawName());
+        }
+      }
+      throw failure;
+    }
   }
 
   /** A folding error and the unfolded expression it came from. */
@@ -914,6 +947,7 @@ final class ExpressionBinder {
       case "LABEL", "LABELS" -> bindLabelRewrite(children.get(0), parsed);
       case "LENGTH" -> bindLengthRewrite(children, parsed);
       case "COST" -> bindCostRewrite(children.get(0), parsed);
+      case "ROWID" -> bindRowIdRewrite(children.get(0), parsed);
       // A registered set without a binder is a programming error, so fail deterministically.
       default -> throw new IllegalStateException("no rewrite binder for " + set.name());
     };
@@ -1199,8 +1233,7 @@ final class ExpressionBinder {
       }
     }
     if (name.equals("PROPERTIES") && children.size() == 1) {
-      // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
-      UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
+      return bindPropertiesPack(children.getFirst(), parsed);
     }
     if (name.equals("TIMESTAMP")) {
       return bindTimestampFunction(overload, children, parsed);
@@ -2093,8 +2126,152 @@ final class ExpressionBinder {
         : message.substring(0, at) + complete + message.substring(at + ids.length());
   }
 
+  /**
+   * Native {@code bindPropertyStarExpression}, which only a projection list reaches: a pattern node
+   * or relationship expands to its properties without {@code _ID}, and any other node, relationship
+   * or struct value to one {@code STRUCT_EXTRACT} per field of its type.
+   */
+  List<BoundExpression> bindPropertyStar(ParsedPropertyExpression parsed) {
+    BoundExpression child = bind(parsed.child());
+    List<BoundExpression> expanded = new ArrayList<>();
+    if (child instanceof RelExpression rel && rel.isRecursive()) {
+      UnsupportedExpressions.reject(
+          "star property lookup over a recursive relationship: " + parsed.rawName());
+    }
+    if (isPattern(child)) {
+      for (PropertyExpression property : patternProperties(child)) {
+        expanded.add(nodeOrRelProperty(child, property.propertyName(), parsed.span()));
+      }
+      return expanded;
+    }
+    LogicalTypeId type = child.type().id();
+    if (type != LogicalTypeId.NODE && type != LogicalTypeId.REL && type != LogicalTypeId.STRUCT) {
+      throw new BinderException(
+          BINDER
+              + "Cannot bind property for expression "
+              + child.render()
+              + " with type "
+              + child.expressionType().name()
+              + ".",
+          parsed.span());
+    }
+    for (LogicalType.StructField field : CastRules.fields(child.type())) {
+      expanded.add(bindStructExtract(child, field.name(), null, parsed.span()));
+    }
+    return expanded;
+  }
+
+  /**
+   * A pattern node's or relationship's properties a star or {@code PROPERTIES} reads: all but
+   * {@code _ID}.
+   */
+  private static List<PropertyExpression> patternProperties(BoundExpression pattern) {
+    List<PropertyExpression> properties =
+        pattern instanceof NodeExpression node
+            ? node.properties()
+            : ((RelExpression) pattern).properties();
+    List<PropertyExpression> visible = new ArrayList<>(properties.size());
+    for (PropertyExpression property : properties) {
+      if (!upper(property.propertyName()).equals(PropertyExpression.INTERNAL_ID)) {
+        visible.add(property);
+      }
+    }
+    return visible;
+  }
+
+  /**
+   * Native's one-argument {@code PROPERTIES(value)}: a struct of the value's fields that are not
+   * internal, null where the value is null. A pattern node or relationship gives its properties
+   * without {@code _ID} (the fields of its star) and decides nullness by its internal ID; any other
+   * node, relationship or struct value gives {@code STRUCT_EXTRACT} of each field and decides
+   * nullness by itself. An untyped {@code NULL} crashes native and is unsupported.
+   */
+  private BoundExpression bindPropertiesPack(
+      BoundExpression child, ParsedFunctionExpression parsed) {
+    List<BoundExpression> operands = new ArrayList<>();
+    List<LogicalType.StructField> fields = new ArrayList<>();
+    if (isPattern(child)) {
+      operands.add(internalId(child));
+      for (PropertyExpression property : patternProperties(child)) {
+        PropertyExpression bound = nodeOrRelProperty(child, property.propertyName(), parsed.span());
+        operands.add(bound);
+        fields.add(new LogicalType.StructField(property.propertyName(), bound.type()));
+      }
+    } else {
+      LogicalTypeId type = child.type().id();
+      if (type != LogicalTypeId.NODE && type != LogicalTypeId.REL && type != LogicalTypeId.STRUCT) {
+        UnsupportedBuiltin.reject("PROPERTIES over " + child.type() + ": " + parsed.rawName());
+      }
+      operands.add(child);
+      for (LogicalType.StructField field : CastRules.fields(child.type())) {
+        if (INTERNAL_FIELDS.contains(upper(field.name()))) {
+          continue;
+        }
+        BoundExpression extracted = bindStructExtract(child, field.name(), null, parsed.span());
+        operands.add(extracted);
+        fields.add(new LogicalType.StructField(field.name(), extracted.type()));
+      }
+    }
+    LogicalType result = LogicalType.struct(fields);
+    if (!TypeAdmission.isQueryAdmitted(result)) {
+      UnsupportedTypes.reject("PROPERTIES returning " + result + ": " + parsed.rawName());
+    }
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION,
+        FunctionRegistry.PROPERTIES_PACK,
+        operands,
+        result,
+        operands.getFirst().nullable(),
+        null,
+        parsed.span(),
+        null,
+        "PROPERTIES(" + child.render() + ")");
+  }
+
+  /**
+   * Native {@code StructPropertiesFunction}'s internal fields, which the one-argument {@code
+   * PROPERTIES} leaves out (upper-cased; native compares them case-insensitively).
+   */
+  private static final Set<String> INTERNAL_FIELDS =
+      Set.of(
+          "_ID",
+          "_LABEL",
+          "_SRC",
+          "_DST",
+          "_DIRECTION",
+          "_LENGTH",
+          "_NODES",
+          "_RELS",
+          "PLACE_HOLDER");
+
+  /**
+   * Native {@code RowIDFunction::rewriteFunc}: {@code OFFSET} of a pattern's internal ID, or of the
+   * {@code _ID} field of another node or relationship value.
+   */
+  private BoundExpression bindRowIdRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
+    BoundExpression id =
+        isPattern(child) && !state.bindOrderByAfterAggregate
+            ? internalId(child)
+            : bindStructExtract(child, PropertyExpression.INTERNAL_ID, null, parsed.span());
+    return offsetOf(id, null, parsed.span());
+  }
+
+  /** {@code OFFSET(id)} under {@code alias}, matched against the registered overload. */
+  private BoundExpression offsetOf(BoundExpression id, String alias, SourceSpan span) {
+    List<BoundExpression> children = List.of(id);
+    FunctionOverload overload =
+        matchScalar(state.registry.lookup("OFFSET").orElseThrow(), children, span);
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION, overload, children, LogicalType.INT64, id.nullable(), alias, span);
+  }
+
   /** Native {@code bindPropertyExpression}. */
   private BoundExpression bindProperty(ParsedPropertyExpression parsed) {
+    if (parsed.isStar()) {
+      throw new BinderException(
+          BINDER + "Cannot bind " + parsed.rawName() + " as a single property expression.",
+          parsed.span());
+    }
     BoundExpression child = bind(parsed.child());
     LogicalTypeId childType = child.type().id();
     if (childType != LogicalTypeId.NODE
@@ -2111,6 +2288,11 @@ final class ExpressionBinder {
     }
     if (state.bindOrderByAfterAggregate || !isPattern(child)) {
       return bindStructExtract(child, parsed.propertyName(), parsed.rawName(), parsed.span());
+    }
+    if (upper(parsed.propertyName()).equals("ROWID")) {
+      // Native bindNodeOrRelPropertyExpression: OFFSET of the internal ID, aliased "a.rowid".
+      return offsetOf(
+          internalId(child), child.render() + "." + parsed.propertyName(), parsed.span());
     }
     if (upper(parsed.propertyName()).equals(PropertyExpression.INTERNAL_ID)) {
       throw new BinderException(

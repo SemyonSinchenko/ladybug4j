@@ -79,7 +79,14 @@ final class ListReference {
         && implementation != ScalarImplementation.ARRAY_VALUE
         && implementation != ScalarImplementation.STRUCT_PACK
         && implementation != ScalarImplementation.UNION_VALUE
+        && implementation != ScalarImplementation.PROPERTIES_PACK
         && arguments.contains(null)) {
+      return null;
+    }
+    // The one-argument PROPERTIES reads only the nullness of its first operand, a node's or
+    // relationship's internal ID or the value itself, so a valid one stands in as a BOOL.
+    boolean properties = implementation == ScalarImplementation.PROPERTIES_PACK;
+    if (properties && arguments.getFirst() == null) {
       return null;
     }
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
@@ -90,11 +97,13 @@ final class ListReference {
       chunk.selectAll(1);
       List<ValueAccess> accesses = new ArrayList<>();
       for (int i = 0; i < arguments.size(); i++) {
-        LogicalType type = function.children().get(i).type();
+        boolean stand = properties && i == 0;
+        LogicalType type = stand ? LogicalType.BOOL : function.children().get(i).type();
         ValueVector vector =
             NestedTestValues.vector(
                 type.id() == LogicalTypeId.ANY ? LogicalType.BOOL : type,
-                java.util.Collections.singletonList(toVector(arguments.get(i))),
+                java.util.Collections.singletonList(
+                    stand ? Boolean.TRUE : toVector(arguments.get(i))),
                 chunk.state(),
                 governor,
                 scope);
@@ -327,6 +336,18 @@ final class ListReference {
         owned.add(writer);
         writer.bind(out);
         NestedDefinitions.structPack(access, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case PROPERTIES_PACK -> {
+        ArgumentAccess access = new ArgumentAccess(a.toArray(new ValueAccess[0]));
+        for (int i = 0; i < a.size(); i++) {
+          access.mapRows(i, false, 0);
+        }
+        StructWriter writer = new StructWriter(out.layout(), governor);
+        owned.add(writer);
+        writer.bind(out);
+        NestedDefinitions.propertiesPack(access, writer, 0);
         writer.finish();
         return OUTPUT;
       }

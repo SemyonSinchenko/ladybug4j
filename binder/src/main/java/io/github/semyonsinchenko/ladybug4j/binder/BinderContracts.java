@@ -95,8 +95,8 @@ public final class BinderContracts {
               + " diagnostic; node and relationship values inside other values or list functions"
               + " other than COLLECT and membership, or with a property that is unreadable, has no"
               + " common type, or is declared with a different type by one bound table fail with"
-              + " the unsupported-types diagnostic; the one-argument properties() and the"
-              + " named-path cost() stay unsupported built-ins; path values with conflicting field"
+              + " the unsupported-types diagnostic; the named-path cost() stays an unsupported"
+              + " built-in; path values with conflicting field"
               + " types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph"
               + " lists and graph values that are not pattern variables fail with the"
               + " unsupported-types diagnostic; quantifier predicates that do not use their"
@@ -421,16 +421,22 @@ public final class BinderContracts {
           "RecursivePath",
           "LBJ-binder-recursive-path",
           PLAN,
-          "named path and recursive relationship values as complete"
-              + " RECURSIVE_REL types: intermediate nodes only for a recursive relationship, the"
-              + " native field union for a named path, comprehension projection lists, NODES,"
-              + " RELS, IS_TRAIL, IS_ACYCLIC, two-argument PROPERTIES and the quantifiers over"
-              + " their lists, undirected segments with each relationship's stored endpoints;"
-              + " conflicting field types are unsupported"
-              + " types; paths and graph values are never compared, ordered, grouped or"
-              + " deduplicated; one-argument PROPERTIES, START_NODE and END_NODE are unsupported"
-              + " builtins; COST of an unweighted recursive relationship fails with native's binder"
-              + " error");
+          "named path and recursive relationship values as complete RECURSIVE_REL types:"
+              + " intermediate nodes only for a recursive relationship, the native field union for"
+              + " a named path, comprehension projection lists, NODES, RELS, IS_TRAIL, IS_ACYCLIC,"
+              + " two-argument PROPERTIES and the quantifiers over their lists, undirected segments"
+              + " with each relationship's stored endpoints; conflicting field types are"
+              + " unsupported types; paths and graph values are never compared, ordered, grouped or"
+              + " deduplicated; START_NODE and END_NODE are unsupported builtins; one-argument"
+              + " PROPERTIES of a node, relationship or struct value is a struct of its fields"
+              + " without the internal ones, null where the value is null (an untyped NULL"
+              + " argument, which crashes native, is an unsupported builtin); a property star a.*"
+              + " in a RETURN or WITH list expands to a pattern's properties without _ID, or to"
+              + " STRUCT_EXTRACT of every field of another value, and fails with native's binder"
+              + " errors elsewhere; ROWID and x.rowid bind as OFFSET of the internal ID; a list"
+              + " literal shaped like a pattern comprehension that fails to bind fails with the"
+              + " unsupported-expressions diagnostic; COST of an unweighted recursive relationship"
+              + " fails with native's binder error");
 
   /** Parsed operators and expression forms outside the subset. */
   public static final SupportEntry UNSUPPORTED_EXPRESSIONS =

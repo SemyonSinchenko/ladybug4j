@@ -491,7 +491,9 @@ final class TemporalFolder {
           MONTH_NAME,
           INTERVAL_TO_TEXT,
           FORMAT_LOCAL,
-          FORMAT_INSTANT ->
+          FORMAT_INSTANT,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalStateException(implementation + " is not folded here");
     };
   }

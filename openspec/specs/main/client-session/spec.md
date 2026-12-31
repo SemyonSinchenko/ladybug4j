@@ -520,3 +520,10 @@ An adaptively re-planned result SHALL list its plan versions in order: the initi
 #### Scenario: Versions of a split query
 - **WHEN** the top-forum query and a query with two one-row parts in a row run with adaptive plans on and off
 - **THEN** with adaptive plans the first lists three versions (the initial plan, the prefix of part 2, the re-planned rest) and its rendered profile starts with the initial plan's version, the second lists five (the initial plan, the first prefix, the first rest not run, the second prefix, the second rest), and without adaptive plans neither lists a version
+
+### Requirement: One statement per query
+A connection and a session SHALL prepare and run exactly one statement per query text; a trailing `;` is allowed. Input that parses into several statements SHALL fail after parsing and before binding with the unsupported feature `LBJ-main-multi-statement`, which the session reports as its code, never as `LBJ-client-internal`. Native runs such input statement by statement; running several statements is not supported yet.
+
+#### Scenario: Several statements
+- **WHEN** `RETURN 1; RETURN 2;` is prepared on a connection and through a session
+- **THEN** the connection throws `UnsupportedFeatureException` with `LBJ-main-multi-statement`, the session a client error with that code, and `RETURN 1;` still prepares

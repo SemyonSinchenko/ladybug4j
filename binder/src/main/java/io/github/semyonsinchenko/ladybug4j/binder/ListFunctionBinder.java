@@ -297,7 +297,9 @@ final class ListFunctionBinder {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(implementation + " is not a list function");
     };
   }

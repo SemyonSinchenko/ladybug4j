@@ -55,7 +55,7 @@ class ParserContractsTest {
     // (RECURSIVE_RELATIONSHIP), 80 (ARITHMETIC_OPERATOR), 82 (BITWISE_OPERATOR), 87
     // (CASE_EXPRESSION), 88 (CAST), 89
     // (PARAMETER), 90 (SUBQUERY) and 91 (PATTERN_EXPRESSION) are retired; none is reused.
-    Set<Integer> retired = Set.of(40, 41, 42, 43, 51, 61, 80, 82, 87, 88, 89, 90, 91);
+    Set<Integer> retired = Set.of(40, 41, 42, 43, 51, 61, 80, 82, 87, 88, 89, 90, 91, 95);
     assertTrue(codes.stream().noneMatch(retired::contains));
     Set<String> retiredNames =
         Set.of(
@@ -69,13 +69,13 @@ class ParserContractsTest {
             "RECURSIVE_RELATIONSHIP",
             "UNWIND",
             "UNION",
-            "REGEX_MATCH");
+            "REGEX_MATCH",
+            "STAR_PROPERTY_LOOKUP");
     for (UnsupportedSyntax feature : UnsupportedSyntax.values()) {
       assertTrue(!retiredNames.contains(feature.name()), feature.name());
     }
     assertEquals(81, UnsupportedSyntax.UNARY_OPERATOR.stableCode());
-    assertEquals(95, UnsupportedSyntax.STAR_PROPERTY_LOOKUP.stableCode());
     assertEquals(96, UnsupportedSyntax.INVALID_UNICODE_ESCAPE.stableCode());
-    assertEquals(32, UnsupportedSyntax.values().length);
+    assertEquals(31, UnsupportedSyntax.values().length);
   }
 }

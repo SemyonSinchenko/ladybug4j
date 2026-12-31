@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
@@ -155,7 +156,8 @@ final class ProjectionBinder {
   /**
    * Native {@code bindProjectionList}: binds each item with {@code bindingProjectionList} set, so
    * an aggregate that collides with the scope gets a fresh unique name. A star expands to the scope
-   * expressions in insertion order under their scope names.
+   * expressions in insertion order under their scope names, and a property star {@code a.*} to
+   * {@link ExpressionBinder#bindPropertyStar}'s expressions without aliases.
    */
   private ProjectionList bindProjectionList(ProjectionBody body, ProjectionKind kind) {
     Map<String, String> outerAggregateNames = state.projectionAggregateNames;
@@ -185,6 +187,18 @@ final class ProjectionBinder {
             }
           }
           case EXPRESSION -> {
+            if (item.requireExpression() instanceof ParsedPropertyExpression property
+                && property.isStar()) {
+              // Native rewrites a property star into its expansion; an AS on it is ignored, and
+              // each expanded item has no alias.
+              for (BoundExpression expanded : expressions.bindPropertyStar(property)) {
+                projection.add(expanded);
+                aliases.add("");
+                parsedItems.add(null);
+                spans.add(item.span());
+              }
+              continue;
+            }
             BoundExpression expression = expressions.bind(item.requireExpression());
             if (item.alias().isPresent()
                 && expression instanceof AggregateFunctionExpression aggregate

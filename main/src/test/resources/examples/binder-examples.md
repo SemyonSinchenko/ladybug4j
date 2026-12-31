@@ -93,6 +93,6 @@ MATCH (p:Person) RETURN collect(p.firstName)
 <!-- expect: bound COLLECT(p.firstName):STRING[] -->
 
 ```cypher
-MATCH (p:Person) RETURN properties(p)
+MATCH (p:Person) RETURN offset(id(p))
 ```
-<!-- expect: unsupported LBJ-function-unsupported-builtin -->
+<!-- expect: bound OFFSET(p._ID):INT64 -->

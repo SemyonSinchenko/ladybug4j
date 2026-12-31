@@ -872,10 +872,11 @@ final class Transformer {
       CypherParser.OC_PropertyOrLabelsExpressionContext ctx) {
     ParsedExpression result = transformAtom(ctx.oC_Atom());
     for (CypherParser.OC_PropertyLookupContext lookup : ctx.oC_PropertyLookup()) {
-      if (lookup.STAR() != null) {
-        throw unsupported(UnsupportedSyntax.STAR_PROPERTY_LOOKUP, lookup);
-      }
-      String key = transformSymbolicName(lookup.oC_PropertyKeyName().oC_SymbolicName());
+      // Native createPropertyExpression: a star lookup's key is InternalKeyword::STAR.
+      String key =
+          lookup.STAR() != null
+              ? ParsedPropertyExpression.STAR
+              : transformSymbolicName(lookup.oC_PropertyKeyName().oC_SymbolicName());
       result =
           new ParsedPropertyExpression(
               key,

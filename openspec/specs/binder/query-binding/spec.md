@@ -871,3 +871,59 @@ The binder SHALL bind `size(s) = 0` and `0 = size(s)` over a `STRING` operand `s
 #### Scenario: Other size comparisons stay calls
 - **WHEN** `MATCH (p:Person) WHERE size(p.firstName) = 1 RETURN p.ID` is bound
 - **THEN** the predicate compares the `size` call with the literal
+
+### Requirement: Property star expansion
+A property star `x.*` SHALL expand only as an item of a `RETURN` or `WITH` projection list, at its position, as native `bindProjectionList` does. A node or relationship pattern variable SHALL expand to its property expressions in the variable's property order (the union of its tables' properties, as `MATCH (a)` binds them) without `_ID`, each named by its rendering (`a.name`). Any other `NODE`, `REL` or `STRUCT` value SHALL expand to `STRUCT_EXTRACT(x, field)` for every field of its type, named `STRUCT_EXTRACT(x,field)`. Expanded items SHALL have no alias: an `AS` on the star is ignored, and a `WITH` star fails the alias check. Aggregation, `DISTINCT` and `ORDER BY` treat the expanded items as written items. A star over another kind of expression SHALL fail with a binder error naming the expression and its expression type; a star anywhere else SHALL fail with a binder error that it cannot bind as a single property expression. A star over a recursive relationship SHALL fail with `LBJ-binder-unsupported-expressions`.
+
+#### Scenario: Pattern star
+- **WHEN** `MATCH (a:Person) RETURN a.*` and `MATCH (a) RETURN a.*` run over `Person(name STRING, age INT64)` and `City(id INT64, label STRING)`
+- **THEN** the columns are `a.name, a.age`, and `a.name, a.age, a.id, a.label` with null where a row's table lacks the property
+
+#### Scenario: Star in place
+- **WHEN** `MATCH (a:Person) RETURN count(*), a.*` and `MATCH (a:Person) RETURN a.* AS x` run
+- **THEN** the columns are `COUNT_STAR(), a.name, a.age` with one row per person, and `a.name, a.age`
+
+#### Scenario: Struct star
+- **WHEN** `WITH {x: 1, y: 'b'} AS s RETURN s.*` runs
+- **THEN** the columns are `STRUCT_EXTRACT(s,x)` and `STRUCT_EXTRACT(s,y)` with the row `1, b`
+
+#### Scenario: Star errors
+- **WHEN** `MATCH (a:Person) WITH a.* RETURN 1`, `WITH 1 AS one RETURN one.*`, `MATCH (a:Person) RETURN a.name.*` and `MATCH (a:Person) WHERE a.* IS NULL RETURN a` are bound
+- **THEN** each fails with a binder error: the `WITH` alias check, `one` with type `LITERAL`, `a.name` with type `PROPERTY`, and `a.*` as a single property expression
+
+### Requirement: One-argument properties
+`properties(x)` with one argument SHALL match the overloads `(NODE)`, `(REL)` and `(STRUCT)`, keeping native's argument-mismatch error, and SHALL bind as the internal `PROPERTIES_PACK` call named `PROPERTIES(<x>)`: a `STRUCT` of the value's fields without the internal ones (`_ID`, `_LABEL`, `_SRC`, `_DST`, `_DIRECTION`, `_LENGTH`, `_NODES`, `_RELS`, `PLACE_HOLDER`), null where `x` is null. For a pattern variable the fields are the properties of its star, read from their columns, and nullness follows its internal ID; for another value they are its `STRUCT_EXTRACT` fields and nullness follows the value. An untyped `NULL` argument, which crashes native, SHALL fail with `LBJ-function-unsupported-builtin`.
+
+#### Scenario: Properties of a node, a relationship and a struct
+- **WHEN** `MATCH (a:Person) RETURN properties(a)`, `MATCH ()-[r]->() RETURN properties(r)` and `RETURN properties({x: 1, y: 'b'})` run
+- **THEN** the columns are `PROPERTIES(a)` typed `STRUCT(name STRING, age INT64)`, `PROPERTIES(r)` typed `STRUCT(since INT64)`, and `PROPERTIES(STRUCT_PACK(1,b))` with the value `{x: 1, y: b}`
+
+#### Scenario: Properties of a missing optional node
+- **WHEN** `OPTIONAL MATCH (a:Person {name: 'Zed'}) RETURN properties(a)` runs and no person matches
+- **THEN** the one row holds null
+
+#### Scenario: Properties argument errors
+- **WHEN** `RETURN properties()` and `MATCH p = (a)-[r]->(b) RETURN properties(p)` are bound
+- **THEN** each fails with the argument-mismatch binder error naming `PROPERTIES`
+
+### Requirement: Offset and row ID
+`offset(id)` SHALL bind over an `INTERNAL_ID` argument as the `OFFSET` kernel, `INT64`, null where the ID is null; another argument type SHALL fail with the argument-mismatch binder error. `rowid(x)` SHALL match `(NODE)` and `(REL)` and rewrite to `OFFSET` of a pattern's internal ID, or of `STRUCT_EXTRACT(x, '_ID')` for another value, named `OFFSET(<id>)`. The property `x.rowid` of a pattern variable, in any letter case, SHALL bind as the same `OFFSET` call under the alias `x.rowid`, before any property lookup.
+
+#### Scenario: Offsets
+- **WHEN** `MATCH (a:Person) RETURN offset(id(a)), a.rowid, rowid(a)` runs over two persons
+- **THEN** the columns are `OFFSET(a._ID)`, `a.rowid` and `OFFSET(a._ID)`, and each row holds the person's offset, `0` and `1`, three times
+
+#### Scenario: Offset errors
+- **WHEN** `RETURN offset(1)` is bound
+- **THEN** it fails with the argument-mismatch binder error naming `OFFSET`
+
+### Requirement: Pattern comprehension diagnostic
+A list literal that fails to bind with a binder error, and has an element that is a top-level `|` whose left operand's source text has the shape `(…)-…-(…)`, SHALL fail with `LBJ-binder-unsupported-expressions` naming pattern comprehension instead. Native has no pattern comprehension and parses `[(a)-->(b) | b.name]` as a list literal over `|` and arithmetic; a list literal of that shape that binds SHALL keep its value.
+
+#### Scenario: Pattern comprehension
+- **WHEN** `MATCH (a:Person) RETURN [(a)-->(b) | b.name]` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming pattern comprehension
+
+#### Scenario: Arithmetic of the same shape
+- **WHEN** `RETURN [(1)--(2) | 4]` runs
+- **THEN** it returns `[7]`
