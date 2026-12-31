@@ -89,6 +89,12 @@ final class GraphPatternBinder {
   }
 
   private QueryGraphState bindPatternElementIn(PatternElement element, boolean optional) {
+    // A path name already in scope cannot name another path (openCypher's VariableAlreadyBound);
+    // native silently keeps the earlier binding.
+    if (element.pathName().isPresent() && state.scope.contains(element.pathName().get())) {
+      throw new BinderException(
+          BINDER + "Variable " + element.pathName().get() + " already exists.", element.span());
+    }
     QueryGraphState graph = new QueryGraphState();
     NodeState left = bindQueryNode(element.firstNode(), graph, optional);
     List<BoundExpression> nodeAndRels = new ArrayList<>();
@@ -388,7 +394,13 @@ final class GraphPatternBinder {
             expressions.combineAnd(relPredicate, expressions.equality(lhs, rhs, pattern.span()));
       }
       if (details.where().isPresent()) {
-        BoundExpression where = expressions.bindWhere(details.where().get());
+        BoundExpression where;
+        state.recursiveStepVariables = Set.of(node.uniqueName, comprehensionRel.uniqueName);
+        try {
+          where = expressions.bindWhere(details.where().get());
+        } finally {
+          state.recursiveStepVariables = Set.of();
+        }
         for (BoundExpression conjunct : splitOnAnd(where)) {
           Set<String> dependent = dependentVariables(conjunct);
           boolean dependsOnNode = dependent.contains(node.uniqueName);

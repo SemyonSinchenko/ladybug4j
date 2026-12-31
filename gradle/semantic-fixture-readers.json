@@ -615,6 +615,11 @@
       "reason": "native shell text, schema and errors of graph-values-db queries"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.MultiStatementTest",
+      "storage": "api-over-file",
+      "reason": "Connection and ClientSession rejection of several statements over an open database"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.ListResultExportTest",
       "storage": "api-over-file",
       "reason": "LIST export and native list column decode against stored values"
@@ -633,6 +638,11 @@
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.NestedRelValueCompatibilityTest",
       "area": "end-to-end query set",
       "reason": "native shell text of nested-rel-db relationship property queries"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.UpstreamLayoutCompatibilityTest",
+      "area": "end-to-end query set",
+      "reason": "liblbug value text of constant-dictionary-db and deleted-prefix-db queries"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.NativeValueTextTimestampTest",

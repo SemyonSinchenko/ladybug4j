@@ -360,7 +360,7 @@ class AbsentPropertyScanTest {
   }
 
   @Test
-  void aMultiTableNodeScanFailsOnAConflictingSlotLayout() {
+  void aMultiTableNodeScanOverConflictingLayoutsIsUnsupported() {
     LogicalPlan plan = fixture.optimize("MATCH (n:P:Q) RETURN n.name");
     PhysicalMapper.map(plan, fixture.storage);
     NodeTableSource q = fixture.storage.nodeTables().get(nodeTableId("Q"));
@@ -368,12 +368,12 @@ class AbsentPropertyScanTest {
         withNodeTable(
             "Q",
             new ConflictingNodeLayout(q, columnNamed(q, "name"), VectorLayout.fixedWidth(8, true)));
-    IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> PhysicalMapper.map(plan, conflicting));
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class, () -> PhysicalMapper.map(plan, conflicting));
+    assertEquals("LBJ-processor-scan-node-table", failure.diagnosticId());
     assertTrue(
-        failure.getMessage().startsWith("multi-table node scan: ")
-            && failure.getMessage().endsWith(" to a different vector layout than the other tables"),
-        failure.getMessage());
+        failure.getMessage().contains("stored with another physical type"), failure.getMessage());
   }
 
   /** A relationship scan reporting {@code layout} for every slot that projects {@code column}. */

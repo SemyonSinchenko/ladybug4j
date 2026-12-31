@@ -64,4 +64,4 @@ BEGIN TRANSACTION
 ```cypher
 MATCH (a:Person) RETURN a.*
 ```
-<!-- expect: unsupported STAR_PROPERTY_LOOKUP ".*" -->
+<!-- expect: parsed 1 -->

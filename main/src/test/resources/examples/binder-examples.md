@@ -58,9 +58,9 @@ MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID
 <!-- expect: binder-error Cannot evaluate expression with type AGGREGATE_FUNCTION. -->
 
 ```cypher
-MATCH (p:Person) RETURN all(x IN [1] WHERE p.ID > 1)
+MATCH (p:Person) RETURN [{a: p.ID}, {b: 2}]
 ```
-<!-- expect: unsupported LBJ-binder-unsupported-expressions -->
+<!-- expect: unsupported LBJ-binder-unsupported-casts -->
 
 ```cypher
 MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID
@@ -93,6 +93,6 @@ MATCH (p:Person) RETURN collect(p.firstName)
 <!-- expect: bound COLLECT(p.firstName):STRING[] -->
 
 ```cypher
-MATCH (p:Person) RETURN properties(p)
+MATCH (p:Person) RETURN offset(id(p))
 ```
-<!-- expect: unsupported LBJ-function-unsupported-builtin -->
+<!-- expect: bound OFFSET(p._ID):INT64 -->

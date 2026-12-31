@@ -91,6 +91,7 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-main-arrow-export-type": UnsupportedFeatureError,
     "LBJ-main-client-parameter-types": UnsupportedFeatureError,
     "LBJ-main-ddl-execution": UnsupportedFeatureError,
+    "LBJ-main-multi-statement": UnsupportedFeatureError,
     "LBJ-main-write-path": UnsupportedFeatureError,
     "LBJ-parser-unsupported-clauses": UnsupportedFeatureError,
     "LBJ-parser-unsupported-expressions": UnsupportedFeatureError,

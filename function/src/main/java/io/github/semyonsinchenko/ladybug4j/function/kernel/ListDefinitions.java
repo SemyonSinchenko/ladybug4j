@@ -20,24 +20,48 @@ public final class ListDefinitions {
 
   private ListDefinitions() {}
 
-  /** {@code ALL}: native {@code allHandler} over the true count and the list size. */
-  public static boolean all(long trues, long size) {
+  // The quantifiers over a parent's counts of true and null bodies and its list size, three-valued
+  // beyond native (upstream #1769): each value holds when its {@code ...Known} is true, and the
+  // result is null otherwise. Native counts a null body as false.
+
+  /** {@code ALL}: true when every body is true. */
+  public static boolean all(long trues, long nulls, long size) {
     return trues == size;
   }
 
-  /** {@code ANY}: native {@code anyHandler}. */
-  public static boolean any(long trues, long size) {
+  /** Whether {@code ALL} is known: no body is null, or one is false. */
+  public static boolean allKnown(long trues, long nulls, long size) {
+    return nulls == 0 || trues + nulls < size;
+  }
+
+  /** {@code ANY}: true when a body is true. */
+  public static boolean any(long trues, long nulls, long size) {
     return trues > 0;
   }
 
-  /** {@code NONE}: native {@code noneHandler}. */
-  public static boolean none(long trues, long size) {
+  /** Whether {@code ANY} is known: a body is true, or none is null. */
+  public static boolean anyKnown(long trues, long nulls, long size) {
+    return trues > 0 || nulls == 0;
+  }
+
+  /** {@code NONE}: true when no body is true. */
+  public static boolean none(long trues, long nulls, long size) {
     return trues == 0;
   }
 
-  /** {@code SINGLE}: native {@code singleHandler}. */
-  public static boolean single(long trues, long size) {
+  /** Whether {@code NONE} is known: a body is true, or none is null. */
+  public static boolean noneKnown(long trues, long nulls, long size) {
+    return trues > 0 || nulls == 0;
+  }
+
+  /** {@code SINGLE}: true when exactly one body is true. */
+  public static boolean single(long trues, long nulls, long size) {
     return trues == 1;
+  }
+
+  /** Whether {@code SINGLE} is known: two bodies are true, or none is null. */
+  public static boolean singleKnown(long trues, long nulls, long size) {
+    return trues > 1 || nulls == 0;
   }
 
   public static long size(ValueAccess list, int row) {
@@ -63,34 +87,66 @@ public final class ListDefinitions {
     return ListKernels.slice(list, row, begin, end, out, position);
   }
 
-  public static boolean containsBool(ValueAccess list, int row, boolean value) {
-    return ListKernels.positionBool(list, row, value) != 0;
+  // LIST_CONTAINS and IN, beyond native (upstream #1816, #1217): true when a non-null element
+  // equals the value, null when none does and the list holds a null element, else false. Each
+  // writes its valid value and returns whether the value is valid.
+
+  public static boolean containsBool(
+      ValueAccess list, int row, boolean value, ValueWriter out, int position) {
+    return ListKernels.membership(
+        list, row, ListKernels.positionBool(list, row, value) != 0, out, position);
   }
 
-  public static boolean containsInt64(ValueAccess list, int row, long value) {
-    return ListKernels.positionInt64(list, row, value) != 0;
+  public static boolean containsInt64(
+      ValueAccess list, int row, long value, ValueWriter out, int position) {
+    return ListKernels.membership(
+        list, row, ListKernels.positionInt64(list, row, value) != 0, out, position);
   }
 
-  public static boolean containsInt32(ValueAccess list, int row, int value) {
-    return ListKernels.positionInt32(list, row, value) != 0;
+  public static boolean containsInt32(
+      ValueAccess list, int row, int value, ValueWriter out, int position) {
+    return ListKernels.membership(
+        list, row, ListKernels.positionInt32(list, row, value) != 0, out, position);
   }
 
   public static boolean containsString(
-      ValueAccess list, int row, MemorySegment data, long offset, int length) {
-    return ListKernels.positionString(list, row, data, offset, length) != 0;
+      ValueAccess list,
+      int row,
+      MemorySegment data,
+      long offset,
+      int length,
+      ValueWriter out,
+      int position) {
+    return ListKernels.membership(
+        list, row, ListKernels.positionString(list, row, data, offset, length) != 0, out, position);
   }
 
-  public static boolean containsInternalId(ValueAccess list, int row, long tableId, long offset) {
-    return ListKernels.positionInternalId(list, row, tableId, offset) != 0;
+  public static boolean containsInternalId(
+      ValueAccess list, int row, long tableId, long offset, ValueWriter out, int position) {
+    return ListKernels.membership(
+        list, row, ListKernels.positionInternalId(list, row, tableId, offset) != 0, out, position);
   }
 
-  public static boolean containsInterval(ValueAccess list, int row, long word0, long micros) {
-    return ListKernels.positionInterval(list, row, word0, micros) != 0;
+  public static boolean containsInterval(
+      ValueAccess list, int row, long word0, long micros, ValueWriter out, int position) {
+    return ListKernels.membership(
+        list, row, ListKernels.positionInterval(list, row, word0, micros) != 0, out, position);
   }
 
   public static boolean containsNested(
-      ValueAccess list, int row, ValueAccess value, int valueRow, NestedComparator comparator) {
-    return ListKernels.positionNested(list, row, value, valueRow, comparator) != 0;
+      ValueAccess list,
+      int row,
+      ValueAccess value,
+      int valueRow,
+      NestedComparator comparator,
+      ValueWriter out,
+      int position) {
+    return ListKernels.membership(
+        list,
+        row,
+        ListKernels.positionNested(list, row, value, valueRow, comparator) != 0,
+        out,
+        position);
   }
 
   public static long positionBool(ValueAccess list, int row, boolean value) {

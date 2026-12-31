@@ -716,12 +716,7 @@ final class Transformer {
           SourceSpan.cover(left.span(), span(nullOperator)));
     }
     if (!ctx.oC_ListOperatorExpression().isEmpty()) {
-      ParsedExpression result = left;
-      for (CypherParser.OC_ListOperatorExpressionContext listOperator :
-          ctx.oC_ListOperatorExpression()) {
-        result = transformListOperatorExpression(listOperator, result);
-      }
-      return result;
+      return transformListOperators(ctx.oC_ListOperatorExpression(), left);
     }
     CypherParser.OC_StringOperatorExpressionContext stringOperator =
         ctx.oC_StringOperatorExpression();
@@ -749,24 +744,51 @@ final class Transformer {
   }
 
   /**
-   * Native {@code transformListOperatorExpression}: {@code IN} becomes {@code LIST_CONTAINS(list,
-   * element)}, a colon or dot-dot slice {@code LIST_SLICE(list, begin, end)} with the missing
-   * endpoints as the INT32 literals 1 and -1, and an index {@code LIST_EXTRACT(list, index)}. The
-   * raw name appends the operator's text, leading whitespace included, to the operand's.
+   * The list operators written after {@code left}, in order. Indexes and slices that follow an
+   * {@code IN} apply to the {@code IN}'s list, as openCypher binds postfix operators tighter than
+   * {@code IN}: {@code x IN l[2..2]} is {@code x IN (l[2..2])}. The grammar gives {@code IN} only
+   * the bare operand and native applied the postfix operators to the {@code IN}'s result, so its
+   * {@code x IN l[2..2]} sliced a boolean.
+   */
+  private ParsedExpression transformListOperators(
+      List<CypherParser.OC_ListOperatorExpressionContext> operators, ParsedExpression left) {
+    ParsedExpression result = left;
+    int i = 0;
+    while (i < operators.size()) {
+      CypherParser.OC_ListOperatorExpressionContext operator = operators.get(i);
+      i++;
+      if (operator.IN() == null) {
+        result = transformListOperatorExpression(operator, result);
+        continue;
+      }
+      ParsedExpression list =
+          transformPropertyOrLabelsExpression(operator.oC_PropertyOrLabelsExpression());
+      StringBuilder rawName = new StringBuilder(result.rawName()).append(operator.getText());
+      while (i < operators.size() && operators.get(i).IN() == null) {
+        list = transformListOperatorExpression(operators.get(i), list);
+        rawName.append(operators.get(i).getText());
+        i++;
+      }
+      result =
+          new ParsedFunctionExpression(
+              "LIST_CONTAINS",
+              false,
+              List.of(list, result),
+              rawName.toString(),
+              SourceSpan.cover(result.span(), list.span()));
+    }
+    return result;
+  }
+
+  /**
+   * Native {@code transformListOperatorExpression} of an index or a slice: a colon or dot-dot slice
+   * {@code LIST_SLICE(list, begin, end)} with the missing endpoints as the INT32 literals 1 and -1,
+   * and an index {@code LIST_EXTRACT(list, index)}. The raw name appends the operator's text,
+   * leading whitespace included, to the operand's.
    */
   private ParsedExpression transformListOperatorExpression(
       CypherParser.OC_ListOperatorExpressionContext ctx, ParsedExpression child) {
     String rawName = child.rawName() + ctx.getText();
-    if (ctx.IN() != null) {
-      ParsedExpression list =
-          transformPropertyOrLabelsExpression(ctx.oC_PropertyOrLabelsExpression());
-      return new ParsedFunctionExpression(
-          "LIST_CONTAINS",
-          false,
-          List.of(list, child),
-          rawName,
-          SourceSpan.cover(child.span(), list.span()));
-    }
     SourceSpan span = SourceSpan.cover(child.span(), span(ctx));
     if (ctx.COLON() != null || ctx.DOTDOT() != null) {
       ParsedExpression begin;
@@ -850,10 +872,11 @@ final class Transformer {
       CypherParser.OC_PropertyOrLabelsExpressionContext ctx) {
     ParsedExpression result = transformAtom(ctx.oC_Atom());
     for (CypherParser.OC_PropertyLookupContext lookup : ctx.oC_PropertyLookup()) {
-      if (lookup.STAR() != null) {
-        throw unsupported(UnsupportedSyntax.STAR_PROPERTY_LOOKUP, lookup);
-      }
-      String key = transformSymbolicName(lookup.oC_PropertyKeyName().oC_SymbolicName());
+      // Native createPropertyExpression: a star lookup's key is InternalKeyword::STAR.
+      String key =
+          lookup.STAR() != null
+              ? ParsedPropertyExpression.STAR
+              : transformSymbolicName(lookup.oC_PropertyKeyName().oC_SymbolicName());
       result =
           new ParsedPropertyExpression(
               key,

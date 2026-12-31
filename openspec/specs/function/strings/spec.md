@@ -139,7 +139,7 @@ Each implemented string function SHALL have one per-value definition that writes
 - **THEN** the allocated heap per extra row stays within the allocation-budget tolerance
 
 ### Requirement: Grapheme string functions
-The registry SHALL implement `SUBSTR` (alias `SUBSTRING`), `LEFT`, `RIGHT`, `REVERSE`, `ARRAY_EXTRACT` and the `STRING` overloads of `SIZE` and `LIST_EXTRACT` (alias `LIST_ELEMENT`), counting grapheme clusters as utf8proc 2.4.0's grapheme boundaries segment them, taking the byte path wherever an ASCII prefix allows: `SIZE` and `REVERSE` work on bytes for an ASCII string and on clusters otherwise. An invalid UTF-8 byte SHALL segment as one cluster of its own.
+The registry SHALL implement `SUBSTR` (alias `SUBSTRING`), `LEFT`, `RIGHT`, `REVERSE`, `ARRAY_EXTRACT` and the `STRING` overloads of `SIZE` and `LIST_EXTRACT` (alias `LIST_ELEMENT`), counting one unit, the grapheme cluster, as utf8proc 2.4.0's grapheme boundaries segment them, whether or not the string has a non-ASCII byte: a CR LF pair is one character everywhere, beyond native `v0.22.1` (upstream #1444), whose ASCII fast path counts it as two. A scan MAY take the byte path over bytes that are ASCII and not CR, each of which is a cluster of its own. An invalid UTF-8 byte SHALL segment as one cluster of its own. String extraction SHALL return the empty string for index 0 and for an index past either end, beyond native (upstream #1441), which clamps to the last or first cluster.
 
 #### Scenario: Clusters of emoji sequences
 - **WHEN** `size`, `left(…, 6)` and `reverse` run over `The 😂😃🧘🏻‍♂️🌍🌦️🍞🚗 movie`
@@ -147,18 +147,22 @@ The registry SHALL implement `SUBSTR` (alias `SUBSTRING`), `LEFT`, `RIGHT`, `REV
 
 #### Scenario: Substring positions
 - **WHEN** `substr('abcd', p, 1)` runs for p = -99999, 0, 1, 4, 5 and 10000000, and `substring('hello', 2, 9223372036854775807)`
-- **THEN** they return the empty string, the empty string, `a`, `d`, the empty string, the empty string, and `ello`, `SUBSTR` being 1-based with an empty result for a start below one or past the byte length or a length below one
+- **THEN** they return the empty string, the empty string, `a`, `d`, the empty string, the empty string, and `ello`, `SUBSTR` being 1-based with an empty result for a start below one or past the cluster count or a length below one
 
 #### Scenario: Extraction past the ends
-- **WHEN** `array_extract('abc', 9)`, `array_extract('abc', -9)`, `array_extract('Roma', 0)` and `list_extract('ab', 3)` run
-- **THEN** they return `c`, `a`, the empty string and the empty string
+- **WHEN** `array_extract('abc', 9)`, `array_extract('abc', -9)`, `array_extract('Roma', 0)`, `list_extract('ab', 3)`, `'hello'[-9]`, `'成績'[3]`, `'hello'[-5]` and `'成績'[-1]` run
+- **THEN** they return the empty string six times, then `h` and `績`
+
+#### Scenario: CR LF is one character
+- **WHEN** `size` runs over `'\r\nab'`, `'\r\nab成'` and `'abcdefgh\r\nxy'`, and `reverse('\r\nab')`, `substring('\r\nab', 2, 1)`, `left('\r\nab', 2)` and `array_extract('\r\nab', 1)` run
+- **THEN** the sizes are 3, 4 and 11, and the results are `ba` followed by CR LF, `a`, CR LF followed by `a`, and CR LF
 
 #### Scenario: Negative LEFT and RIGHT counts
 - **WHEN** `LEFT` or `RIGHT` takes a negative count
 - **THEN** it drops that many clusters from the other end
 
 ### Requirement: Regex functions
-The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_MATCH` (`=~`, whole value), `REGEXP_MATCHES` (any part), `REGEXP_REPLACE` (optional option), `REGEXP_EXTRACT`/`REGEXP_EXTRACT_ALL` (optional `INT64` group) and `REGEXP_SPLIT_TO_ARRAY`, each a per-value definition over an evaluator-owned pattern cache recompiling only when the pattern text changes. Patterns SHALL use the `java.util.regex` syntax and semantics (as Neo4j's `=~` does) of SafeRE, not native's RE2 syntax; this is a deliberate divergence from native, so a pattern whose meaning differs between the two dialects (`(?U)`, `$` before a final line terminator, `.` and line terminators, `(?i)` outside ASCII, POSIX classes, `\p{IsLatin}`) follows `java.util.regex`. Patterns compile with SafeRE, backslash pairs first halved except in a non-literal `REGEXP_REPLACE` pattern, and each value is matched by the pattern's one matcher re-targeted at its bytes, as trusted UTF-8. SafeRE is an optional module (`org.safere`): without it the binder SHALL refuse every regex call with `LBJ-function-regex-functions` before folding or execution.
+The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_MATCH` (`=~`, whole value), `REGEXP_MATCHES` (any part), `REGEXP_REPLACE` (optional option), `REGEXP_EXTRACT`/`REGEXP_EXTRACT_ALL` (optional `INT64` group) and `REGEXP_SPLIT_TO_ARRAY`, each a per-value definition over an evaluator-owned pattern cache recompiling only when the pattern text changes. Patterns SHALL use the `java.util.regex` syntax and semantics (as Neo4j's `=~` does) of SafeRE, not native's RE2 syntax; this is a deliberate divergence from native, so a pattern whose meaning differs between the two dialects (`(?U)`, `$` before a final line terminator, `.` and line terminators, `(?i)` outside ASCII, POSIX classes, `\p{IsLatin}`) follows `java.util.regex`. Patterns compile with SafeRE from their text, unescaped only once: a literal pattern by the string-literal rule, a parameter or row pattern not at all, beyond native `v0.22.1` (upstream #1248), which halves backslash pairs once more except in a non-literal `REGEXP_REPLACE` pattern. Each value is matched by the pattern's one matcher re-targeted at its bytes, as trusted UTF-8. SafeRE is an optional module (`org.safere`): without it the binder SHALL refuse every regex call with `LBJ-function-regex-functions` before folding or execution.
 
 #### Scenario: Values
 - **WHEN** `REGEXP_FULL_MATCH("peter_n@example.com", ".*\\.com")`, `REGEXP_MATCHES('anabanana', '(an)*')`, `REGEXP_REPLACE('hello', '[lo]', '-')`, `REGEXP_REPLACE('hello', '[lo]', '-', 'g')`, `regexp_extract('hello_world', '([a-z ]+)_?', 1)`, `regexp_extract_all('hello', '()', 1)` and `regexp_split_to_array('hello world! 42?', 'o')` are run
@@ -175,6 +179,10 @@ The registry SHALL implement over `STRING`, with null propagation, `REGEXP_FULL_
 #### Scenario: Constant pattern compiles once
 - **WHEN** `REGEXP_MATCHES` runs with a constant pattern over many batches
 - **THEN** the pattern is compiled once per evaluator, and the allocated heap per extra row stays within the allocation-budget tolerance
+
+#### Scenario: One unescape for literal and row patterns
+- **WHEN** `regexp_replace('a\\b', '\\\\', 'X')` and `'a\\b' =~ 'a\\\\b'` run, and `UNWIND ['\\\\'] AS p RETURN regexp_replace('a\\b', p, 'X'), regexp_matches('a\\b', p)` runs in every codegen mode with one and four workers
+- **THEN** they return `aXb`, true, `aXb` and true: the pattern text `\\` matches one backslash whether it came from a literal or a row
 
 ### Requirement: Regex replacement
 `REGEXP_REPLACE` SHALL replace the leftmost match, or with the option every match as RE2 `GlobalReplace` does (an empty match right after the previous one skips one UTF-8 character). In the replacement `\0` to `\9` insert a group and `\\` a backslash; a group above the group count leaves the value unchanged; another backslash sequence leaves it unchanged for one replacement and ends that match's text globally. The option SHALL be the `STRING` literal `g`.
@@ -221,11 +229,15 @@ Native's `+(STRING, STRING)` SHALL concatenate through the `CONCAT` definition a
 - **THEN** it fails with native's message `Cannot bind LIST_CONCAT with parameter type INT64[] and STRING[].`
 
 ### Requirement: Word-wise ASCII runs
-The ASCII prefix scans of the grapheme functions and `SIZE`, and the ASCII runs of `LOWER` and `UPPER`, MAY be processed eight bytes at a time; results SHALL equal the byte-wise results exactly: the same scan lengths, including the observable ASCII fast path, and the same bytes.
+The byte-path scans of the grapheme functions and `SIZE` (bytes that are ASCII and not CR), and the ASCII runs of `LOWER` and `UPPER`, MAY be processed eight bytes at a time; results SHALL equal the byte-wise results exactly: the same scan lengths and the same bytes.
 
 #### Scenario: Word-wise equals byte-wise
 - **WHEN** every ASCII byte, every run length from 0 to 40 and every start offset within a word are case-mapped, and a run is scanned with its first non-ASCII byte at every position of a word and one just past its end
 - **THEN** the word-wise mapping equals the byte-wise mapping, and the scan stops at the first non-ASCII byte inside the range
+
+#### Scenario: Word-wise byte-path scan stops at CR
+- **WHEN** a run of filler bytes (a letter, `0x0C`, `0x0E`, `0x00`, `\n`, `0x7F`) is scanned with its first CR or non-ASCII byte at every position of a word, later CRs after it, and a CR just past its end
+- **THEN** the scan stops at the first CR or non-ASCII byte inside the range
 
 ### Requirement: Word-wise string order, equality and search
 String order (the native `string_t` comparison), string equality and the candidate search of `CONTAINS` MAY read eight bytes at a time; results SHALL equal the byte-wise definitions exactly: order by unsigned bytes with a proper prefix first, equality only for equal lengths and bytes, and `CONTAINS` true exactly when a naive search finds the needle, at every byte offset of either operand.
@@ -239,7 +251,7 @@ String order (the native `string_t` comparison), string equality and the candida
 - **THEN** `CONTAINS` agrees with a naive search on every pair
 
 ### Requirement: Literal full-match patterns skip the regex machine
-`REGEXP_FULL_MATCH` and `=~` with a pattern that, after backslash pairs are halved, is a literal of printable ASCII characters other than the metacharacters `\ . + * ? ( ) | [ ] { } ^ $`, or such a literal (possibly empty) followed by `.*`, SHALL decide a value from its bytes while every byte read is ASCII: a literal pattern matches only its own bytes, and a literal followed by `.*` matches a value that starts with the literal and has no `\n` after it. A value whose bytes reach a non-ASCII byte before the answer is known SHALL be matched by the regex machine. The result SHALL equal the regex machine's for every value, including line terminators, multi-byte characters and invalid UTF-8.
+`REGEXP_FULL_MATCH` and `=~` with a pattern that is a literal of printable ASCII characters other than the metacharacters `\ . + * ? ( ) | [ ] { } ^ $`, or such a literal (possibly empty) followed by `.*`, SHALL decide a value from its bytes while every byte read is ASCII: a literal pattern matches only its own bytes, and a literal followed by `.*` matches a value that starts with the literal and has no `\n` after it. A value whose bytes reach a non-ASCII byte before the answer is known SHALL be matched by the regex machine. The result SHALL equal the regex machine's for every value, including line terminators, multi-byte characters and invalid UTF-8.
 
 #### Scenario: The byte test agrees with the regex machine
 - **WHEN** the patterns `a.*`, `abc`, `ab`, `.*`, the empty pattern, `a`, `b c.*` and `aé.*` fully match random values built from ASCII letters, a space, `\n`, `\r`, `é`, an overlong `a`, an overlong `\n`, a truncated lead byte, a stray continuation byte and an overlong four-byte `\n`, read from an offset inside a larger buffer

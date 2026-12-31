@@ -116,6 +116,13 @@ public final class PlanBuilder {
           conjunctRelMasks[i] |= 1L << relPos;
         }
       }
+      // A correlated value, such as an UNWIND alias, is in scope only once the expressions scan
+      // is: the conjunct also needs the nodes that scan binds.
+      if (readsAny(this.conjuncts.get(i), correlatedExpressions)) {
+        for (String node : expressionsScanNodes) {
+          conjunctNodeMasks[i] |= 1L << context.nodePos(node);
+        }
+      }
     }
     this.properties = properties;
     this.valueVariables = Set.copyOf(valueVariables);
@@ -250,6 +257,21 @@ public final class PlanBuilder {
         }
       }
     }
+  }
+
+  /** Whether {@code expression} contains one of {@code expressions}, by unique name. */
+  static boolean readsAny(BoundExpression expression, List<BoundExpression> expressions) {
+    for (BoundExpression candidate : expressions) {
+      if (candidate.uniqueName().equals(expression.uniqueName())) {
+        return true;
+      }
+    }
+    for (BoundExpression child : expression.children()) {
+      if (readsAny(child, expressions)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Native {@code getNewlyMatchedExprs}, in conjunct order. */
@@ -591,9 +613,10 @@ public final class PlanBuilder {
           ExpressionType.IS_NOT_NULL);
 
   /** The properties a predicate reads, in first-use order. */
+  /** The properties {@code expression} reads; the internal ID, which every scan binds, excepted. */
   private static void collectProperties(BoundExpression expression, List<PropertyExpression> out) {
     if (expression instanceof PropertyExpression property) {
-      if (!out.contains(property)) out.add(property);
+      if (!property.isInternalId() && !out.contains(property)) out.add(property);
       return;
     }
     for (BoundExpression child : expression.children()) collectProperties(child, out);

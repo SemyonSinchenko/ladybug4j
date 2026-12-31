@@ -510,6 +510,20 @@ class WithBindingTest {
   }
 
   @Test
+  void constantItemsKeptWhenTheyAreAllADistinctPartProjects() {
+    List<NormalizedQueryPart> all =
+        parts("MATCH (a:Person) WITH DISTINCT 1 AS one RETURN count(one)");
+    List<BoundExpression> keys = all.get(0).projectionBody().projectionExpressions();
+    assertEquals(1, keys.size());
+    assertInstanceOf(LiteralExpression.class, keys.getFirst());
+    List<NormalizedQueryPart> mixed =
+        parts("MATCH (a:Person) WITH DISTINCT a.ID AS id, 1 AS one RETURN id, one");
+    assertTrue(
+        mixed.get(0).projectionBody().projectionExpressions().stream()
+            .noneMatch(e -> e instanceof LiteralExpression));
+  }
+
+  @Test
   void carriedRecursiveRelationship() {
     String carried = columns("MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e").get(0);
     assertTrue(carried.startsWith("e:RECURSIVE_REL"), carried);
@@ -560,12 +574,12 @@ class WithBindingTest {
     assertEquals(2, nodes.size());
     assertEquals(nodes.get(0).uniqueName(), nodes.get(1).uniqueName());
     assertEquals(List.of("k", "j"), nodes.stream().map(BoundExpression::alias).toList());
-    // A property column renders the pattern variable, as native does for one alias.
+    // A property column renders the name the query wrote; native renders the pattern variable.
     assertEquals(
-        List.of("a.name:STRING", "a.name:STRING"),
+        List.of("k.name:STRING", "j.name:STRING"),
         columns("MATCH (a:Organisation) WITH a AS k, a AS j RETURN k.name, j.name"));
     assertEquals(
-        List.of("a.name:STRING"),
+        List.of("k.name:STRING"),
         columns(
             "MATCH (a:Organisation) WITH a AS k, a AS j WHERE k = j RETURN k.name ORDER BY"
                 + " j.name"));

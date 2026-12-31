@@ -480,6 +480,14 @@ public final class MainContracts {
       placeholder("main", "ArrowExportType", "LBJ-main-arrow-export-type");
 
   /**
+   * Input holding several statements, which native runs one after another, giving one result each.
+   * A connection prepares and runs exactly one statement; the input is rejected after parsing and
+   * before binding.
+   */
+  public static final SupportEntry MULTI_STATEMENT =
+      placeholder("main", "MultiStatement", "LBJ-main-multi-statement");
+
+  /**
    * The companion Python package {@code ladybug4j} embedding this jar's JVM. It is not a Java type,
    * so it is listed with the placeholders rather than the contract types.
    */
@@ -596,6 +604,7 @@ public final class MainContracts {
     entries.add(CLIENT_PARAMETERS);
     entries.add(CLIENT_PARAMETER_TYPES);
     entries.add(ARROW_EXPORT_TYPE);
+    entries.add(MULTI_STATEMENT);
     entries.add(PYTHON_EMBEDDING);
     entries.add(PYTHON_CLI);
     entries.add(PYTHON_TUI);

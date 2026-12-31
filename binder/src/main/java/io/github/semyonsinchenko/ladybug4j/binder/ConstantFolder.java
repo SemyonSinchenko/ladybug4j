@@ -214,7 +214,8 @@ public final class ConstantFolder {
                   compare(implementation, arguments.get(0), arguments.get(1)));
       // Comparisons of two untyped NULLs combine to INT8, which has no implementation; the
       // result is null regardless of the operator.
-      case UNIMPLEMENTED, PLUGIN -> {
+      // No internal-ID literal exists, so only an untyped NULL argument makes OFFSET constant.
+      case UNIMPLEMENTED, PLUGIN, OFFSET -> {
         if (!anyNull) {
           throw new IllegalStateException("cannot fold " + function.renderInternal());
         }
@@ -260,6 +261,7 @@ public final class ConstantFolder {
           UNION_EXTRACT,
           LABEL,
           PATTERN_PACK,
+          PROPERTIES_PACK,
           QUANTIFIER_ALL,
           QUANTIFIER_ANY,
           QUANTIFIER_NONE,
@@ -301,7 +303,6 @@ public final class ConstantFolder {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,

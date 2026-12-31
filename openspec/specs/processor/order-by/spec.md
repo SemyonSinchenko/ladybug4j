@@ -67,8 +67,8 @@ Rows whose order keys are all equal are tied. Any arrangement of tied rows SHALL
 An order-by with a skip `s` and a limit `l` SHALL return rows `s` to `s + l − 1` of a valid full order of its input, or fewer when the input is shorter; a limit of 0 returns no row, and a skip without a limit every row from `s` on, whether the plan uses a top-k or a full sort. `SKIP` and `LIMIT` SHALL count result rows after expansion: a sorted row with an unflat payload group of `n` selected tuples and multiplicity `m` counts as `n × m` rows, and a window boundary inside it cuts its tuples.
 
 #### Scenario: Skip and limit combinations
-- **WHEN** an ordered query over 10 rows runs with `LIMIT 3`, `SKIP 2 LIMIT 3`, `SKIP 8 LIMIT 5`, `SKIP 12 LIMIT 1`, `SKIP 4`, and `LIMIT 0`
-- **THEN** it returns rows 0–2, 2–4, 8–9, no row, 4–9, and no row of the full order, and a top-k with limit 0 stores no row
+- **WHEN** an ordered query over 10 rows runs with `LIMIT 3`, `SKIP 2 LIMIT 3`, `SKIP 8 LIMIT 5`, `SKIP 12 LIMIT 1`, `SKIP 4`, and `LIMIT 0`, the last also from a plan optimized without `EmptyLimitFolding`
+- **THEN** it returns rows 0–2, 2–4, 8–9, no row, 4–9, and no row of the full order, and the top-k with limit 0 of the plan without the step stores no row
 
 #### Scenario: Top-k equals sort plus window
 - **WHEN** the same `ORDER BY … SKIP s LIMIT l` runs as a top-k and as a full sort followed by skip and limit, over inputs with ties and nulls, including a null key at the window's last row

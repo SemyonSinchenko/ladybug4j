@@ -18,7 +18,7 @@ Binding SHALL preserve complete LIST, ARRAY, STRUCT, MAP and UNION types (child 
 - **THEN** binding fails with the incompatible-property-type diagnostic rather than discarding type parameters
 
 #### Scenario: A nested cast would be needed
-- **WHEN** `RETURN [{a: 1}, {b: 2}]`, `RETURN {a: NULL} = {a: 1}` or `RETURN {a: 1} = {a: 'x'}` is prepared, or a constructor needs a runtime cast outside the implemented casts
+- **WHEN** `RETURN [{a: 1}, {b: 2}]` or `RETURN {a: 1} = {a: 'x'}` is prepared, or a constructor needs a runtime cast outside the implemented casts (a struct literal with a null field takes the type it meets, binder "Constant struct and string-list literals take the types they meet")
 - **THEN** binding fails with the stable unsupported-cast diagnostic
 
 ### Requirement: Implemented list functions
@@ -92,7 +92,7 @@ The functions over one list's own elements SHALL follow native `v0.22.1` (`src/f
 - **THEN** every tier returns the values of the interpreted single-worker run, and warmed batches allocate only their shells
 
 ### Requirement: List value semantics
-Constructors SHALL preserve null elements. Extraction SHALL be 1-based, negative indices counting from the end, failing for zero or out-of-range indices with a runtime error naming the index. Slices SHALL use inclusive normalized endpoints. `IN` SHALL use LIST_CONTAINS semantics, where unmatched null elements do not turn false into null. `RANGE` with step 0 SHALL fail with a runtime error naming the step. `INTERVAL` elements compare under expression/scalar-engine "Interval equality and order".
+Constructors SHALL preserve null elements. Extraction SHALL be 1-based, negative indices counting from the end, failing for zero or out-of-range indices with a runtime error naming the index. Slices SHALL use inclusive normalized endpoints. `IN` SHALL use LIST_CONTAINS semantics: true when a non-null element equals the value, null when none does and the list holds a null element, otherwise false, and null for a null list or value. This is beyond native `v0.22.1` (upstream #1816, #1217), whose unmatched null elements do not turn false into null; only top-level null elements make a membership unknown. `RANGE` with step 0 SHALL fail with a runtime error naming the step. `INTERVAL` elements compare under expression/scalar-engine "Interval equality and order".
 
 #### Scenario: Extraction errors
 - **WHEN** [10,20] is extracted at indices 1, -1, 0 and 3
@@ -103,8 +103,12 @@ Constructors SHALL preserve null elements. Extraction SHALL be 1-based, negative
 - **THEN** they return [20,30] and [] respectively
 
 #### Scenario: Membership with nulls
-- **WHEN** 2 IN [1,NULL], 1 IN [1,NULL] and NULL IN [1,NULL] execute
-- **THEN** the values are false, true and null respectively
+- **WHEN** 2 IN [1,NULL], 1 IN [1,NULL], NULL IN [1,NULL], 0 IN [NULL], '' IN ['a', NULL], false IN [true, NULL], 2 IN [1,3] and 0 IN [] execute
+- **THEN** the values are null, true, null, null, null, null, false and false respectively
+
+#### Scenario: Membership over lists built per row
+- **WHEN** `5 IN [a.x, 3]`, `NOT (2 IN [a.x, 3])` and `list_contains([a.x, 2], a.y)` run over rows where `a.x` and `a.y` are sometimes null, in every codegen mode with one and four workers
+- **THEN** a row whose list misses the value and holds a null is null, and a filter on such a row keeps no row
 
 #### Scenario: Range endpoints and errors
 - **WHEN** RANGE(1,3), RANGE(3,1,-1), RANGE(3,1) and RANGE(1,3,0) execute

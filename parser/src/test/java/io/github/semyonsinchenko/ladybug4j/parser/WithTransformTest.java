@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
@@ -129,11 +130,17 @@ class WithTransformTest {
   }
 
   @Test
-  void propertyStarStaysUnsupported() {
-    String query = "MATCH (a:Person) RETURN a.*";
-    UnsupportedSyntaxException failure = reject(query);
-    assertEquals(UnsupportedSyntax.STAR_PROPERTY_LOOKUP, failure.feature());
-    assertEquals(".*", failure.span().textOf(query));
+  void propertyStarIsAPropertyNamedStar() {
+    String query = "MATCH (a:Person) RETURN a.*, a . *";
+    List<ProjectionItem> items = Parsed.projection(Parsed.single(query)).items();
+    ParsedPropertyExpression star = (ParsedPropertyExpression) items.get(0).requireExpression();
+    assertTrue(star.isStar());
+    assertEquals(ParsedPropertyExpression.STAR, star.propertyName());
+    assertEquals("a.*", star.rawName());
+    assertEquals("a.*", star.span().textOf(query));
+    ParsedPropertyExpression spaced = (ParsedPropertyExpression) items.get(1).requireExpression();
+    assertTrue(spaced.isStar());
+    assertEquals("a. *", spaced.rawName());
   }
 
   @Test

@@ -158,35 +158,40 @@ class ColumnOpenValidationTest {
     }
   }
 
-  /** Delta scenario "Empty dictionary data body". */
+  /**
+   * A CONSTANT dictionary data body without pages opens, empty or holding its byte count of one
+   * repeated byte (native writes one whenever every data byte is equal).
+   */
   @Test
-  void anEmptyConstantDictionaryDataBodyOpens() {
+  void aPagelessConstantDictionaryDataBodyOpens() {
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("column-open-validation", ScopeRole.QUERY);
         DecodeScratch scratch = new DecodeScratch(governor, scope)) {
-      Column column =
-          Column.open(
-              "t",
-              0,
-              "s",
-              SyntheticScanTable.STRING_TYPE,
-              stringChunk(0, constantBytes(0, PageRange.absent())),
-              null,
-              scratch,
-              0,
-              new ScanMetrics());
-      assertEquals(0, column.numRows());
+      for (long values : new long[] {0, 16}) {
+        Column column =
+            Column.open(
+                "t",
+                0,
+                "s",
+                SyntheticScanTable.STRING_TYPE,
+                stringChunk(0, constantBytes(values, PageRange.absent())),
+                null,
+                scratch,
+                0,
+                new ScanMetrics());
+        assertEquals(0, column.numRows());
+      }
     }
   }
 
-  /** Delta scenario "Constant dictionary data with values is rejected". */
+  /** A CONSTANT dictionary data body that declares pages is rejected at open. */
   @Test
-  void aConstantDictionaryDataBodyWithValuesOrPagesIsRejected() {
+  void aConstantDictionaryDataBodyWithPagesIsRejected() {
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("column-open-validation", ScopeRole.QUERY);
         DecodeScratch scratch = new DecodeScratch(governor, scope)) {
       for (StorageMetadata.ColumnChunkData bytes :
-          List.of(constantBytes(16, PageRange.absent()), constantBytes(0, new PageRange(1, 1)))) {
+          List.of(constantBytes(16, new PageRange(1, 1)), constantBytes(0, new PageRange(1, 1)))) {
         FormatException failure =
             assertThrows(
                 FormatException.class,

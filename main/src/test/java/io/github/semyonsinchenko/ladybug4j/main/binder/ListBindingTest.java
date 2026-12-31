@@ -215,8 +215,8 @@ class ListBindingTest {
   @Test
   void bodiesKeepTheirOwnUnsupportedDiagnostics() {
     assertEquals(
-        "LBJ-binder-unsupported-expressions",
-        unsupported("RETURN list_filter([1, 2], x -> all(y IN [1] WHERE x > 1))"));
+        "LBJ-binder-unsupported-casts",
+        unsupported("RETURN list_filter([1, 2], x -> size([{a: x}, {b: 2}]) > 0)"));
     assertTrue(
         binderError("RETURN list_filter([1, 2], x -> x)")
             .endsWith("LIST_FILTER requires the result type of lambda expression be BOOL."));
@@ -234,6 +234,19 @@ class ListBindingTest {
         "LBJ-binder-unsupported-types",
         unsupported("MATCH (p:Person) RETURN [p.token] < [p.token]", tokenCatalog()));
     assertEquals(LogicalTypeId.BOOL, types("RETURN [1] < [2]").getFirst().id());
+  }
+
+  /**
+   * A constant STRING list meets a UUID list by casting each element, as native casts the list.
+   * Only binding is pinned: no LIST_CONTAINS kernel over UUID elements exists yet, so the run-time
+   * conversion error of an element that is no UUID is not reachable either.
+   */
+  @Test
+  void aConstantStringListCastsElementWiseToUuid() {
+    String uuid = "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'";
+    assertEquals(
+        List.of(LogicalType.BOOL),
+        types("MATCH (p:Person) RETURN UUID(p.firstName) IN [" + uuid + ", NULL]"));
   }
 
   private static List<BoundExpression> projections(String query) {
@@ -255,10 +268,13 @@ class ListBindingTest {
   void constantListErrorsFailAtBindAsNativeFoldingDoes() {
     assertEquals(
         "Runtime exception: List extract takes 1-based position.", binderError("RETURN [1][0]"));
-    // The operand folds, and fails, before AND drops it for the false literal.
+    // Beyond native, whose operand folds and fails first: AND drops it for the false literal, so
+    // its folding error is never raised (upstream #1660). A kept operand still fails, below.
     assertEquals(
-        "Runtime exception: List extract takes 1-based position.",
-        binderError("RETURN false AND ([1][0] = 1)"));
+        new BoundValue.BooleanValue(false),
+        ((BoundExpression.LiteralExpression)
+                projections("RETURN false AND ([1][0] = 1)").getFirst())
+            .value());
     assertEquals(
         "Runtime exception: List extract takes 1-based position.",
         binderError("MATCH (p:Person) RETURN ([1][0] = 1) AND true, p.ID"));

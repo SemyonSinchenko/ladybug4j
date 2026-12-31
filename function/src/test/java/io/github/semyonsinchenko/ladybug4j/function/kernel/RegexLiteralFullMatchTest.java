@@ -94,7 +94,7 @@ class RegexLiteralFullMatchTest {
   private static int shortcutOf(String pattern) {
     RegexCache cache = new RegexCache();
     MemorySegment segment = MemorySegment.ofArray(bytes(pattern));
-    cache.matcher(segment, 0, (int) segment.byteSize(), true);
+    cache.matcher(segment, 0, (int) segment.byteSize());
     return cache.shortcut();
   }
 

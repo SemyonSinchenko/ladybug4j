@@ -31,9 +31,9 @@ import java.util.Optional;
  * <p>Before the basic rewrite, a keyless {@code COUNT(*)} is tried, in native order, as the
  * anti-edge chain and the extend chain ({@link CountChains}). When the aggregate stays, the trace
  * names the condition that declined each chain rewrite the plan's shape reaches: the extend chain
- * over two or more extensions, the anti-edge chain over a negated mark join. The reachable,
- * active-bound, and sorted-offset count variants and the constant-{@code SUM} form are placeholder
- * sub-rules.
+ * over two or more extensions, the anti-edge chain over a negated mark join. The basic rewrite also
+ * takes native's constant-{@code SUM} form ({@link ConstantSums}). The reachable, active-bound, and
+ * sorted-offset count variants are placeholder sub-rules.
  */
 final class CountRelTableOptimizer implements OptimizerRule {
 
@@ -52,7 +52,11 @@ final class CountRelTableOptimizer implements OptimizerRule {
               || aggregate.aggregates().size() != 1) {
             return operator;
           }
-          AggregateFunctionExpression count = aggregate.aggregates().getFirst();
+          AggregateFunctionExpression function = aggregate.aggregates().getFirst();
+          if (ConstantSums.isConstantSum(function)) {
+            return directCount(aggregate, function, false, "", context);
+          }
+          AggregateFunctionExpression count = function;
           String name = count.overload().name();
           String chainReasons = "";
           if (count.distinct() || (!name.equals("COUNT_STAR") && !name.equals("COUNT"))) {
@@ -93,25 +97,48 @@ final class CountRelTableOptimizer implements OptimizerRule {
                         ? "; COUNT_ANTI_EDGE_CHAIN declined, " + anti.declined()
                         : "");
           }
-          String declined = decline(aggregate, count);
-          if (declined == null) {
-            Extend extend = extendBelow(aggregate);
-            Optional<CountRelTable> relCount = CountRelTable.of(extend, count);
-            if (relCount.isPresent()) {
-              context.reason(
-                  Describe.operator(aggregate) + ": COUNT_REL_TABLE of " + extend.rel().render());
-              return relCount.get();
-            }
-            declined = "no inner relationship table matches the pattern's node tables";
-          }
-          context.reason(
-              Describe.operator(aggregate)
-                  + ": COUNT_REL_TABLE declined, "
-                  + declined
-                  + chainReasons
-                  + "; degree and reachable count rewrites are placeholders");
-          return operator;
+          return directCount(aggregate, count, false, chainReasons, context);
         });
+  }
+
+  /**
+   * The basic rewrite of {@code aggregate}, whose one aggregate is {@code function}, a row count or
+   * a constant {@code SUM}, into {@code COUNT_REL_TABLE}; {@code aggregate} itself when it
+   * declines, with the trace naming why. {@code multiLabel} lets the relationship span several
+   * tables, as {@link MultiTableRelCounts} does beyond native.
+   */
+  static LogicalOperator directCount(
+      Aggregate aggregate,
+      AggregateFunctionExpression function,
+      boolean multiLabel,
+      String chainReasons,
+      RuleContext context) {
+    boolean constantSum = ConstantSums.isConstantSum(function);
+    AggregateFunctionExpression count = constantSum ? ConstantSums.rowCount(function) : function;
+    String declined = decline(aggregate, count, multiLabel);
+    if (declined == null) {
+      Extend extend = extendBelow(aggregate);
+      Optional<CountRelTable> relCount = CountRelTable.of(extend, count);
+      if (relCount.isPresent()) {
+        context.reason(
+            Describe.operator(aggregate)
+                + ": COUNT_REL_TABLE of "
+                + extend.rel().render()
+                + (relCount.get().relTableIds().size() > 1
+                    ? " over " + relCount.get().relTableIds().size() + " tables"
+                    : "")
+                + (constantSum ? " for constant " + function.render() : ""));
+        return constantSum ? ConstantSums.sumOver(relCount.get(), function, count) : relCount.get();
+      }
+      declined = "no inner relationship table matches the pattern's node tables";
+    }
+    context.reason(
+        Describe.operator(aggregate)
+            + ": COUNT_REL_TABLE declined, "
+            + declined
+            + chainReasons
+            + "; degree and reachable count rewrites are placeholders");
+    return aggregate;
   }
 
   /** The extensions below {@code operator}, subquery build sides included. */
@@ -150,7 +177,8 @@ final class CountRelTableOptimizer implements OptimizerRule {
   }
 
   /** Why native {@code canOptimize} rejects the aggregate, or {@code null}. */
-  private static String decline(Aggregate aggregate, AggregateFunctionExpression count) {
+  private static String decline(
+      Aggregate aggregate, AggregateFunctionExpression count, boolean multiLabel) {
     LogicalOperator current = aggregate.child();
     while (current instanceof Projection) {
       current = current.children().getFirst();
@@ -161,7 +189,7 @@ final class CountRelTableOptimizer implements OptimizerRule {
     if (extend.direction() == ExtendDirection.BOTH) {
       return "the extension reads both directions";
     }
-    if (extend.rel().internalId().infos().size() != 1) {
+    if (!multiLabel && extend.rel().internalId().infos().size() != 1) {
       return "the relationship is multi-labelled";
     }
     boolean countsRows =

@@ -179,7 +179,7 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)`: `memory
 - **THEN** the result holds the row for `ID` 42, while `None` and an empty mapping run a query without parameters as before
 
 ### Requirement: Database engine options
-`Database` SHALL accept the keyword options `threads`, `codegen`, `optimizer_rules`, `disabled_optimizer_rules`, `spill_dir`, and `max_spill`. `threads` SHALL be a positive worker count (default: the engine's). `codegen` SHALL be one of `interpreted` and `adaptive`, default the engine's mode (`adaptive`). `optimizer_rules` SHALL be a list of built-in rule names to switch on, by default none, and `disabled_optimizer_rules` a list of built-in rule names to switch off, by default none, which keeps `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks` and `CorrelatedKeyMasks` on; a name in both lists is invalid. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
+`Database` SHALL accept the keyword options `threads`, `codegen`, `optimizer_rules`, `disabled_optimizer_rules`, `work_dir`, and `max_spill`. `threads` SHALL be a positive worker count (default: the engine's). `codegen` SHALL be one of `interpreted` and `adaptive`, default the engine's mode (`adaptive`). `optimizer_rules` SHALL be a list of built-in rule names to switch on, by default none, and `disabled_optimizer_rules` a list of built-in rule names to switch off, by default none, which keeps `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` on; a name in both lists is invalid. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
 
 #### Scenario: Options reach the engine
 - **WHEN** databases are opened with `threads=2` and `codegen="interpreted"`, without `codegen`, and with `codegen="adaptive"`
@@ -192,13 +192,6 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)`: `memory
 #### Scenario: A rule on by default switches off
 - **WHEN** a database over the bulk fixture is opened with default options and another with `disabled_optimizer_rules=["WeightedRecursiveWalks"]`, and each explains and runs a count over a variable-length `knows` pattern
 - **THEN** only the first explain shows `weighted-walks`, both counts are equal, and a name in both lists, an unknown name or a repeated name opens nothing
-
-### Requirement: Database spill options
-`spill_dir` SHALL be a path, by default none, that turns spilling on with that spill directory; `max_spill` SHALL be a non-negative byte count or a size text as for the CLI's `--max-spill`, by default no quota, and SHALL be given only with `spill_dir`. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened. What the engine does with the directory and quota is defined by `common/memory` and `common/spill`.
-
-#### Scenario: Spill options
-- **WHEN** a database is opened with `spill_dir` naming a writable directory and `max_spill="1G"`, another with `max_spill="1G"` and no `spill_dir`, and another with `spill_dir` naming a regular file
-- **THEN** the first opens with spilling on and a quota of 1,073,741,824 bytes, and the other two fail with `LBJ-python-invalid-argument` naming the option, and no session is opened
 
 ### Requirement: Results are forward-only streams
 A `QueryResult` SHALL hold the query's exported stream from `execute` until read to its end or closed, and be read at most once: whole by `get_as_arrow`, `get_as_df`, or `get_as_pl`, or batch by batch by `read_next_batch`. A whole read after any read, and `read_next_batch` after a whole read, SHALL fail with `LBJ-python-result-consumed`. Closing an unread or partly read result SHALL cancel its query and release its stream (main/arrow-export "Exported stream cancellation and close").
@@ -430,3 +423,10 @@ The Python `Connection` SHALL expose the session time zone for reading and setti
 #### Scenario: Setting the zone
 - **WHEN** a Python connection sets its time zone to `America/New_York` and runs `RETURN current_timezone()`, and then sets it to `Nope/Zone`
 - **THEN** the result is `America/New_York`, and the second set raises the package's error type leaving the zone unchanged
+
+### Requirement: Database work directory options
+`work_dir` SHALL be a path, by default none, that turns spilling on under its `spill` subdirectory, with stage profiles off; `max_spill` SHALL be a non-negative byte count or a size text as for the CLI's `--max-spill`, by default no quota, and SHALL be given only with `work_dir`. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened. What the engine does with the directory and quota is defined by `common/memory` and `common/spill`.
+
+#### Scenario: Work directory options
+- **WHEN** a database is opened with `work_dir` naming a writable directory and `max_spill="1G"`, another with `max_spill="1G"` and no `work_dir`, and another with `work_dir` naming a regular file
+- **THEN** the first opens with spilling on under the directory's `spill` subdirectory and a quota of 1,073,741,824 bytes, and the other two fail with `LBJ-python-invalid-argument` naming the option, and no session is opened

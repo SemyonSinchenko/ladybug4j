@@ -243,7 +243,6 @@ final class NestedFunctionBinder {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -296,7 +295,9 @@ final class NestedFunctionBinder {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(implementation + " is not a nested function");
     };
   }

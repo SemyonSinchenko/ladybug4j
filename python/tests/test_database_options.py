@@ -105,11 +105,13 @@ def test_opt_in_optimizer_rules(jvm):
         "ClosureSampleEstimates",
         "GreedyJoinOrderBound",
         "UncappedCorrelatedDomains",
+        "MaskedCorrelatedDomains",
         "MaskedClosingBuilds",
         "ToOneExtensions",
         "ToOneExtensionCosts",
         "UnrollShortWalks",
         "CorrelatedKeyMasks",
+        "MultiTableRelCounts",
     )
     with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
         connection = ladybug4j.Connection(database)
@@ -129,9 +131,11 @@ def test_default_optimizer_rules_switch_off_by_name(jvm):
     assert _bridge.default_optimizer_rules() == (
         "WeightedRecursiveWalks",
         "TopKBoundaryFlatten",
+        "MaskedCorrelatedDomains",
         "MaskedClosingBuilds",
         "UnrollShortWalks",
         "CorrelatedKeyMasks",
+        "MultiTableRelCounts",
     )
     with ladybug4j.Database(BULK_DB) as database:
         connection = ladybug4j.Connection(database)

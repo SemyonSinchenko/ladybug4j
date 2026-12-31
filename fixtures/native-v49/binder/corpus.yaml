@@ -1214,10 +1214,27 @@
 - id: inline-map-two-patterns
   intent: bound
   query: "MATCH (a:Person)-[:knows]->(b:Person), (c:Person {ID: 1})-[:knows]->(a) RETURN COUNT(*)"
-- id: unsupported-builtin-rowid
-  intent: unsupported
+- id: rowid-property
+  intent: bound
   query: "MATCH (a:Person) RETURN a.rowid"
+- id: offset-and-rowid
+  intent: bound
+  query: "MATCH (a:Person) RETURN offset(id(a)), rowid(a)"
+- id: offset-of-an-integer
+  intent: binder-error
+  query: "RETURN offset(1)"
+  span: "offset(1)"
+- id: unregistered-builtin-start-node
+  intent: unsupported
+  query: "MATCH (a:Person)-[r:knows]->(b:Person) RETURN start_node(r)"
   feature: LBJ-function-unsupported-builtin
+- id: property-star
+  intent: bound
+  query: "MATCH (a:Person)-[k:knows]->(b:Person) RETURN a.*, k.*"
+- id: property-star-outside-a-projection
+  intent: binder-error
+  query: "MATCH (a:Person) WHERE a.* IS NULL RETURN a.ID"
+  span: "a.*"
 - id: unsupported-timestamp-group-key
   intent: bound
   query: "MATCH (p:Person) RETURN p.creationDate, COUNT(*)"
@@ -1485,9 +1502,8 @@
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN properties(nodes(p), b.name)"
   span: "properties(nodes(p), b.name)"
 - id: path-properties-single-argument
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Place) RETURN properties(a)"
-  feature: LBJ-function-unsupported-builtin
 - id: path-nodes-of-a-non-path
   intent: binder-error
   query: "MATCH (n:Place) RETURN nodes(n.name)"
@@ -1543,9 +1559,8 @@
   intent: bound
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WHERE any(n IN nodes(p) WHERE n.name = 'x') RETURN b.name"
 - id: quantifier-without-variable
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person) RETURN all(x IN [1] WHERE a.ID > 1)"
-  feature: LBJ-binder-unsupported-expressions
 
 # Review round 1: the neither-conjunct precedence and the native bound-check order.
 - id: var-length-bounds-inverted-above-max
@@ -1663,8 +1678,7 @@
   feature: LBJ-binder-unsupported-casts
   query: "MATCH (p:Person) RETURN [{a: p.ID}, {b: 2}]"
 - id: struct-null-field-compare
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}"
 - id: struct-field-type-compare
   intent: unsupported

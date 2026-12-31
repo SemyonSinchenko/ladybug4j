@@ -107,12 +107,16 @@ final class MatchBinder {
     for (BoundExpression predicate : selfLoopPredicates) {
       where = expressions.combineAnd(predicate, where);
     }
+    // An inline map belongs to the clause that wrote it: a later clause reusing the variable,
+    // possibly after a WITH that dropped the map's operands, does not apply it again (native does).
     for (QueryGraphState graph : collection.graphs) {
       for (NodeState node : graph.nodes) {
         where = inlineMapPredicates(node.snapshot(), node.propertyData, where);
+        node.propertyData.clear();
       }
       for (RelState rel : graph.rels) {
         where = inlineMapPredicates(rel.snapshot(), rel.propertyData, where);
+        rel.propertyData.clear();
       }
     }
     return where;

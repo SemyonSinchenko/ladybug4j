@@ -95,7 +95,7 @@ class BinderDivergenceQueriesTest {
     List<List<String>> organisations =
         reference("MATCH (a:Organisation) RETURN a, a.name ORDER BY a.name");
     assertEquals(
-        List.of("k", "j", "a.name", "a.name"),
+        List.of("k", "j", "k.name", "j.name"),
         assertEveryMode(
             "MATCH (a:Organisation) WITH a AS k, a AS j WHERE k = j"
                 + " RETURN k, j, k.name, j.name ORDER BY k.name",

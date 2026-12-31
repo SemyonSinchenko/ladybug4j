@@ -658,7 +658,9 @@ class IntervalQueriesTest {
             position = k + 1;
           }
         }
-        expected.add(row(number(value.get("id")), position > 0, position));
+        // Three-valued membership: a miss over a list with a null element is null.
+        Object contains = position > 0 ? true : list.contains(null) ? "null" : false;
+        expected.add(row(number(value.get("id")), contains, position));
       } else {
         expected.add(row(number(value.get("id")), "null", "null"));
       }

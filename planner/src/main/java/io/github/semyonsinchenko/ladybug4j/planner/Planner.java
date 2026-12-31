@@ -410,15 +410,28 @@ public final class Planner {
    * their projection bodies.
    */
   LogicalOperator planClausePrefix(NormalizedSingleQuery single, int clauseIndex) {
+    return planThroughClause(single, clauseIndex, false);
+  }
+
+  /**
+   * The plan of {@code single} before match clause {@code clauseIndex}, or through it when {@code
+   * including}.
+   */
+  private LogicalOperator planThroughClause(
+      NormalizedSingleQuery single, int clauseIndex, boolean including) {
     beginSingleQuery(single);
     LogicalOperator plan = null;
     for (NormalizedQueryPart part : single.queryParts()) {
       for (BoundReadingClause clause : part.readingClauses()) {
         // Only a match clause has a planning index; an unwind before it belongs to the prefix.
-        if (clause instanceof BoundMatchClause && nextClause == clauseIndex) {
+        boolean target = clause instanceof BoundMatchClause && nextClause == clauseIndex;
+        if (target && !including) {
           return plan;
         }
         plan = planReadingClause(clause, plan);
+        if (target) {
+          return plan;
+        }
       }
       plan = planProjectionBody(part.projectionBody(), plan);
       if (part.projectionBodyPredicate().isPresent()) {
@@ -453,6 +466,17 @@ public final class Planner {
   public static LogicalOperator clausePrefix(
       StatementPlanning planning, List<LogicalOperator> graphPlans, int clauseIndex) {
     return new Planner(graphPlans, planning).planClausePrefix(planning.first(), clauseIndex);
+  }
+
+  /**
+   * The plan of the first single query of {@code planning} through its match clause number {@code
+   * clauseIndex}, from the chosen plans of the query graphs of that clause and the clauses before
+   * it: the clause's join with the plan before it, under the filters pulled up above that join. The
+   * join-order step reads it to predict the SIP direction of that join.
+   */
+  public static LogicalOperator clausePlan(
+      StatementPlanning planning, List<LogicalOperator> graphPlans, int clauseIndex) {
+    return new Planner(graphPlans, planning).planThroughClause(planning.first(), clauseIndex, true);
   }
 
   /**
@@ -1110,14 +1134,6 @@ public final class Planner {
         continue;
       }
       QueryGraph graph = graphs.get(g);
-      List<BoundExpression> assigned = new ArrayList<>();
-      for (int i = 0; i < conjuncts.size(); i++) {
-        Set<String> variables = PlanBuilder.variables(conjuncts.get(i));
-        if (!evaluated[i] && !variables.isEmpty() && belongsTo(graph, variables)) {
-          evaluated[i] = true;
-          assigned.add(conjuncts.get(i));
-        }
-      }
       Set<String> idOnly = new HashSet<>();
       Set<String> scanned = new HashSet<>();
       for (NodeExpression node : graph.nodes()) {
@@ -1128,6 +1144,24 @@ public final class Planner {
           scanned.add(node.uniqueName());
         } else if (!hasConstantPredicate(node, conjuncts)) {
           idOnly.add(node.uniqueName());
+        }
+      }
+      List<BoundExpression> assigned = new ArrayList<>();
+      for (int i = 0; i < conjuncts.size(); i++) {
+        Set<String> variables = PlanBuilder.variables(conjuncts.get(i));
+        // A correlated value that is no node of the graph, such as an UNWIND alias, is in scope
+        // only where the graph's plan starts from the expressions scan; elsewhere the conjunct
+        // waits for the filter above the expressions scan's cross product.
+        boolean readsOuterValue =
+            correlatedExpressions != null
+                && scanned.isEmpty()
+                && PlanBuilder.readsAny(conjuncts.get(i), correlatedExpressions);
+        if (!evaluated[i]
+            && !variables.isEmpty()
+            && !readsOuterValue
+            && belongsTo(graph, variables)) {
+          evaluated[i] = true;
+          assigned.add(conjuncts.get(i));
         }
       }
       // A node the expressions scan binds is never trivial: as in native, a complete plan of a

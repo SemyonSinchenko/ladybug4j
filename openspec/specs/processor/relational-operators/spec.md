@@ -189,11 +189,15 @@ A secondary index scan SHALL evaluate its key once per execution, look up every 
 - **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces
 
 ### Requirement: Unmapped operators fail before side effects
-A hash join on a key processor/id-hash-join "Supported hash join shape" does not map (a nested or type-mismatched value key, a node or relationship typed as a value, or a correlated INTERVAL key) SHALL have a located physical contract, and mapping a plan containing one SHALL fail with that contract's stable unsupported-feature diagnostic (`LBJ-processor-hash-join`) before a snapshot is acquired, a buffer is allocated, or a task is scheduled. A primary-key scan planned with an index access mode the opened storage cannot provide SHALL fail mapping the same way; a planned mode that equals the planned mode of an index whose rebuild was denied after planning is provided, because its lookups scan the key column.
+A hash join on a key processor/id-hash-join "Supported hash join shape" does not map (a nested or type-mismatched value key, a node or relationship typed as a value, or a correlated INTERVAL key) SHALL have a located physical contract, and mapping a plan containing one SHALL fail with that contract's stable unsupported-feature diagnostic (`LBJ-processor-hash-join`) before a snapshot is acquired, a buffer is allocated, or a task is scheduled. A primary-key scan planned with an index access mode the opened storage cannot provide SHALL fail mapping the same way; a planned mode that equals the planned mode of an index whose rebuild was denied after planning is provided, because its lookups scan the key column. A node scan over several tables that store a read property with different physical types SHALL fail mapping the same way with `LBJ-processor-scan-node-table`, naming the property and both tables; there is no per-table cast.
 
 #### Scenario: Hash join plan rejected
 - **WHEN** a plan containing a mark or count hash join whose value key is nested or has another type on the build side is mapped
 - **THEN** it fails with `LBJ-processor-hash-join` naming the key, and the memory governor and snapshot registry are unchanged, while `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = a.ID } RETURN a.ID` maps
+
+#### Scenario: Property with different physical types
+- **WHEN** `MATCH (n) RETURN sum(n.id)` runs where `A.id` is `INT64` and `C.id` is `INT32`, and so do `MATCH (n:A:C) RETURN count(*)` and `MATCH (a:A)-[:S]->(b) RETURN b.id`, where `S` reaches only `A`
+- **THEN** the first fails with `LBJ-processor-scan-node-table`, and the others run
 
 #### Scenario: Unknown planned access mode
 - **WHEN** a primary-key scan is planned with an index access mode that the opened storage cannot provide
@@ -439,3 +443,10 @@ A primary-key scan or secondary index scan whose index rebuild is denied when it
 #### Scenario: Primary-key lookup during a denial
 - **WHEN** a query with a rebuilt primary-key lookup runs while the `DERIVED` share is full
 - **THEN** it returns the same row as with the index, and its primary-key scan reports `indexMode=SCAN`, `index_rebuild_denials=1`, and `index_scan_lookups=1`
+
+### Requirement: Empty result source
+An empty result SHALL be a source that never produces a batch. It SHALL install one vector, of the expression's layout, at the data position of every expression in scope of the plan it replaced, so that every operator above it (a projection, an aggregate, a hash join probing on a carried node) finds the vectors it reads, and the pipeline ends with no row.
+
+#### Scenario: A join probes over an empty result
+- **WHEN** `MATCH (w:A) WITH w WHERE false MATCH (w)-[:E]->(b:A) RETURN b.id` runs, its probe side an empty result that carries `w`, in every execution mode with 1 and 4 workers
+- **THEN** it returns no row and no operator fails

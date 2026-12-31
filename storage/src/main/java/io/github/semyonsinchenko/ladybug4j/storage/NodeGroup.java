@@ -13,7 +13,8 @@ import java.util.List;
  * A node group: the durable chunking unit of node table column data, holding the checkpointed
  * chunked groups of one {@value NativeFormat#NODE_GROUP_SIZE}-row window and mirroring native
  * {@code NodeGroup::scan}: morsels span at most one vector capacity, never cross a chunked-group
- * boundary, and honor the declared chunked-group row counts.
+ * boundary, and honor the declared chunked-group row counts. Rows below the first chunked group's
+ * start row are deleted offsets that no scan or lookup returns.
  *
  * <p>The enabled semi mask checks twice like native {@code NodeTable::applySemiMaskFilter}: a cheap
  * range pre-check avoids column I/O for morsels without masked offsets, and the final intersection
@@ -86,7 +87,11 @@ public final class NodeGroup {
           tableName + " node group " + metadata.groupIndex() + " carries no checkpointed data");
     }
     List<ChunkedNodeGroup> chunkedGroups = new ArrayList<>();
-    // A checkpointed REGULAR node group serializes exactly one chunked-group body in v0.22.1.
+    // A checkpointed REGULAR node group serializes exactly one chunked-group body in v0.22.1. Its
+    // first chunked group may start past row 0: a checkpoint of a group whose rows were all deleted
+    // flushes an empty chunked group starting at the old row count (NodeGroup::checkpoint,
+    // ChunkedNodeGroup::flushEmpty), and later inserts append to it. Rows below the start are
+    // deleted offsets; native NodeGroup::scanInternal skips them.
     List<StorageMetadata.ChunkedGroupBody> bodies = List.of(metadata.checkpointed().body());
     ChunkedNodeGroup previous = null;
     for (int i = 0; i < bodies.size(); i++) {
@@ -107,14 +112,6 @@ public final class NodeGroup {
                   + " but the previous group ends at "
                   + expectedStart);
         }
-      } else if (chunked.startRowIdx() != 0) {
-        throw new FormatException(
-            tableName
-                + " node group "
-                + metadata.groupIndex()
-                + ": first chunked group starts at row "
-                + chunked.startRowIdx()
-                + " instead of 0");
       }
       chunkedGroups.add(chunked);
       previous = chunked;
@@ -157,6 +154,10 @@ public final class NodeGroup {
       if (state.nextRowToScan >= chunkEnd) {
         state.chunkedGroupIdx++;
         continue;
+      }
+      if (state.nextRowToScan < chunked.startRowIdx()) {
+        // Rows below the first chunked group's start are deleted offsets (see open).
+        state.nextRowToScan = chunked.startRowIdx();
       }
       if (state.nextRowToScan >= state.scanEndRow) {
         return -1;

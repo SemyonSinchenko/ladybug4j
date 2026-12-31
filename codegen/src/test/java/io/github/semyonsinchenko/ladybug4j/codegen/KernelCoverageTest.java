@@ -369,9 +369,10 @@ class KernelCoverageTest {
    * The fusable scalar descriptors outside the decimal kernels: 246 base kernels, 68 INT128 and
    * UINT128 comparison, arithmetic, negation and cast kernels, 26 casts among {@code DATE} and the
    * timestamp types, 12 exact comparisons between {@code INT128} and {@code UINT128}, 19 interval
-   * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, and 57 numeric function kernels.
+   * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, 57 numeric function kernels, and {@code
+   * OFFSET}.
    */
-  static final int NON_DECIMAL_FUSABLE = 464;
+  static final int NON_DECIMAL_FUSABLE = 465;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -1145,6 +1146,7 @@ class KernelCoverageTest {
   private static String functionName(ScalarImplementation implementation) {
     return switch (implementation) {
       case TO_DATE -> "DATE";
+      case OFFSET -> "OFFSET";
       case ADD -> "+";
       case SUBTRACT -> "-";
       case MULTIPLY -> "*";
@@ -1354,14 +1356,14 @@ class KernelCoverageTest {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
           CONCAT,
           CONCAT_WS,
           STRING_SPLIT,
-          LEVENSHTEIN ->
+          LEVENSHTEIN,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(implementation + " is not fusable");
     };
   }

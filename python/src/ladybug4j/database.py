@@ -26,8 +26,8 @@ class Database:
     runs; ``"interpreted"`` never compiles.
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
     ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks``,
-    ``TopKBoundaryFlatten``, ``MaskedClosingBuilds``, ``UnrollShortWalks`` and
-    ``CorrelatedKeyMasks`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    ``TopKBoundaryFlatten``, ``MaskedCorrelatedDomains``, ``MaskedClosingBuilds``,
+    ``UnrollShortWalks``, ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
@@ -51,7 +51,8 @@ class Database:
     ``LIMIT``, such as the most recent posts of friends of friends.
     ``["DegreeCounts"]`` counts the relationships of each node from stored list sizes instead of
     reading every related node, when the query only counts or groups by the first node, such as
-    ``MATCH (p:Person)<-[:hasCreator]-(c) RETURN p.name, count(*)``.
+    ``MATCH (p:Person)<-[:hasCreator]-(c) RETURN p.name, count(*)``, or counts distinct values of
+    the first node, such as ``RETURN count(DISTINCT p.name)``.
     ``["TopKBoundaryFlatten"]`` skips rows that cannot reach a top-k result before joins repeat
     them, such as the newest comments of friends ordered by date with ``LIMIT``.
     ``["SpreadFanOut"]`` shares the work of a query that starts from one node looked up by its
@@ -81,6 +82,10 @@ class Database:
     ``["UncappedCorrelatedDomains"]`` changes the order in which a ``MATCH`` that continues from
     earlier clauses reads its nodes: it starts from the nodes its own filters keep few. It makes
     many such queries faster and some slower; it is experimental.
+    ``MaskedCorrelatedDomains`` (on by default) does the same only for a ``MATCH`` whose nodes
+    the earlier clauses will not narrow down for it, and keeps the usual order where they will.
+    If such a query gets slower, switch it off with
+    ``disabled_optimizer_rules=["MaskedCorrelatedDomains"]``.
     ``MaskedClosingBuilds`` (on by default) helps patterns that close a cycle, such as two people
     who are both members of the same forum: when one side of the pattern keeps few rows, the
     query starts there and checks the closing relationship only for the nodes it reached.
@@ -90,6 +95,9 @@ class Database:
     ``-[:Transfer*2..2]->``, as that many single steps when the query does not read the path
     itself; such counts get much faster. ``CorrelatedKeyMasks`` (on by default) makes an
     ``OPTIONAL MATCH`` that continues from earlier rows read only the nodes those rows reached.
+    ``MultiTableRelCounts`` (on by default) answers ``count(*)`` over one relationship of any
+    type, such as ``MATCH (a)-[r]->(b) RETURN count(*)``, from stored counts instead of reading
+    every relationship.
     ``["ToOneExtensions"]`` makes steps to a node's only neighbour, such as a message's creator,
     run without splitting the rows; it makes such queries much faster and a few very short
     queries slightly slower. ``["ToOneExtensionCosts"]``, used with it, also lets the query start

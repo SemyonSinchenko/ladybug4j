@@ -41,20 +41,24 @@ public final class OptimizerRules {
           new ClosureSampleEstimates(),
           new GreedyJoinOrderBound(),
           new UncappedCorrelatedDomains(),
+          new MaskedCorrelatedDomains(),
           new MaskedClosingBuilds(),
           new ToOneExtensions(),
           new ToOneExtensionCosts(),
           new UnrollShortWalks(),
-          new CorrelatedKeyMasks());
+          new CorrelatedKeyMasks(),
+          new MultiTableRelCounts());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
       Set.of(
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
+          "MaskedCorrelatedDomains",
           "MaskedClosingBuilds",
           "UnrollShortWalks",
-          "CorrelatedKeyMasks");
+          "CorrelatedKeyMasks",
+          "MultiTableRelCounts");
 
   private static final OptimizerRules DEFAULTS =
       new OptimizerRules(List.of(), List.of(), List.of());
@@ -287,9 +291,19 @@ public final class OptimizerRules {
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withGreedyBound());
     }
+    if (used.contains("MaskedCorrelatedDomains")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence =
+          sequence.replace(
+              "JoinOrder",
+              step.withCorrelatedDomains(JoinOrderStep.CorrelatedDomains.CAPPED_WHERE_MASKED));
+    }
+    // UncappedCorrelatedDomains is switched on explicitly, so it overrides the default.
     if (used.contains("UncappedCorrelatedDomains")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
-      sequence = sequence.replace("JoinOrder", step.withUncappedCorrelatedDomains());
+      sequence =
+          sequence.replace(
+              "JoinOrder", step.withCorrelatedDomains(JoinOrderStep.CorrelatedDomains.UNCAPPED));
     }
     if (used.contains("MaskedClosingBuilds")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {

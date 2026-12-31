@@ -392,7 +392,9 @@ public final class OptimizerContracts {
                 + " properties or pushed predicates below an aggregate, reached through projections"
                 + " and filters only, whose neighbour and relationship nothing reads, reads each"
                 + " bound node's degree from list lengths and emits it as the batch multiplicity"
-                + " instead of decoding the neighbours; preserves results"),
+                + " instead of decoding the neighbours; when every aggregate is distinct, the"
+                + " extension instead keeps the bound nodes with a neighbour in full batches;"
+                + " preserves results"),
         implemented(
             "optimizer",
             "TopKBoundaryFlatten",
@@ -503,6 +505,20 @@ public final class OptimizerContracts {
                 + " native estimate; preserves results"),
         implemented(
             "optimizer",
+            "MaskedCorrelatedDomains",
+            "LBJ-optimizer-rule-masked-correlated-domains",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before JoinOrder: join order keeps"
+                + " native's cap on the"
+                + " domains of the nodes a match clause shares with the plan before it when the"
+                + " clause's capped plan joins the plan before with probe-to-build SIP, which"
+                + " masks the clause's scans; when only its uncapped plan is masked the cap goes"
+                + " only if the plan before times SIP_RATIO is below the smallest correlated"
+                + " domain; a clause masked neither way keeps its nodes' table domains;"
+                + " a correlated optional leg stays capped; UncappedCorrelatedDomains, switched on,"
+                + " takes precedence; preserves results"),
+        implemented(
+            "optimizer",
             "MaskedClosingBuilds",
             "LBJ-optimizer-rule-masked-closing-builds",
             Set.of(),
@@ -556,12 +572,32 @@ public final class OptimizerContracts {
                 + " inner hash join left without SIP whose probe side is the expressions scan of a"
                 + " correlated leg's keys accumulates the keys and masks the build side's scans and"
                 + " extensions of each key node, whatever the planning cardinalities, as the"
-                + " probe-to-build rule does for a qualified probe; preserves results"));
+                + " probe-to-build rule does for a qualified probe; preserves results"),
+        implemented(
+            "optimizer",
+            "MultiTableRelCounts",
+            "LBJ-optimizer-rule-multi-table-rel-counts",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before"
+                + " ForeignJoinPushDownOptimizer: a keyless COUNT(*), count of the relationship ID"
+                + " or constant SUM over the shape CountRelTableOptimizer's basic rewrite takes,"
+                + " whose relationship spans several tables, becomes one COUNT_REL_TABLE over every"
+                + " table whose ends belong to the pattern's node tables, summing their edge"
+                + " counts; preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */
   public static List<SupportEntry> defaultRules() {
     return List.of(
+        implemented(
+            "optimizer",
+            "EmptyLimitFolding",
+            "LBJ-optimizer-rule-empty-limit-folding",
+            Set.of(),
+            "Ladybug4j step, on by default, after BoolFoldingOptimizer: a LIMIT 0 (a literal or a"
+                + " parameter that is 0 at bind), with or without SKIP, and its subtree become an"
+                + " empty result of the limit's schema, so nothing below it runs; preserves"
+                + " results"),
         implemented(
             "optimizer",
             "UniqueKeysByMultiplicity",
@@ -594,7 +630,6 @@ public final class OptimizerContracts {
               "reachable count",
               "active-bound count",
               "sorted-offset count",
-              "constant-SUM count",
               "second-run degree top-k");
       case "FilterPushDownOptimizer" ->
           List.of("cross-product-to-hash-join conversion", "primary-key range scan");

@@ -5,7 +5,8 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds five databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
-scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db, temporal-db, interval-db, interval-empty-db),
+scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db, temporal-db, interval-db, interval-empty-db,
+constant-dictionary-db, deleted-prefix-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -31,6 +32,8 @@ Usage:
     python3 tools/generate-node-scan-fixtures.py --database temporal-db
     python3 tools/generate-node-scan-fixtures.py --database interval-db
     python3 tools/generate-node-scan-fixtures.py --database interval-empty-db
+    python3 tools/generate-node-scan-fixtures.py --database constant-dictionary-db
+    python3 tools/generate-node-scan-fixtures.py --database deleted-prefix-db
 """
 
 from __future__ import annotations
@@ -909,12 +912,17 @@ def decode_string_dictionary(seg: dict, db_bytes: bytes):
     idxs = decode_segment(idx_seg, db_bytes, "UINT32")
     offsets = decode_segment(off_seg, db_bytes, "UINT64")
     dmeta = data_seg["meta"]
-    if dmeta["comp"]["alg"] != 0:
-        raise AssertionError("string dictionary data is expected to be UNCOMPRESSED")
-    data = bytearray()
+    if dmeta["comp"]["alg"] == 3 and dmeta["numPages"] == 0:
+        # All data bytes equal: native writes CONSTANT without pages (column_chunk_metadata.cpp:61).
+        data = bytearray(dmeta["comp"]["min"][:1] * dmeta["numValues"])
+    elif dmeta["comp"]["alg"] != 0:
+        raise AssertionError("string dictionary data is expected to be UNCOMPRESSED, or CONSTANT "
+                             "without pages")
+    else:
+        data = bytearray()
     per_page = PAGE_SIZE
     total = dmeta["numValues"]
-    for p in range(dmeta["numPages"]):
+    for p in range(dmeta["numPages"] if dmeta["comp"]["alg"] == 0 else 0):
         base = (dmeta["startPageIdx"] + p) * PAGE_SIZE
         take = min(per_page, total - p * per_page)
         data.extend(db_bytes[base:base + take])
@@ -7699,6 +7707,363 @@ def generate_interval_empty_only() -> int:
     print(f"generated {INTERVAL_EMPTY_DB}: {entry['dbFile']['size']} bytes")
     return 0
 
+# constant-dictionary-db and deleted-prefix-db (change 447): two layouts native v0.22.1 writes
+# that the readers once rejected. A STRING dictionary whose data bytes are all one byte is a
+# CONSTANT data body with no pages (GetCompressionMetadata, column_chunk_metadata.cpp:61); a node
+# group whose rows were all deleted checkpoints as an empty chunked group starting at its old row
+# count (NodeGroup::checkpoint, ChunkedNodeGroup::flushEmpty), and later inserts append to it.
+
+CONSTANT_DICT_DB = "constant-dictionary-db"
+DELETED_PREFIX_DB = "deleted-prefix-db"
+UPSTREAM_LAYOUT_DBS = (CONSTANT_DICT_DB, DELETED_PREFIX_DB)
+CONSTANT_DICT_ROWS = 3000
+# code cycles through values of one repeated byte, an empty string and a null.
+CONSTANT_DICT_CODES = ["a", "aa", "aaa", "", None]
+# G.s holds distinct runs of 'z', one entry per row: a nearly unique constant dictionary, so scan
+# predicates evaluate on its bytes rather than per entry.
+CONSTANT_DICT_RUNS = 40
+
+
+def constant_dict_row(i: int) -> list:
+    """[id, flag, code, yn, tags] of row i of F."""
+    tags = None if i % 4 == 3 else ["x" * (1 + (i + j) % 3) for j in range(i % 4)]
+    return [i, "Y", CONSTANT_DICT_CODES[i % 5], "Y" if i % 2 else "N", tags]
+
+
+def string_literal(value) -> str:
+    return "NULL" if value is None else "'" + value + "'"
+
+
+def constant_dict_statements() -> list:
+    out = ["CREATE NODE TABLE K(k STRING, PRIMARY KEY(k));",
+           "CREATE (:K {k: 'A'});",
+           "CREATE NODE TABLE F(id INT64, flag STRING, code STRING, yn STRING, tags STRING[], "
+           "PRIMARY KEY(id));",
+           "CREATE REL TABLE E(FROM F TO F, tag STRING);"]
+    for i in range(CONSTANT_DICT_ROWS):
+        identifier, flag, code, yn, tags = constant_dict_row(i)
+        tag_list = "NULL" if tags is None else (
+            "CAST([] AS STRING[])" if not tags else "[" + ", ".join(map(string_literal, tags)) + "]")
+        out.append(f"CREATE (:F {{id: {identifier}, flag: {string_literal(flag)}, "
+                   f"code: {string_literal(code)}, yn: {string_literal(yn)}, tags: {tag_list}}});")
+    out.append("MATCH (a:F), (b:F) WHERE b.id = a.id + 1 AND a.id % 3 = 0 "
+               "CREATE (a)-[:E {tag: 'r'}]->(b);")
+    out.append("CREATE NODE TABLE G(id INT64, s STRING, PRIMARY KEY(id));")
+    out.append(f"UNWIND range(0, {CONSTANT_DICT_RUNS - 1}) AS i "
+               "CREATE (:G {id: i, s: repeat('z', i + 1)});")
+    out.append(f"CREATE (:G {{id: {CONSTANT_DICT_RUNS}}});")
+    return out
+
+
+CONSTANT_DICT_QUERIES = {
+    "key": "MATCH (k:K) RETURN k.k",
+    "key-lookup": "MATCH (k:K) WHERE k.k = 'A' RETURN k.k",
+    "rows": "MATCH (f:F) RETURN f.id, f.flag, f.code, f.yn, f.tags ORDER BY f.id",
+    "code-equals": "MATCH (f:F) WHERE f.code = 'aa' RETURN count(*)",
+    "code-prefix": "MATCH (f:F) WHERE f.code STARTS WITH 'aa' RETURN count(*)",
+    "code-empty": "MATCH (f:F) WHERE f.code = '' RETURN count(*)",
+    "code-range": "MATCH (f:F) RETURN min(f.code), max(f.code), count(f.code)",
+    "flag-and-yn": "MATCH (f:F) WHERE f.flag = 'Y' AND f.yn = 'N' RETURN count(*)",
+    "tags-sizes": "MATCH (f:F) WHERE size(f.tags) = 2 RETURN count(*), min(f.tags[2]), max(f.tags[1])",
+    "rel": "MATCH (a:F)-[e:E]->(b:F) WHERE a.id < 30 RETURN a.id, b.id, e.tag ORDER BY a.id",
+    "rel-count": "MATCH (a:F)-[e:E]->(b:F) WHERE e.tag = 'r' RETURN count(*)",
+    "runs": "MATCH (g:G) RETURN g.id, g.s ORDER BY g.id",
+    "runs-prefix": "MATCH (g:G) WHERE g.s STARTS WITH 'zzzzzzzzzz' RETURN count(*)",
+    "runs-equals": "MATCH (g:G) WHERE g.s = 'zzz' RETURN g.id",
+    "runs-contains": f"MATCH (g:G) WHERE g.s CONTAINS '{'z' * CONSTANT_DICT_RUNS}' RETURN g.id",
+}
+
+DELETED_PREFIX_FIRST = 5000
+DELETED_PREFIX_KEPT = 3000
+DELETED_PREFIX_EMPTY = 100
+DELETED_PREFIX_EDGES = 100
+
+
+def deleted_prefix_statements() -> list:
+    return [
+        "CREATE NODE TABLE N(id INT64, v STRING, PRIMARY KEY(id));",
+        "CREATE NODE TABLE D(id INT64, PRIMARY KEY(id));",
+        "CREATE REL TABLE L(FROM N TO N, w INT64);",
+        f"UNWIND range(0, {DELETED_PREFIX_FIRST - 1}) AS i CREATE (:N {{id: i, "
+        "v: 'x' + CAST(i AS STRING)});",
+        f"UNWIND range(0, {DELETED_PREFIX_EMPTY - 1}) AS i CREATE (:D {{id: i}});",
+        "CHECKPOINT;",
+        "MATCH (n:N) DELETE n;",
+        "MATCH (d:D) DELETE d;",
+        "CHECKPOINT;",
+        f"UNWIND range(10000, {10000 + DELETED_PREFIX_KEPT - 1}) AS i CREATE (:N {{id: i, "
+        "v: 'y' + CAST(i AS STRING)});",
+        f"MATCH (a:N), (b:N) WHERE a.id < {10000 + DELETED_PREFIX_EDGES} AND b.id = a.id + 1 "
+        "CREATE (a)-[:L {w: a.id}]->(b);",
+    ]
+
+
+DELETED_PREFIX_QUERIES = {
+    "count": "MATCH (n:N) RETURN count(*), min(n.id), max(n.id), count(n.v)",
+    "first-rows": "MATCH (n:N) WHERE n.id < 10005 RETURN n.id, n.v ORDER BY n.id",
+    "offsets": "MATCH (n:N) WHERE n.id IN [10000, 10001, 12999] RETURN n.id, id(n) "
+               "ORDER BY n.id",
+    "lookup": "MATCH (n:N) WHERE n.id = 12345 RETURN n.v",
+    "filter": "MATCH (n:N) WHERE n.v STARTS WITH 'y1299' RETURN count(*)",
+    "empty": "MATCH (d:D) RETURN count(*)",
+    "rel": "MATCH (a:N)-[l:L]->(b:N) RETURN count(*), sum(l.w), min(b.id), max(b.id)",
+    "rel-backward": "MATCH (a:N)<-[l:L]-(b:N) WHERE a.id = 10050 RETURN b.id, l.w",
+}
+
+
+def build_upstream_layout_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path,
+                             statements: list) -> None:
+    script = ["CALL threads=1;", *statements, "CHECKPOINT;", ":quit", ""]
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, "\n".join(script), history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+
+
+def node_group_bodies(decoded: dict, table: str) -> list:
+    tables = tables_by_name(decoded)
+    return [group["body"] for group in decoded["walker"][tables[table]]["groups"]]
+
+
+def dictionary_data_fact(seg: dict) -> dict:
+    """The codec, value count, page count and constant byte of one STRING dictionary data body."""
+    data = seg["sub"][3]["meta"]
+    fact = {"codec": CODEC_NAMES.get(data["comp"]["alg"], data["comp"]["alg"]),
+            "numValues": data["numValues"], "numPages": data["numPages"]}
+    if data["comp"]["alg"] == 3:
+        fact["constantByte"] = data["comp"]["min"][0]
+    return fact
+
+
+def string_leaf_segments(seg: dict, path: str):
+    if seg["type"][1] in ("STRING", "JSON"):
+        yield path, seg
+    elif seg["sub"] is not None and seg["sub"][0] == "list":
+        yield from string_leaf_segments(seg["sub"][2], path + "[]")
+
+
+def constant_dict_facts(decoded: dict) -> dict:
+    facts = {}
+    for table, names in (("K", ["k"]), ("F", ["id", "flag", "code", "yn", "tags"]),
+                         ("G", ["id", "s"])):
+        bodies = node_group_bodies(decoded, table)
+        if len(bodies) != 1:
+            die(f"{CONSTANT_DICT_DB}.{table}: expected one node group, got {len(bodies)}")
+        for name, chunk in zip(names, bodies[0]["chunks"]):
+            for seg in chunk["segments"]:
+                for path, leaf in string_leaf_segments(seg, f"{table}.{name}"):
+                    facts.setdefault(path, []).append(dictionary_data_fact(leaf))
+    return facts
+
+
+def constant_dict_verify(facts: dict) -> None:
+    expected = {"K.k": b"A"[0], "F.flag": b"Y"[0], "F.code": b"a"[0], "F.tags[]": b"x"[0],
+                "G.s": b"z"[0]}
+    for path, byte in expected.items():
+        for fact in facts.get(path, []):
+            if fact != {"codec": "CONSTANT", "numValues": fact["numValues"], "numPages": 0,
+                        "constantByte": byte} or fact["numValues"] == 0:
+                die(f"{CONSTANT_DICT_DB}.{path}: not a CONSTANT data body of {byte}: {fact}")
+        if path not in facts:
+            die(f"{CONSTANT_DICT_DB}: no dictionary data body for {path}")
+    for fact in facts["F.yn"]:
+        if fact["codec"] != "UNCOMPRESSED":
+            die(f"{CONSTANT_DICT_DB}.F.yn: the mixed control is {fact}")
+
+
+def deleted_prefix_facts(decoded: dict) -> dict:
+    facts = {}
+    for table in ("N", "D"):
+        facts[table] = [{"startRowIdx": body["startRowIdx"],
+                         "numRows": sum(seg["meta"]["numValues"]
+                                        for seg in body["chunks"][0]["segments"]),
+                         "hasVersionInfo": body["hasVersionInfo"]}
+                        for body in node_group_bodies(decoded, table)]
+    return facts
+
+
+def deleted_prefix_verify(facts: dict) -> None:
+    # N's rows were inserted after the empty flush, so its checkpoint keeps their version info.
+    want = {"N": [{"startRowIdx": DELETED_PREFIX_FIRST, "numRows": DELETED_PREFIX_KEPT,
+                   "hasVersionInfo": True}],
+            "D": [{"startRowIdx": DELETED_PREFIX_EMPTY, "numRows": 0, "hasVersionInfo": False}]}
+    if facts != want:
+        die(f"{DELETED_PREFIX_DB}: node groups {facts} are not the deleted-prefix layout {want}")
+
+
+def upstream_layout_captures(name: str, db_path: Path, queries: dict) -> dict:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path), "queries": queries}
+    with tempfile.TemporaryDirectory(prefix=f"{name}-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{name}: liblbug capture failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{name}: wrong liblbug version {answer['version']!r}")
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; every "
+                          "non-null cell is native lbug_value_to_string text, a null is JSON null",
+            "queries": queries, "results": answer["results"]}
+
+
+def constant_dict_cross_check(captures: dict) -> None:
+    rows = captures["results"]["rows"]["rows"]
+    if len(rows) != CONSTANT_DICT_ROWS:
+        die(f"{CONSTANT_DICT_DB}: captured {len(rows)} rows")
+    for got in rows:
+        identifier, flag, code, yn, tags = constant_dict_row(int(got[0]))
+        tag_text = None if tags is None else "[" + ",".join(tags) + "]"
+        if got[1:] != [flag, code, yn, tag_text]:
+            die(f"{CONSTANT_DICT_DB}: captured row {got} disagrees with the recipe")
+    runs = [[str(i), "z" * (i + 1)] for i in range(CONSTANT_DICT_RUNS)]
+    if captures["results"]["runs"]["rows"] != runs + [[str(CONSTANT_DICT_RUNS), None]]:
+        die(f"{CONSTANT_DICT_DB}: captured runs disagree with the recipe")
+
+
+def deleted_prefix_cross_check(captures: dict) -> None:
+    count = captures["results"]["count"]["rows"]
+    want = [[str(DELETED_PREFIX_KEPT), "10000", str(10000 + DELETED_PREFIX_KEPT - 1),
+             str(DELETED_PREFIX_KEPT)]]
+    if count != want:
+        die(f"{DELETED_PREFIX_DB}: captured count {count}, recipe {want}")
+    if captures["results"]["offsets"]["rows"] != [["10000", f"0:{DELETED_PREFIX_FIRST}"],
+                                                  ["10001", f"0:{DELETED_PREFIX_FIRST + 1}"],
+                                                  ["12999", f"0:{DELETED_PREFIX_FIRST + 2999}"]]:
+        die(f"{DELETED_PREFIX_DB}: offsets {captures['results']['offsets']['rows']}")
+    if captures["results"]["empty"]["rows"] != [["0"]]:
+        die(f"{DELETED_PREFIX_DB}: D holds rows")
+
+
+UPSTREAM_LAYOUTS = {
+    CONSTANT_DICT_DB: {
+        "statements": constant_dict_statements, "queries": CONSTANT_DICT_QUERIES,
+        "facts": constant_dict_facts, "verify": constant_dict_verify,
+        "crossCheck": constant_dict_cross_check,
+        "description": "K holds one key 'A'; F holds 3,000 rows whose flag is always 'Y', whose "
+                       "code is 'a', 'aa', 'aaa', '' or null, whose yn mixes 'Y' and 'N', and "
+                       "whose tags list holds 'x' runs; E links every third F to the next with "
+                       "tag 'r'; G holds 40 distinct runs of 'z' and a null. Every STRING dictionary whose bytes are one repeated byte is a "
+                       "CONSTANT data body without pages (LadybugDB issue 692)",
+        "codecChoice": "GetCompressionMetadata picks CONSTANT whenever min == max, for any "
+                       "physical type (column_chunk_metadata.cpp:61 at v0.22.1), so a uint8 "
+                       "dictionary data body of one repeated byte is CONSTANT with its byte "
+                       "count as numValues and no pages",
+    },
+    DELETED_PREFIX_DB: {
+        "statements": deleted_prefix_statements, "queries": DELETED_PREFIX_QUERIES,
+        "facts": deleted_prefix_facts, "verify": deleted_prefix_verify,
+        "crossCheck": deleted_prefix_cross_check,
+        "description": "N: 5,000 rows checkpointed, all deleted and checkpointed, then 3,000 "
+                       "rows (ids 10000-12999) inserted and checkpointed with L edges between "
+                       "consecutive ids below 10100; D: 100 rows checkpointed, all deleted and "
+                       "checkpointed (LadybugDB issue 1085)",
+        "codecChoice": "a checkpoint of a node group whose rows are all deleted flushes an empty "
+                       "chunked group whose startRowIdx is the old row count (NodeGroup::"
+                       "checkpoint and ChunkedNodeGroup::flushEmpty at v0.22.1); later inserts "
+                       "append to it, so N's group starts at row 5000 and D's at row 100 with "
+                       "no rows; NodeGroup::scanInternal skips rows below the start",
+    },
+}
+
+
+def generate_upstream_layout(name: str, binary: Path, history_dir: Path, tmp_root: Path) -> dict:
+    """Builds twice, verifies, and captures one upstream-layout database; returns its entry."""
+    layout = UPSTREAM_LAYOUTS[name]
+    tmp_dir = tmp_root / name
+    tmp_dir.mkdir()
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"{name}-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / name
+        build_upstream_layout_db(binary, db_path, history_dir, tmp_dir, layout["statements"]())
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, name)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    if struct_non_reproducible_ranges(decode_database(again, name), again) != excluded:
+        die(f"{name}: rebuild has a different catalog, metadata, or page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{name}: rebuild differs in {differing} bytes outside {excluded}")
+    facts = layout["facts"](decoded)
+    layout["verify"](facts)
+    captures = upstream_layout_captures(name, builds[0], layout["queries"])
+    if builds[0].read_bytes() != data:
+        die(f"{name}: read-only captures changed the database")
+    layout["crossCheck"](captures)
+    shutil.rmtree(FIXTURE_ROOT / name, ignore_errors=True)
+    (FIXTURE_ROOT / name).mkdir(parents=True)
+    (FIXTURE_ROOT / name / name).write_bytes(data)
+    (FIXTURE_ROOT / name / "api-captures.json").write_text(json.dumps(captures, indent=1) + "\n")
+    return {
+        "description": layout["description"],
+        "generatedAt": date.today().isoformat(),
+        "recipe": {"builder": "the released lbug_cli, one thread, one session",
+                   "statements": [*layout["statements"](), "CHECKPOINT;"]},
+        "codecChoice": layout["codecChoice"],
+        "header": decoded["header"],
+        "dbFile": {"path": f"{name}/{name}", "size": len(data), "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": {},
+        "chunkFacts": facts,
+        "capturesFile": f"{name}/api-captures.json",
+    }
+
+
+def check_upstream_layout(manifest: dict, name: str) -> None:
+    layout = UPSTREAM_LAYOUTS[name]
+    entry = manifest["databases"][name]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{name}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / name).glob(name + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{name}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, name)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                        data):
+        die(f"{name}: reproducibility exclusions drifted from the shipped geometry")
+    facts = layout["facts"](decoded)
+    if entry["chunkFacts"] != json.loads(json.dumps(facts)):
+        die(f"{name}: recorded chunk facts drifted from the shipped bytes")
+    layout["verify"](facts)
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != layout["queries"]:
+        die(f"{name}: captured queries drifted from the generator")
+    layout["crossCheck"](captures)
+
+
+def generate_upstream_layout_only(name: str) -> int:
+    """Regenerates only one upstream-layout database and merges it into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f"lbug-node-scan-{name}-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_upstream_layout(name, binary, history_dir, tmp_dir)
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    manifest["databases"][name] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"generated {name}: {entry['dbFile']['size']} bytes")
+    return 0
+
 
 def generate() -> int:
     binary = oracle_binary()
@@ -7752,6 +8117,8 @@ def generate() -> int:
     temporal_entry = generate_temporal()
     interval_entry = generate_interval(binary, history_dir, tmp_dir)
     interval_empty_entry = generate_interval_empty(binary, history_dir, tmp_dir)
+    upstream_layout_entries = {name: generate_upstream_layout(name, binary, history_dir, tmp_dir)
+                               for name in UPSTREAM_LAYOUT_DBS}
     special_entry = generate_special(binary, history_dir, tmp_dir)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
@@ -7828,6 +8195,7 @@ def generate() -> int:
     databases[TEMPORAL_DB] = temporal_entry
     databases[INTERVAL_DB] = interval_entry
     databases[INTERVAL_EMPTY_DB] = interval_empty_entry
+    databases.update(upstream_layout_entries)
     databases[SPECIAL_DB] = special_entry
 
     manifest = {
@@ -8031,6 +8399,8 @@ def check() -> int:
     if SPECIAL_DB in manifest["databases"]:
         check_special(manifest)
     check_interval_empty(manifest)
+    for name in UPSTREAM_LAYOUT_DBS:
+        check_upstream_layout(manifest, name)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -8132,7 +8502,8 @@ def main() -> int:
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
     parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB,
                                                   EXACT_DB, TEMPORAL_DB, INTERVAL_DB,
-                                                  INTERVAL_EMPTY_DB, SPECIAL_DB],
+                                                  INTERVAL_EMPTY_DB, SPECIAL_DB,
+                                                  *UPSTREAM_LAYOUT_DBS],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -8163,6 +8534,8 @@ def main() -> int:
         return generate_interval_empty_only()
     if args.database == SPECIAL_DB:
         return generate_special_only()
+    if args.database in UPSTREAM_LAYOUT_DBS:
+        return generate_upstream_layout_only(args.database)
     return generate()
 
 

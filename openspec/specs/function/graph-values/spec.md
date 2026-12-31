@@ -141,7 +141,7 @@ A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_
 - **THEN** they fail with the argument-mismatch binder error naming actual `(STRING[])` and `(STRING)` and expected `(RECURSIVE_REL)`
 
 ### Requirement: Property lists of graph lists
-`properties(list, key)` SHALL bind when `list` is a graph list and `key` a STRING literal naming one of its element's fields, case-insensitively, with result LIST of that field's type, returning per list the named field of every element in order, null where the field is null. A null list gives null, an empty list an empty list. A non-literal key, unknown field or non-graph list SHALL fail; `properties(value)` with one argument SHALL fail with `LBJ-function-unsupported-builtin`.
+`properties(list, key)` SHALL bind when `list` is a graph list and `key` a STRING literal naming one of its element's fields, case-insensitively, with result LIST of that field's type, returning per list the named field of every element in order, null where the field is null. A null list gives null, an empty list an empty list. A non-literal key, unknown field or non-graph list SHALL fail. The one-argument `properties(value)` follows binder/query-binding "One-argument properties".
 
 #### Scenario: Property list types
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN properties(rels(p), 'w'), properties(nodes(p), '_ID')` is prepared
@@ -156,7 +156,7 @@ A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_
 - **THEN** it fails with a binder error naming the invalid property `nope`
 
 ### Requirement: Quantifiers
-`ALL`, `ANY`, `NONE` and `SINGLE` SHALL bind over an admitted list and a BOOL lambda over its element type, which MAY capture outer variables, with a BOOL result. They SHALL count elements whose predicate is true (null counts as not true) and return true exactly when the count equals the list size, is at least one, is zero, or is exactly one; a null list gives null; the result is otherwise two-valued. A predicate not using its parameter SHALL fail with `LBJ-binder-unsupported-expressions`.
+`ALL`, `ANY`, `NONE` and `SINGLE` SHALL bind over an admitted list and a BOOL lambda over its element type, which MAY capture outer variables, with a BOOL result. They SHALL be three-valued over the predicates' values, beyond native `v0.22.1` (upstream #1769), which counts a null predicate as false: `ALL` is false when a predicate is false, else null when one is null, else true; `ANY` is true when a predicate is true, else null when one is null, else false; `NONE` is false when a predicate is true, else null when one is null, else true; `SINGLE` is false when two predicates are true, else null when one is null, else true exactly when one is true. A null list gives null. A predicate not using its parameter SHALL fail with `LBJ-binder-unsupported-expressions`.
 
 #### Scenario: Quantifiers over scalars and paths
 - **WHEN** `RETURN all(x IN [1,2] WHERE x > 0)` and `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE any(r IN rels(p) WHERE r.w > 3) RETURN b.id` are prepared
@@ -164,7 +164,11 @@ A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_
 
 #### Scenario: Null elements and predicates
 - **WHEN** `all(x IN [1, NULL] WHERE x > 0)`, `any(x IN [NULL] WHERE x > 0)`, `none(x IN [NULL] WHERE x > 0)` and `single(x IN [1, 2, NULL] WHERE x > 1)` are evaluated
-- **THEN** the results are false, false, true and true
+- **THEN** the results are all null
+
+#### Scenario: Predicates that decide despite a null
+- **WHEN** `none(x IN [NULL, 0] WHERE x = 1)`, `all(x IN [0, NULL] WHERE x > 0)`, `any(x IN [NULL, 1] WHERE x > 0)`, `single(x IN [2, 3, NULL] WHERE x > 1)` and `any(x IN [NULL, 0] WHERE x = 1)` are evaluated
+- **THEN** the results are null, false, true, false and null
 
 #### Scenario: Empty and null lists
 - **WHEN** each quantifier is evaluated over `[]` and over a null list

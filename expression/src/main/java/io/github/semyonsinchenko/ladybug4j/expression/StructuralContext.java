@@ -154,6 +154,7 @@ final class StructuralContext implements AutoCloseable {
         case STRUCT ->
             structs =
                 implementation == ScalarImplementation.STRUCT_PACK
+                        || implementation == ScalarImplementation.PROPERTIES_PACK
                     ? new StructWriter(resultLayout, governor)
                     : implementation == ScalarImplementation.PATTERN_PACK
                         // A node value's _ID is field 0, a relationship value's field 3.
@@ -266,6 +267,7 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.STRUCT_EXTRACT
         || implementation == ScalarImplementation.UNION_EXTRACT
         || implementation == ScalarImplementation.UNION_TAG
+        || implementation == ScalarImplementation.LIST_CONTAINS
         || implementation == ScalarImplementation.PATH_NODES
         || implementation == ScalarImplementation.PATH_RELS
         || implementation == ScalarImplementation.DAY_NAME
@@ -486,7 +488,6 @@ final class StructuralContext implements AutoCloseable {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -535,7 +536,9 @@ final class StructuralContext implements AutoCloseable {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           null;
     };
   }

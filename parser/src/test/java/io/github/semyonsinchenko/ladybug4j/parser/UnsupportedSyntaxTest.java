@@ -52,9 +52,12 @@ class UnsupportedSyntaxTest {
 
   @Test
   void theFirstConstructInSourceOrderWins() {
-    // A variable-length pattern is supported now, so the star lookup is the first rejection.
+    // A variable-length pattern and a star lookup transform, so the factorial is the first
+    // rejection.
     String query = "MATCH (a)-[e*2]->(b) WHERE a.x & 1 = 0 RETURN a.*, a.y!";
-    assertEquals(UnsupportedSyntax.STAR_PROPERTY_LOOKUP, reject(query).feature());
+    UnsupportedSyntaxException failure = reject(query);
+    assertEquals(UnsupportedSyntax.UNARY_OPERATOR, failure.feature());
+    assertEquals("a.y!", failure.span().textOf(query));
     // A WITH part is transformed in source order, so its unsupported content comes first.
     assertEquals(
         UnsupportedSyntax.UNARY_OPERATOR,

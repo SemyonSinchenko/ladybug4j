@@ -2850,17 +2850,24 @@
       }
     },
     {
-      "id": "unsupported-star-property-lookup",
-      "intent": "unsupported",
+      "id": "star-property-lookup",
+      "intent": "parsed",
       "query": "MATCH (a:Person) RETURN a.*",
-      "feature": "STAR_PROPERTY_LOOKUP",
-      "span": ".*",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "a.ID",
+          "a.firstName",
+          "a.lastName",
+          "a.gender",
+          "a.birthday",
+          "a.creationDate",
+          "a.locationIP",
+          "a.browserUsed"
+        ]
       }
     },
     {
@@ -2909,8 +2916,8 @@
       "id": "unsupported-first-in-source-order",
       "intent": "unsupported",
       "query": "MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.*, a.ID!",
-      "feature": "STAR_PROPERTY_LOOKUP",
-      "span": ".*",
+      "feature": "UNARY_OPERATOR",
+      "span": "a.ID!",
       "oracle": {
         "outcome": "parsed",
         "message": "Binder exception: Cannot find property x for a.",

@@ -217,6 +217,58 @@ class BooleanArithmeticCaseBindingTest {
   }
 
   @Test
+  void aFoldingErrorInAnOperandTheSimplificationDropsIsNeverRaised() {
+    List<BoundExpression> items =
+        items(
+            bind(
+                "RETURN true OR 1 / 0 > 0, false AND 1 % 0 = 1,"
+                    + " CASE WHEN true OR 1 / 0 > 0 THEN 1 ELSE 2 END,"
+                    + " CASE WHEN true THEN 1 ELSE 1 / 0 END, NOT (false AND 1 / 0 > 0),"
+                    + " true OR (false AND 1 / 0 > 0) OR 1 / 0 > 0"));
+    List<String> values = new ArrayList<>();
+    for (BoundExpression item : items) {
+      values.add(assertInstanceOf(LiteralExpression.class, item).value().render());
+    }
+    assertEquals(List.of("True", "False", "1", "1", "True", "True"), values);
+  }
+
+  @Test
+  void aFoldingErrorInAnOperandThatStaysStillFailsBinding() {
+    for (String query :
+        List.of(
+            "RETURN false OR 1 / 0 > 0",
+            "RETURN NULL OR 1 / 0 > 0",
+            "RETURN true AND (false OR 1 / 0 > 0)",
+            "RETURN CASE WHEN false THEN 1 ELSE 1 / 0 END",
+            "RETURN CASE WHEN 1 / 0 > 0 THEN 1 ELSE 2 END",
+            "MATCH (p:Person) RETURN p.ID > 0 OR 1 / 0 > 0")) {
+      assertEquals("Runtime exception: Divide by zero.", binderError(query), query);
+    }
+  }
+
+  @Test
+  void aNullTestOrItsComplementOverAPlainReadIsTrue() {
+    BoundRegularQuery query =
+        bind(
+            "MATCH (p:Person) RETURN p.ID IS NULL OR p.ID IS NOT NULL,"
+                + " p IS NOT NULL OR p IS NULL, p.ID IS NULL OR p.firstName IS NOT NULL,"
+                + " p.ID IS NULL AND p.ID IS NOT NULL,"
+                + " (p.ID + 1) IS NULL OR (p.ID + 1) IS NOT NULL");
+    List<BoundExpression> items = items(query);
+    for (int i = 0; i < 2; i++) {
+      LiteralExpression literal = assertInstanceOf(LiteralExpression.class, items.get(i));
+      assertEquals("True", literal.value().render());
+    }
+    for (int i = 2; i < items.size(); i++) {
+      assertInstanceOf(ScalarFunctionExpression.class, items.get(i), "not folded: " + i);
+    }
+    // The column keeps the name of the expression it replaced.
+    assertEquals(
+        "OR(IS_NULL(p.ID),IS_NOT_NULL(p.ID)):BOOL",
+        columns(bind("MATCH (p:Person) RETURN p.ID IS NULL OR p.ID IS NOT NULL")).getFirst());
+  }
+
+  @Test
   void int64Arithmetic() {
     BoundRegularQuery query = bind("MATCH (p:Person) RETURN p.ID + 1, p.ID % 7, -p.ID");
     assertEquals(

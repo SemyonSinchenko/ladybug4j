@@ -267,7 +267,6 @@ final class ListFunctionBinder {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -298,7 +297,9 @@ final class ListFunctionBinder {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(implementation + " is not a list function");
     };
   }
@@ -734,7 +735,7 @@ final class ListFunctionBinder {
         secondary.add(child);
         continue;
       }
-      combined = CastRules.tryGetMaxLogicalType(combined, child.type());
+      combined = maxType(combined, child.type());
       if (combined == null) {
         return null;
       }
@@ -743,12 +744,84 @@ final class ListFunctionBinder {
       if (compatible(value, combined)) {
         continue;
       }
-      combined = CastRules.tryGetMaxLogicalType(combined, value.type());
+      combined = maxType(combined, value.type());
       if (combined == null) {
         return null;
       }
     }
     return combined;
+  }
+
+  /**
+   * Native {@code tryGetMaxLogicalType}, except that two structs with the same field names in
+   * another order combine by name, in {@code left}'s order: native combines struct fields by
+   * position and fails on another order. Only constant struct literals then cast to the result
+   * ({@link #retype}); another struct value still fails its cast deterministically.
+   */
+  private static LogicalType maxType(LogicalType left, LogicalType right) {
+    if (left.id() == LogicalTypeId.STRUCT && right.id() == LogicalTypeId.STRUCT) {
+      LogicalType reordered = inFieldOrderOf(right, left);
+      if (reordered != null) {
+        return CastRules.tryGetMaxLogicalType(left, reordered);
+      }
+    }
+    return CastRules.tryGetMaxLogicalType(left, right);
+  }
+
+  /**
+   * {@code struct} with its fields in {@code order}'s field order, when both have the same field
+   * names in another order; else {@code null}.
+   */
+  private static LogicalType inFieldOrderOf(LogicalType struct, LogicalType order) {
+    List<LogicalType.StructField> fields = structFields(struct);
+    List<LogicalType.StructField> wanted = structFields(order);
+    if (fields.size() != wanted.size()) {
+      return null;
+    }
+    List<LogicalType.StructField> reordered = new ArrayList<>(fields.size());
+    boolean moved = false;
+    for (int i = 0; i < wanted.size(); i++) {
+      LogicalType.StructField field = fieldNamed(fields, wanted.get(i).name());
+      if (field == null) {
+        return null;
+      }
+      moved |= field != fields.get(i);
+      reordered.add(field);
+    }
+    return moved ? LogicalType.struct(reordered) : null;
+  }
+
+  private static List<LogicalType.StructField> structFields(LogicalType struct) {
+    return ((LogicalType.StructTypeInfo) struct.extraTypeInfo()).fields();
+  }
+
+  private static LogicalType.StructField fieldNamed(
+      List<LogicalType.StructField> fields, String name) {
+    for (LogicalType.StructField field : fields) {
+      if (field.name().equals(name)) {
+        return field;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether {@code expression} is a struct literal: {@code STRUCT_PACK} over literals, constant
+   * lists and struct literals.
+   */
+  static boolean isConstantStruct(BoundExpression expression) {
+    if (!(expression instanceof ScalarFunctionExpression function)
+        || function.overload().scalarImplementation() != ScalarImplementation.STRUCT_PACK) {
+      return false;
+    }
+    for (BoundExpression child : function.children()) {
+      if (!(child instanceof LiteralExpression)
+          && !isConstantList(child)
+          && !isConstantStruct(child)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -787,6 +860,16 @@ final class ListFunctionBinder {
     if (expression instanceof LiteralExpression literal) {
       return literal.isNull() || literal.type().id() == LogicalTypeId.ANY;
     }
+    if (isConstantStruct(expression)) {
+      // Beyond native, whose struct literal types a null field as STRING for good: a null field
+      // takes the type it meets ({@code [{c: 5}, {c: NULL}]}).
+      for (BoundExpression child : expression.children()) {
+        if (allowsTypeChange(child)) {
+          return true;
+        }
+      }
+      return false;
+    }
     if (!isConstantList(expression)) {
       return false;
     }
@@ -809,6 +892,9 @@ final class ListFunctionBinder {
     if (value instanceof LiteralExpression literal) {
       return literal.isNull() || compatible(literal.type(), target);
     }
+    if (isConstantStruct(value)) {
+      return compatibleStruct(value, target);
+    }
     if (!isConstantList(value)) {
       return compatible(value.type(), target);
     }
@@ -825,6 +911,36 @@ final class ListFunctionBinder {
     LogicalType child = CastRules.elementType(target);
     for (BoundExpression element : value.children()) {
       if (!compatible(element, child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether the struct literal {@code value} fits the struct type {@code target}: the same field
+   * names, in any order, each field value fitting its target field.
+   */
+  private static boolean compatibleStruct(BoundExpression value, LogicalType target) {
+    if (target.id() != LogicalTypeId.STRUCT) {
+      return false;
+    }
+    List<LogicalType.StructField> fields = structFields(value.type());
+    List<LogicalType.StructField> wanted = structFields(target);
+    if (fields.size() != wanted.size()) {
+      return false;
+    }
+    for (int i = 0; i < fields.size(); i++) {
+      LogicalType.StructField field = fieldNamed(wanted, fields.get(i).name());
+      if (field == null) {
+        return false;
+      }
+      BoundExpression child = value.children().get(i);
+      boolean fits =
+          child.type().equals(field.type())
+              || (allowsTypeChange(child) || isConstantStruct(child))
+                  && compatible(child, field.type());
+      if (!fits) {
         return false;
       }
     }
@@ -863,6 +979,9 @@ final class ListFunctionBinder {
     if (expression instanceof LiteralExpression literal) {
       return literal.isNull() ? literal.withType(target) : null;
     }
+    if (isConstantStruct(expression)) {
+      return retypeStruct((ScalarFunctionExpression) expression, target);
+    }
     if (!isConstantList(expression)
         || expression.type().id() != target.id()
         || (target.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo array
@@ -887,6 +1006,36 @@ final class ListFunctionBinder {
         function.nullable(),
         function.alias(),
         function.span());
+  }
+
+  /**
+   * The struct literal {@code struct} as the struct type {@code target}: its field values in the
+   * target's field order, each retyped to its target field; {@code null} when a field does not fit.
+   * Native types a struct literal once and fails on another field order or a null field of another
+   * type.
+   */
+  private static BoundExpression retypeStruct(ScalarFunctionExpression struct, LogicalType target) {
+    if (!compatibleStruct(struct, target)) {
+      return null;
+    }
+    List<LogicalType.StructField> fields = structFields(struct.type());
+    List<BoundExpression> children = new ArrayList<>();
+    for (LogicalType.StructField wanted : structFields(target)) {
+      int index = fields.indexOf(fieldNamed(fields, wanted.name()));
+      BoundExpression retyped = retype(struct.children().get(index), wanted.type());
+      if (retyped == null) {
+        return null;
+      }
+      children.add(retyped);
+    }
+    return new ScalarFunctionExpression(
+        struct.expressionType(),
+        struct.overload(),
+        children,
+        target,
+        struct.nullable(),
+        struct.alias(),
+        struct.span());
   }
 
   private static LogicalType firstConcrete(List<BoundExpression> children) {

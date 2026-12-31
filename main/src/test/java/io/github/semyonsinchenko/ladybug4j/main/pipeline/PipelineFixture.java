@@ -265,6 +265,32 @@ public final class PipelineFixture implements AutoCloseable {
     return PhysicalMapper.map(optimize(query), storage);
   }
 
+  /** {@code query} optimized with {@code sequence}, then mapped. */
+  public PhysicalPlan map(String query, PassSequence sequence) {
+    return PhysicalMapper.map(optimize(query, sequence), storage);
+  }
+
+  /**
+   * The default sequence with {@code EmptyLimitFolding} a no-op, so a limit of 0 reaches execution
+   * and the operators that handle it (a top-k storing nothing, an uncapped distinct) can be tested.
+   */
+  public static PassSequence keepingZeroLimits() {
+    return PassSequence.nativeOrder()
+        .replace(
+            "EmptyLimitFolding",
+            new OptimizerRule() {
+              @Override
+              public String name() {
+                return "EmptyLimitFolding";
+              }
+
+              @Override
+              public LogicalOperator apply(LogicalOperator root, RuleContext context) {
+                return root;
+              }
+            });
+  }
+
   /** Maps a subtree rooted at a collector over the root's in-scope expressions. */
   public PhysicalPlan mapFragment(LogicalOperator root) {
     List<BoundExpression> outputs = root.schema().expressionsInScope();

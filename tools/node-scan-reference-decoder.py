@@ -143,10 +143,14 @@ def decode_string_segment(db: bytes, segment: dict) -> list:
     indexes = decode_meta(db, index_chunk["meta"], 4)
     offsets = decode_meta(db, offset_chunk["meta"], 8)
     data_meta = data_chunk["meta"]
-    if data_meta["comp"]["alg"] != 0:
-        raise AssertionError("dictionary data must be uncompressed")
-    start = data_meta["startPageIdx"] * PAGE
-    data = db[start:start + data_meta["numValues"]]
+    if data_meta["comp"]["alg"] == 3 and data_meta["numPages"] == 0:
+        # All data bytes equal: native writes CONSTANT without pages (column_chunk_metadata.cpp:61).
+        data = bytes(data_meta["comp"]["min"][:1]) * data_meta["numValues"]
+    elif data_meta["comp"]["alg"] != 0:
+        raise AssertionError("dictionary data must be uncompressed, or CONSTANT without pages")
+    else:
+        start = data_meta["startPageIdx"] * PAGE
+        data = db[start:start + data_meta["numValues"]]
     if segment["nullMeta"] is None:
         nulls = [0] * num_values
     else:

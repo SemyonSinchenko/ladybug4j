@@ -963,7 +963,8 @@ public final class KernelDescriptors {
             SideEffect.NONE,
             VectorCapability.STRUCTURAL,
             16,
-            1,
+            // Version 2: a CR LF pair is one cluster on the ASCII path too.
+            2,
             FunctionOverload.CODEGEN_ABI_VERSION,
             "segments grapheme clusters through the utf8proc tables; no fused-stage measurement",
             "src/include/function/list/functions/list_len_function.h",
@@ -1166,24 +1167,6 @@ public final class KernelDescriptors {
             replace));
     table.add(
         regex(
-            ScalarImplementation.REGEXP_REPLACE_RAW,
-            "replaceRaw",
-            List.of(text, text, text),
-            text,
-            never,
-            compiled,
-            replace));
-    table.add(
-        regex(
-            ScalarImplementation.REGEXP_REPLACE_RAW,
-            "replaceRawGlobal",
-            List.of(text, text, text, text),
-            text,
-            never,
-            compiled,
-            replace));
-    table.add(
-        regex(
             ScalarImplementation.REGEXP_EXTRACT,
             "extract",
             List.of(text, text),
@@ -1229,6 +1212,7 @@ public final class KernelDescriptors {
             functions));
   }
 
+  /** A regex kernel. Version 2: a pattern compiles as given, with no second unescape. */
   private static KernelDescriptor regex(
       ScalarImplementation implementation,
       String method,
@@ -1247,7 +1231,7 @@ public final class KernelDescriptors {
         SideEffect.NONE,
         VectorCapability.STRUCTURAL,
         64,
-        1,
+        2,
         FunctionOverload.CODEGEN_ABI_VERSION,
         unfusableReason,
         nativeSource,
@@ -1278,12 +1262,23 @@ public final class KernelDescriptors {
         List.of());
   }
 
+  /**
+   * A string-producing text kernel. Version 2 of the grapheme kernels: one character unit, a CR LF
+   * pair being one cluster on every path, and no clamping in extraction.
+   */
   private static KernelDescriptor stringText(
       ScalarImplementation implementation,
       String method,
       List<PhysicalTypeId> inputs,
       ErrorBehavior errorBehavior,
       String unfusableReason) {
+    boolean grapheme =
+        implementation == ScalarImplementation.SUBSTRING
+            || implementation == ScalarImplementation.LEFT
+            || implementation == ScalarImplementation.RIGHT
+            || implementation == ScalarImplementation.REVERSE
+            || implementation == ScalarImplementation.STRING_EXTRACT
+            || implementation == ScalarImplementation.STRING_LIST_EXTRACT;
     return new KernelDescriptor(
         implementation,
         new KernelMethod("StringDefinitions", method),
@@ -1294,7 +1289,7 @@ public final class KernelDescriptors {
         SideEffect.NONE,
         VectorCapability.STRUCTURAL,
         16,
-        1,
+        grapheme ? 2 : 1,
         FunctionOverload.CODEGEN_ABI_VERSION,
         unfusableReason,
         "src/function/vector_string_functions.cpp",
@@ -2422,8 +2417,9 @@ public final class KernelDescriptors {
                   : "src/function/list/list_filter.cpp",
               List.of()));
     }
-    // The quantifiers count true predicates in the lambda's element domain; ListDefinitions holds
-    // their one definition each, which the list lambda evaluator applies per list.
+    // The quantifiers count true and null predicates in the lambda's element domain;
+    // ListDefinitions holds their value and known definitions, which the list lambda evaluator
+    // applies per list. Version 2: three-valued, null for a null body the others do not decide.
     String[][] quantifiers = {
       {"QUANTIFIER_ALL", "src/function/list/list_all.cpp"},
       {"QUANTIFIER_ANY", "src/function/list/list_any.cpp"},
@@ -2442,7 +2438,7 @@ public final class KernelDescriptors {
               SideEffect.NONE,
               VectorCapability.STRUCTURAL,
               8,
-              1,
+              2,
               FunctionOverload.CODEGEN_ABI_VERSION,
               SWITCHES_DOMAIN,
               quantifier[1],
@@ -2531,6 +2527,33 @@ public final class KernelDescriptors {
             WRITES_GRAPH_VALUE,
             "src/expression_evaluator/pattern_evaluator.cpp",
             List.of()));
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.PROPERTIES_PACK,
+            new KernelMethod("NestedDefinitions", "propertiesPack"),
+            List.of(any),
+            struct,
+            NullRule.NEVER_NULL,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            8,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            WRITES_STRUCT,
+            "src/function/struct/struct_extract_function.cpp",
+            List.of()));
+    table.add(
+        descriptor(
+            ScalarImplementation.OFFSET,
+            new KernelMethod("NestedDefinitions", "offset"),
+            List.of(PhysicalTypeId.INTERNAL_ID),
+            PhysicalTypeId.INT64,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/function/vector_node_rel_functions.cpp"));
     table.add(
         nestedDescriptor(
             ScalarImplementation.STRUCT_PACK,
@@ -2802,6 +2825,7 @@ public final class KernelDescriptors {
     boolean construction =
         implementation == ScalarImplementation.LIST_CREATION
             || implementation == ScalarImplementation.ARRAY_VALUE;
+    // Version 2 of LIST_CONTAINS: three-valued, null for no match over a null element.
     return new KernelDescriptor(
         implementation,
         new KernelMethod("ListDefinitions", method),
@@ -2812,7 +2836,7 @@ public final class KernelDescriptors {
         SideEffect.NONE,
         VectorCapability.STRUCTURAL,
         8,
-        1,
+        implementation == ScalarImplementation.LIST_CONTAINS ? 2 : 1,
         FunctionOverload.CODEGEN_ABI_VERSION,
         unfusableReason,
         nativeSource,
@@ -3560,7 +3584,6 @@ public final class KernelDescriptors {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -3622,7 +3645,9 @@ public final class KernelDescriptors {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(comparison + " is not a comparison");
     };
   }

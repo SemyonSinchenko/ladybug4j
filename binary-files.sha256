@@ -81,6 +81,8 @@ cbf6d6ef3cf069d0484e4c50128a2dc47670e76332a3321e702357f796e464f8  fixtures/nativ
 0d9512ebe7f16b9d997842ee3dce7b28aba4101c53885fa1c75220c70b21ec18  fixtures/native-v49/indexes/negatives/hash-out-of-file-slot
 ef9a6df5757057618a753fb4f16630237851f89c760b606d03280ce759a7f2ed  fixtures/native-v49/indexes/negatives/hash-wrong-key-width
 776fc9a35a795a9a896e5c148fcb616766ad837bde8501dde36a73ce6ab5e534  fixtures/native-v49/mid-scale/mid-scale-db
+39e7335e06a43a36094838db53972cae135613ecc16bc3e03bc2a878bfe44012  fixtures/native-v49/node-scan/constant-dictionary-db/constant-dictionary-db
+e593972644e40c2f0964329912046b115b82acc59ecd438c3e258a22607bb9c0  fixtures/native-v49/node-scan/deleted-prefix-db/deleted-prefix-db
 45fa4ad51334021ead74cb904234dc3a026b332490e3cfa91d19965edd80920a  fixtures/native-v49/node-scan/exact-db/exact-db
 0bd5fa9b3cc4f682bb740ce856a4cca7c3858e6e05d571f11398f6a833ef06ef  fixtures/native-v49/node-scan/floats-db/floats-db
 c9b80a1b90ee453966b0096ca8d8443a60ca4162310de7b10d41d31ac6d3aa88  fixtures/native-v49/node-scan/int-widths-db/int-widths-db

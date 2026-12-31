@@ -105,7 +105,7 @@ Every filter chain SHALL have a reference order: the order the unoptimized plan 
 - **THEN** it may apply the remainder first, and the rows equal those of the reference order
 
 ### Requirement: Boolean folding
-The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed; one that folds to `false` or null SHALL replace its subtree with an empty result keeping the subtree's schema.
+The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed; one that folds to `false` or null SHALL replace its subtree with an empty result keeping the subtree's schema. A part's `WITH` predicate that folds so SHALL thus replace that part and every earlier part, also when they read no table.
 
 #### Scenario: Contradiction
 - **WHEN** a plan filters on `p.lastName = "A" AND false`
@@ -114,6 +114,21 @@ The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and
 #### Scenario: Tautology
 - **WHEN** a plan filters on `true OR p.lastName = "A"`
 - **THEN** the filter is removed and results are unchanged
+
+#### Scenario: A constant gate closes its parts
+- **WHEN** `WITH 1 AS gate WHERE gate >= 2 RETURN gate`, `WITH 1 AS gate WHERE gate >= 2 RETURN count(*)`, `MATCH (a:A) WITH a WHERE 1 > 2 RETURN a.id` and `MATCH (w:A) WITH w WHERE false MATCH (w)-[:E]->(b:A) RETURN b.id` run in every execution mode with 1 and 4 workers
+- **THEN** they return no row, one row `0`, no row and no row, every plan passes its checkpoints, and the third plan holds an empty result and no node scan
+
+### Requirement: Limit-zero folding
+The Ladybug4j step `EmptyLimitFolding`, part of the default sequence directly after `BoolFoldingOptimizer`, SHALL replace the input of the projection or distinct that ends a `LIMIT 0` part's projection body (with or without `SKIP`; a limit parameter is a number at bind) with an empty result of that input's schema and drop the limit, so nothing of the part or an earlier part runs, beyond native `v0.22.1`, which runs the whole plan below the limit. The trace SHALL give a reason line per folded limit. A plan that still carries a limit of 0 (from a sequence without the step) SHALL keep returning no row.
+
+#### Scenario: A limit of zero runs nothing below it
+- **WHEN** `RETURN 1 AS v LIMIT 0`, `MATCH (w:A) RETURN w.id LIMIT 0`, the same ordered, `MATCH (w:A) RETURN DISTINCT w.x SKIP 1 LIMIT 0`, `MATCH (w:A) RETURN count(*) AS c LIMIT 0`, the same under an `EXISTS` subquery, and `MATCH (w:A) RETURN w.id LIMIT $n` with `n` 0 run in every execution mode with 1 and 4 workers
+- **THEN** each returns no row and its physical plan holds an empty result, no node scan and no limit
+
+#### Scenario: A later part over a zero limit
+- **WHEN** `MATCH (w:A) WITH w LIMIT 0 RETURN count(*) AS c` and `MATCH (w:A) WITH w LIMIT 0 MATCH (w)-[:E]->(b:A) RETURN b.id` run
+- **THEN** the first returns one row `0` and the second no row
 
 ### Requirement: Filter pushdown
 The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers. At a `REGULAR` cross product, each remaining conjunct that equates a key of the probe side, not evaluable on the build side, with a key of the build side, both of one key type among the booleans, integers (including `SERIAL`, `INT128` and `UINT128`), dates, timestamps, `STRING`, `BLOB` and `UUID`, SHALL become a value condition, in plan order, of an `INNER` hash join that replaces the cross product; the other remaining conjuncts are re-applied above it. A key SHALL be a property its side evaluates, or a value its side has already computed (in its scope, such as a carried `WITH` column or aggregate). Floating, `DECIMAL`, `INTERVAL`, nested and graph keys, and expressions neither a property nor in scope, stay filters above the cross product.
@@ -339,11 +354,15 @@ The optimizer SHALL remove a distinct whose keys are internal IDs, or primary ke
 - **THEN** the distinct remains and the interpreter returns the reference result, also on graphs where tables share ID values
 
 ### Requirement: Direct relationship count
-A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`. Recursive extends never qualify; the trace names a declining condition.
+A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`, and one non-distinct `SUM` of a non-null integer literal of at most 64 bits or a floating literal over that shape SHALL become `COUNT_REL_TABLE` of an `INT64` row count under a projection of `CASE WHEN count = 0 THEN NULL ELSE CAST(count AS T) * CAST(c AS T) END` with the sum's name and type `T`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`. Recursive extends never qualify; the trace names a declining condition.
 
 #### Scenario: Direct count
 - **WHEN** `MATCH (a:Person)-[k:knows]->(b:Person) RETURN COUNT(*)` is optimized, and the same with a filter on `a`
 - **THEN** the first plan root's input is a `COUNT_REL_TABLE` for `knows` returning the edge count, and the second has none
+
+#### Scenario: Constant sum
+- **WHEN** `sum(3)`, `sum(1)`, `sum(-4)`, `sum(2.5)` and `sum(CAST(7 AS INT8))` over a one-hop pattern of a table with deleted and repeated edges, and `sum(3)` over a relationship table without edges, run with the native order at 1 and 4 workers, and then `sum(DISTINCT 3)`, `sum(b.id)`, `sum(3)` beside `count(*)`, `sum(3)` with a filter on the bound node and `sum(3)` per key
+- **THEN** the first group plans `COUNT_REL_TABLE` and returns the live edge count times the constant as `INT128` or `DOUBLE`, null over no edges, and the second group plans no `COUNT_REL_TABLE`; every result equals the plan that enumerates the edges
 
 #### Scenario: Extend chain
 - **WHEN** a `COUNT(*)` over a chain of seven single-label hops without filters is optimized, and the same with a filter on an intermediate node
@@ -448,7 +467,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks` and `CorrelatedKeyMasks` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedCorrelatedDomains`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -479,7 +498,7 @@ The database options SHALL run the built-in rules that are on by default unless 
 
 #### Scenario: Rules on by default switch off by name
 - **WHEN** a database is opened with default options, one with `TopKBoundaryFlatten` switched off, and one with every rule on by default switched off
-- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds`, the second's `WeightedRecursiveWalks;MaskedClosingBuilds`, and the third's pass list equals the default sequence
+- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts`, the second's the same without `TopKBoundaryFlatten`, and the third's pass list equals the default sequence
 
 #### Scenario: A rule switched on and off
 - **WHEN** a database is opened with `TopKBoundaryFlatten` both switched on and switched off, or with an unknown name switched off
@@ -642,7 +661,7 @@ The built-in rule `WeightedRecursiveWalks`, on by default, placed before `Factor
 - **THEN** the extend is shown as `distinct-walks`, not `weighted-walks`, and the rows equal the default sequence's
 
 ### Requirement: Degree counts rule
-The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked. When such an aggregate has at least one key and every aggregate is a non-distinct `count(*)`, the rule SHALL instead attach the `DegreeColumn` alternative with an `INT64` degree variable placed in the extension's bound group, which the extension then reads unflat, pass the variable through every projection on the way, replace each `count(*)` by a non-distinct `SUM` of the variable, and cast each sum back to `INT64` under the count's name in a projection above the aggregate.
+The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked. When such an aggregate has at least one key and every aggregate is a non-distinct `count(*)`, the rule SHALL instead attach the `DegreeColumn` alternative with an `INT64` degree variable placed in the extension's bound group, which the extension then reads unflat, pass the variable through every projection on the way, replace each `count(*)` by a non-distinct `SUM` of the variable, and cast each sum back to `INT64` under the count's name in a projection above the aggregate. When every aggregate of such an aggregate is distinct, with keys or without, the rule SHALL attach the `DegreeColumn` alternative in the same way and keep the aggregates unchanged, so the extension passes each bound node with a neighbour once.
 
 #### Scenario: A neighbour count per bound node reads degrees
 - **WHEN** comments are counted per creator under `ORDER BY ... LIMIT`, aggregated with `count`, `sum`, `avg`, `min`, `max` and `count(DISTINCT ...)` over bound-side values, filtered on bound-side properties, or counted over an undirected extension, with the rule enabled at 1 and 4 workers
@@ -657,8 +676,12 @@ The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, 
 - **THEN** the explain output shows the extension's scan with `degrees=` and a chunk and slot, and the rows equal the default sequence's, in the same order where the query orders them
 
 #### Scenario: Other aggregates and ungrouped counts keep the multiplicity form
-- **WHEN** a count without keys, a count beside a `sum`, a `count` of a bound-side value, or a `count(DISTINCT ...)` is planned with the rule enabled, or every bound node of a grouped count has degree zero
+- **WHEN** a count without keys, a count beside a `sum`, a `count` of a bound-side value, or a `count(DISTINCT ...)` beside a `count(*)` is planned with the rule enabled, or every bound node of a grouped count has degree zero
 - **THEN** the first four show `degrees` without `=`, every result equals the default sequence's, and the grouped count over degree-zero nodes returns no row
+
+#### Scenario: Distinct aggregates keep the bound nodes with a neighbour
+- **WHEN** `count(DISTINCT p.age)` over a one-hop pattern written from either end, two distinct aggregates without keys, a distinct count per key, and a distinct count over bound nodes without neighbours are planned with the rule enabled at 1 and 4 workers
+- **THEN** each explain output shows the extension's scan with `degrees=`, the rows equal the native order's, and the count over bound nodes without neighbours is zero
 
 ### Requirement: Top-k boundary flatten rule
 The built-in rule `TopKBoundaryFlatten`, on by default, placed after `TimeRespectingResultForm`, SHALL mark, for every top-k (an order-by with a limit) whose first key is a property expression, the first flatten of the group holding that property that a walk down the top-k's pipeline reaches through projections, filters, flattens, extends, semi maskers, node label filters and the probe side of hash joins and intersections. Any other operator SHALL stop the walk, and a top-k whose first key is not a property SHALL mark nothing.
@@ -935,6 +958,37 @@ The built-in opt-in rule `UncappedCorrelatedDomains`, placed before `JoinOrder` 
 - **WHEN** correlated match clauses after `WITH DISTINCT`, after a recursive pattern, after a plain `WITH` into an `OPTIONAL MATCH`, and after a second `MATCH` run over an in-memory graph with and without the rule
 - **THEN** the rows are equal and not empty
 
+### Requirement: Masked correlated domains rule
+The built-in rule `MaskedCorrelatedDomains`, placed before `JoinOrder`, on by default and switched off by name, SHALL change no plan itself and SHALL make the join-order step keep native's cap on the domains of the nodes a match clause after the first shares with the plan before it only where the plan before masks the clause. For each such clause the step SHALL plan the clause with capped domains on a copy of its estimator and run `PlannerSipProhibitions`, `RemoveFactorizationRewriter` and `HashJoinSipOptimizer` on a copy of the plan through the clause; the cap SHALL stay when the clause's join with the plan before takes probe-to-build SIP. Otherwise the step SHALL plan the clause uncapped in the same way, and drop the cap when that join takes no probe-to-build SIP either; when it takes probe-to-build SIP for the uncapped plan alone, the cap SHALL go only when the plan before's cardinality times `SIP_RATIO` is below the smallest domain of the clause's correlated nodes. A correlated optional leg SHALL keep the cap. The step SHALL take the clause's candidates from the trial whose domains it keeps instead of enumerating the clause again. The trace SHALL say, per clause, which of these held. `UncappedCorrelatedDomains`, switched on, SHALL take precedence over the rule. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
+
+#### Scenario: A clause the plan before masks keeps native's cap
+- **WHEN** a person found by key, then two hops of `knows` from that person, is optimized with LDBC SNB SF0.1 table sizes under the rule, under `UncappedCorrelatedDomains` and with the rule switched off
+- **THEN** the rule's plan equals the plan with the rule switched off and differs from the uncapped one, and the trace says the plan before masks clause 1's capped plan
+
+#### Scenario: A clause the plan before masks neither way drops the cap
+- **WHEN** the same query is optimized with few friendships, and the query of filtered persons' friends followed by a clause that filters their tags is optimized with SF0.1 sizes
+- **THEN** each rule plan equals the uncapped plan and differs from the plan with the rule switched off, and for the two-hop query the trace says the plan before masks neither clause 1's capped nor its uncapped plan
+
+#### Scenario: A mask of the uncapped plan alone decides by its selectivity
+- **WHEN** the tags of the 50 latest posts and the persons interested in them are optimized with SF0.1 sizes, and the forums of a person's friends of friends with few friendships
+- **THEN** the first plan equals the uncapped plan, its trace naming 50 of a domain of 135701 and domains not capped, and the second equals the plan with the rule switched off, its trace naming 392 of a domain of 1528 and domains capped
+
+#### Scenario: A correlated leg keeps its cap
+- **WHEN** an optional match continuing from filtered persons is optimized under the rule
+- **THEN** the plan equals the plan with the rule switched off and the trace says the correlated leg's domains stay capped
+
+#### Scenario: The rule is on by default
+- **WHEN** the two-hop query is optimized with SF0.1 sizes and default options
+- **THEN** the trace says the plan before masks clause 1's capped plan
+
+#### Scenario: Uncapped domains switched on take precedence
+- **WHEN** the two-hop query is optimized with SF0.1 sizes with `UncappedCorrelatedDomains` switched on and the rule left on
+- **THEN** the plan equals the plan under `UncappedCorrelatedDomains` with the rule switched off
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** correlated match clauses after `WITH DISTINCT`, after a recursive pattern from a key lookup, after a key lookup into two hops, after a plain `WITH` into an `OPTIONAL MATCH`, and after a second `MATCH` run over an in-memory graph with and without the rule, with 1 and 4 workers
+- **THEN** the rows are equal and not empty
+
 ### Requirement: Aggregate key dependency
 The native pass `AggKeyDependencyOptimizer` SHALL, bottom-up, carry as payloads the keys of an aggregate or distinct that its other keys determine: a property, node or relationship value of a variable whose internal ID, or whose primary key of a single-table property, is a key; and a `COLLECT` result whose building aggregate's remaining keys are all keys that stay keys or properties of such variables. A key SHALL move only when it shares its factorization group with a key determining it. Identifying keys, keys of a distinct whose keys are the result columns, and every other key SHALL stay keys. Rows SHALL equal those without the pass; the trace SHALL name the carried keys. Divergence from native: the primary key of a property bound to several tables does not identify its variable, since tables may share key values.
 
@@ -1008,3 +1062,14 @@ The built-in rule `CorrelatedKeyMasks`, placed after `HashJoinSIPOptimizer`, on 
 #### Scenario: A leg without matches keeps its outer rows
 - **WHEN** an optional reply leg whose correlated messages have no replies runs with and without the rule
 - **THEN** both return every outer message with a count of zero
+
+### Requirement: Multi-table relationship counts rule
+The built-in rule `MultiTableRelCounts`, on by default, switched off by name, placed before `ForeignJoinPushDownOptimizer`, SHALL rewrite the keyless aggregate that the "Direct relationship count" requirement turns into `COUNT_REL_TABLE`, a row count or a constant `SUM`, when its relationship spans several tables and every other condition of that requirement holds, into one `COUNT_REL_TABLE` over every table whose ends belong to the pattern's node tables, so the count is the sum of their edge counts. A relationship of one table SHALL be left to the native pass.
+
+#### Scenario: Untyped and multi-label counts
+- **WHEN** `count(*)` over `(s)-[p]->(o)`, `count(p)` over `(o)<-[p]-(s)`, `count(*)` over `(a:A)-[p]->(x)` and over `(x)-[:AB|BB]->(b:B)`, and `sum(2)` over `(s)-[p]->(o)` run with default options at 1 and 4 workers
+- **THEN** each plans `COUNT_REL_TABLE` and returns the sum of the matching tables' live edge counts, times the constant for the sum, equal to the plan that enumerates the edges
+
+#### Scenario: Other multi-table counts enumerate
+- **WHEN** an undirected count, a count with a filter, a `count(DISTINCT o)` and a count per key over `(s)-[p]->(o)` run with default options, and `count(*)` over `(s)-[p]->(o)` with the rule switched off
+- **THEN** none plans `COUNT_REL_TABLE` and every result equals the plan that enumerates the edges

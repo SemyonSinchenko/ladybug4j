@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.main.planner.CsrDeletesInMemory;
@@ -26,10 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Quantifiers end to end, against hand-derived expectations from the pinned {@code v0.22.1} {@code
- * execQuantifierFunc}: only valid true predicates count, a null list gives null, an empty list
- * compares a zero count with a zero size, each parent uses its own elements and captured threshold
- * across child batches, and a predicate without its variable is unsupported.
+ * Quantifiers end to end, against hand-derived expectations: three-valued over null predicates
+ * (beyond the pinned {@code v0.22.1} {@code execQuantifierFunc}, which counts them as false), a
+ * null list gives null, an empty list compares a zero count with a zero size, each parent uses its
+ * own elements and captured threshold across child batches, and a predicate without its variable is
+ * evaluated per element.
  */
 @Timeout(120)
 class QuantifierQueriesTest {
@@ -45,13 +45,23 @@ class QuantifierQueriesTest {
     return rows.getFirst();
   }
 
+  /**
+   * Beyond native (upstream #1769): a null body makes a quantifier null unless the other bodies
+   * decide it; native counts a null body as false.
+   */
   @Test
-  void nullElementsAndPredicatesCountAsNotTrue() {
+  void nullPredicatesMakeAQuantifierNullUnlessOthersDecideIt() {
     assertEquals(
-        List.of(false, false, true, true),
+        Arrays.asList(null, null, null, null),
         row(
             "RETURN all(x IN [1, NULL] WHERE x > 0), any(x IN [NULL] WHERE x > 0),"
                 + " none(x IN [NULL] WHERE x > 0), single(x IN [1, 2, NULL] WHERE x > 1)"));
+    assertEquals(
+        Arrays.asList(null, false, true, false, null),
+        row(
+            "RETURN none(x IN [NULL, 0] WHERE x = 1), all(x IN [0, NULL] WHERE x > 0),"
+                + " any(x IN [NULL, 1] WHERE x > 0), single(x IN [2, 3, NULL] WHERE x > 1),"
+                + " any(x IN [NULL, 0] WHERE x = 1)"));
   }
 
   @Test
@@ -86,15 +96,18 @@ class QuantifierQueriesTest {
             .columnNames());
   }
 
+  /**
+   * A predicate that does not read its variable is evaluated for every element like any other;
+   * native evaluates it once, from its first row, and counts it for the whole batch.
+   */
   @Test
-  void aPredicateWithoutItsVariableIsUnsupported() {
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () ->
-                InMemoryQueries.execute(
-                    STORAGE, STATISTICS, "RETURN all(x IN [1, 2] WHERE 1 = 1)"));
-    assertEquals("LBJ-binder-unsupported-expressions", failure.diagnosticId());
+  void aPredicateWithoutItsVariableIsEvaluatedPerElement() {
+    assertEquals(
+        List.of(true, false, false, true, false),
+        row(
+            "RETURN all(x IN [1, 2] WHERE 1 = 1), any(x IN [] WHERE true),"
+                + " single(x IN [1, 2] WHERE true), single(x IN [1] WHERE true),"
+                + " none(x IN [1] WHERE 2 > 1)"));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -140,15 +153,15 @@ class QuantifierQueriesTest {
               "MATCH (n:T) RETURN n.id, all(x IN n.v WHERE x > n.t), any(x IN n.v WHERE x > n.t),"
                   + " none(x IN n.v WHERE x > n.t), single(x IN n.v WHERE x = n.t)");
       // Row 0: 5000 elements over three child batches; nulls at multiples of 7. Values above
-      // 4990 exist, so ALL is false (nulls and smaller values), ANY true, NONE false, and 4990 is
-      // a multiple of neither 7 nor null, so SINGLE is true.
-      assertEquals(List.of(0L, false, true, false, true), rows.get(0));
+      // 4990 exist, so ALL is false (smaller values), ANY true and NONE false; 4990 is the one
+      // true SINGLE body, but the null elements' bodies are null, so SINGLE is null.
+      assertEquals(Arrays.asList(0L, false, true, false, null), rows.get(0));
       assertEquals(List.of(1L, false, true, false, true), rows.get(1));
       assertEquals(Arrays.asList(2L, null, null, null, null), rows.get(2));
       assertEquals(List.of(3L, true, false, true, false), rows.get(3));
       assertEquals(List.of(4L, false, true, false, true), rows.get(4));
-      // A null threshold makes every predicate null, which counts as not true.
-      assertEquals(List.of(5L, false, false, true, false), rows.get(5));
+      // A null threshold makes every predicate null, so every quantifier is null.
+      assertEquals(Arrays.asList(5L, null, null, null, null), rows.get(5));
     }
   }
 

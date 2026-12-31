@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Timeout;
 /**
  * The regex functions end to end. Constants fold through the execution engine and must give native
  * {@code v0.22.1}'s values and errors from {@code string.test} and {@code string_param_cast.test},
- * and from the native library for the escape, rewrite, empty-match and invalid-pattern rules.
- * Columns of values and of patterns run the per-row kernels in every codegen mode with 1 and 4
- * workers.
+ * and from the native library for the rewrite, empty-match and invalid-pattern rules; patterns are
+ * unescaped once, beyond native (upstream #1248). Columns of values and of patterns run the per-row
+ * kernels in every codegen mode with 1 and 4 workers.
  */
 @Timeout(600)
 class RegexFunctionsQueryTest {
@@ -205,8 +205,23 @@ class RegexFunctionsQueryTest {
     assertEquals("false", one("regexp_full_match('abc', '(')"));
     assertEquals("abc", one("regexp_replace('abc', '(', 'x')"));
     assertEquals("[abc]", one("regexp_split_to_array('abc', '(')"));
-    // A literal pattern's backslash pairs collapse; native's non-literal replace pattern does not.
-    assertEquals("X\\b", one("regexp_replace(\"a\\\\b\", \"a\\\\\\\\b\", \"X\")"));
+  }
+
+  /**
+   * Beyond native (upstream #1248): a pattern is unescaped once, by the string-literal rule for a
+   * literal and not at all for a row value, so both forms of one pattern match alike. Native halves
+   * backslash pairs once more for a literal pattern, and for every row pattern but a replace one.
+   */
+  @Test
+  void literalAndRowPatternsUnescapeOnce() {
+    // The literal 'a\\b' is a\b; the literal '\\\\' is the pattern \\, one backslash.
+    assertEquals("aXb", one("regexp_replace('a\\\\b', '\\\\\\\\', 'X')"));
+    assertEquals("true", one("'a\\\\b' =~ 'a\\\\\\\\b'"));
+    assertEquals("X\\b", one("regexp_replace('a\\\\b', 'a\\\\b', 'X')"));
+    assertEveryMode(
+        "UNWIND ['\\\\\\\\'] AS p RETURN regexp_replace('a\\\\b', p, 'X'),"
+            + " regexp_matches('a\\\\b', p), 'a\\\\b' =~ ('a' + p + 'b')",
+        List.of(row("aXb", "true", "true")));
   }
 
   /** Patterns follow java.util.regex where its dialect differs from native's RE2. */

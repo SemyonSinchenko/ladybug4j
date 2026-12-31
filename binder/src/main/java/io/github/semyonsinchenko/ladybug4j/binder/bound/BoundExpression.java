@@ -474,6 +474,17 @@ public sealed interface BoundExpression {
           throw new IllegalArgumentException("a path element is a node or relationship pattern");
         }
       }
+      if (relFields.isEmpty()) {
+        // A node-only path: its _RELS list is always empty, and its element type takes the base
+        // relationship fields so the path is a complete value that path functions accept.
+        relFields.add(
+            new LogicalType.StructField("_SRC", LogicalType.of(LogicalTypeId.INTERNAL_ID)));
+        relFields.add(
+            new LogicalType.StructField("_DST", LogicalType.of(LogicalTypeId.INTERNAL_ID)));
+        relFields.add(new LogicalType.StructField("_LABEL", LogicalType.STRING));
+        relFields.add(
+            new LogicalType.StructField("_ID", LogicalType.of(LogicalTypeId.INTERNAL_ID)));
+      }
       LogicalType type =
           LogicalType.recursiveRel(LogicalType.node(nodeFields), LogicalType.rel(relFields));
       return new PathExpression(
@@ -696,6 +707,29 @@ public sealed interface BoundExpression {
           alias,
           span,
           optionalVariable);
+    }
+
+    /**
+     * The same property rendered over {@code variableName}, the name the query wrote: after {@code
+     * WITH n AS m}, {@code m.id} names its column {@code m.id}, where native renders the original
+     * variable's name. A name that differs only in case keeps the variable's spelling, as native
+     * renders {@code P.ID} over {@code p}. The unique name, and so equality, stays the variable's.
+     */
+    public PropertyExpression writtenAs(String variableName) {
+      if (io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames.equal(
+          variableName, rawVariableName)) {
+        return this;
+      }
+      return new PropertyExpression(
+          propertyName,
+          variableUniqueName,
+          variableName,
+          type,
+          infos,
+          alias,
+          span,
+          optionalVariable,
+          uniqueName);
     }
 
     /** The same property bound at another source location. */

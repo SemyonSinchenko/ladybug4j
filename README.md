@@ -25,4 +25,17 @@ etc.
 
 ## Is it fast?
 
-Yes, it is quite fast. In [my own benchmark](https://semyonsinchenko.github.io/ladybug4j-benchmark/), it is top-1 or top-2 on analytical queries on a warm JVM (sometimes `DuckDB` / `DuckPGQ` is ahead, sometimes `ladybug4j` is). You can find the details on the benchmark website,
+Yes, it is quite fast. In [my own benchmark](https://semyonsinchenko.github.io/ladybug4j-benchmark/), it is top-1 or top-2 on analytical queries on a warm JVM (sometimes `DuckDB` / `DuckPGQ` is ahead, sometimes `ladybug4j` is). You can find the details on the benchmark website, including per-query and per-SF breakdowns.
+
+## Supported storage formats
+
+- [Ladybug](https://ladybugdb.com/) `v49`
+
+## Requirements
+
+- Linux x86-64
+- JDK 25
+
+## Licensing
+
+You can do whatever you want with this code under the terms of the "DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE". If you want a boring enterprise license approved by the legal department of your boring corporation, you can choose Apache-2.0 instead.

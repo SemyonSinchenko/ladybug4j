@@ -2,10 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -169,7 +169,7 @@ public final class ExpressionEvaluators {
       parts.list = build(lambda.list(), inputChunks, variables, parameters, governor, scope);
       Captures captures = new Captures(inputChunks, variables, lambda.variables());
       ExpressionDescription body = captures.rewrite(lambda.body(), inputChunks.size());
-      ListLambdaEvaluator.allocateDomain(parts, captures.types, governor, scope);
+      ListLambdaEvaluator.allocateDomain(parts, captures.layouts, governor, scope);
       parts.captureSources = captures.sources.toArray(new ValueVector[0]);
       parts.captureFlat = new boolean[parts.captureSources.length];
       List<DataChunk> bodyChunks = new ArrayList<>(inputChunks);
@@ -203,7 +203,7 @@ public final class ExpressionEvaluators {
       parts.list = build(lambda.list(), inputChunks, variables, parameters, governor, scope);
       Captures captures = new Captures(inputChunks, variables, lambda.variables());
       ExpressionDescription body = captures.rewrite(lambda.body(), inputChunks.size());
-      ListReduceEvaluator.allocateDomain(parts, captures.types, governor, scope);
+      ListReduceEvaluator.allocateDomain(parts, captures.layouts, governor, scope);
       parts.captureSources = captures.sources.toArray(new ValueVector[0]);
       parts.captureFlat = new boolean[parts.captureSources.length];
       List<DataChunk> bodyChunks = new ArrayList<>(inputChunks);
@@ -232,7 +232,9 @@ public final class ExpressionEvaluators {
     private final List<String> own;
     private final Map<Object, Integer> slots = new HashMap<>();
     final List<ValueVector> sources = new ArrayList<>();
-    final List<LogicalType> types = new ArrayList<>();
+    // Each capture copies its source's own layout: an optionally bound node's internal ID, for
+    // one, has validity that the type's default layout lacks.
+    final List<VectorLayout> layouts = new ArrayList<>();
 
     Captures(List<DataChunk> inputChunks, Map<String, ValueVector> variables, List<String> own) {
       this.inputChunks = inputChunks;
@@ -270,8 +272,7 @@ public final class ExpressionEvaluators {
               || chunk.vector(position.vectorPosition()) == null) {
             yield reference;
           }
-          int slot =
-              slot(position, chunk.vector(position.vectorPosition()), reference.logicalType());
+          int slot = slot(position, chunk.vector(position.vectorPosition()));
           yield new ExpressionDescription.Reference(
               reference.logicalType(), new DataPos(domainChunk, slot), reference.source());
         }
@@ -279,8 +280,7 @@ public final class ExpressionEvaluators {
           if (own.contains(variable.variable()) || !variables.containsKey(variable.variable())) {
             yield variable;
           }
-          int slot =
-              slot(variable.variable(), variables.get(variable.variable()), variable.logicalType());
+          int slot = slot(variable.variable(), variables.get(variable.variable()));
           yield new ExpressionDescription.Reference(
               variable.logicalType(), new DataPos(domainChunk, slot), variable.source());
         }
@@ -308,13 +308,13 @@ public final class ExpressionEvaluators {
       };
     }
 
-    private int slot(Object key, ValueVector source, LogicalType type) {
+    private int slot(Object key, ValueVector source) {
       Integer slot = slots.get(key);
       if (slot == null) {
         slot = sources.size() + 1;
         slots.put(key, slot);
         sources.add(source);
-        types.add(type);
+        layouts.add(source.layout());
       }
       return slot;
     }

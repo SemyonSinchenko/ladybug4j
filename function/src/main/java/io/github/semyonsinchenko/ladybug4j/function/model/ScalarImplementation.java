@@ -325,8 +325,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
    * {@code REGEXP_REPLACE} with a {@code STRING} literal pattern, whose backslash pairs collapse.
    */
   REGEXP_REPLACE(220),
-  /** {@code REGEXP_REPLACE} with any other pattern, compiled as given. */
-  REGEXP_REPLACE_RAW(221),
   /** {@code REGEXP_EXTRACT}. */
   REGEXP_EXTRACT(222),
   /** {@code REGEXP_EXTRACT_ALL}. */
@@ -423,7 +421,15 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   MAKE_TIMESTAMP(276),
   /** {@code CAST(<integer> AS STRING)} over the 8- to 64-bit integer types: the decimal digits. */
   INTEGER_TO_TEXT(277),
-  COLLECT(278);
+  COLLECT(278),
+  /** {@code OFFSET(id)}: the offset half of an internal ID; {@code ROWID} rewrites to it. */
+  OFFSET(279),
+  /**
+   * The one-argument {@code PROPERTIES(value)}: a {@code STRUCT} of its field operands, null
+   * exactly where its first operand, which only decides nullness, is null. Registered as an
+   * internal descriptor only; the binder builds its calls.
+   */
+  PROPERTIES_PACK(280);
 
   /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
   private static final ScalarImplementation[] COMPARISONS = {
@@ -599,7 +605,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -655,7 +660,9 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           false;
     };
   }
@@ -845,7 +852,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -876,7 +882,9 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           false;
     };
   }
@@ -886,6 +894,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
     return switch (this) {
       case LABEL,
           PATTERN_PACK,
+          PROPERTIES_PACK,
           STRUCT_PACK,
           STRUCT_EXTRACT,
           MAP_CREATION,
@@ -1052,7 +1061,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -1097,7 +1105,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           QUANTIFIER_ALL,
           QUANTIFIER_ANY,
           QUANTIFIER_NONE,
-          QUANTIFIER_SINGLE ->
+          QUANTIFIER_SINGLE,
+          OFFSET ->
           false;
     };
   }
@@ -1147,7 +1156,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == COPY_TEXT
         || this == DECODE
         || this == REGEXP_REPLACE
-        || this == REGEXP_REPLACE_RAW
         || this == REGEXP_EXTRACT
         || this == CONCAT
         || this == CONCAT_WS;
@@ -1158,7 +1166,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
     return this == REGEXP_FULL_MATCH
         || this == REGEXP_MATCHES
         || this == REGEXP_REPLACE
-        || this == REGEXP_REPLACE_RAW
         || this == REGEXP_EXTRACT
         || this == REGEXP_EXTRACT_ALL
         || this == REGEXP_SPLIT_TO_ARRAY;
@@ -1172,7 +1179,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == CONCAT_WS
         || this == STRUCT_PACK
         || this == PATTERN_PACK
-        || this == PATH_PACK;
+        || this == PATH_PACK
+        || this == PROPERTIES_PACK;
   }
 
   /**

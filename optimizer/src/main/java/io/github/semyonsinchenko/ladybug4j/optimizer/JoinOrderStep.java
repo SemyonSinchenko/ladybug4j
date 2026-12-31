@@ -3,7 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator.Mode;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
@@ -13,15 +16,18 @@ import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.StatementPlanning;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.SemiMaskCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.SipDirection;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -36,6 +42,19 @@ import java.util.Set;
  * query graph with its planning cardinality and cost, for comparing join order with native's.
  */
 final class JoinOrderStep implements OptimizerRule {
+
+  /** Which nodes a match clause shares with the plan before it get domains capped by that plan. */
+  enum CorrelatedDomains {
+    /** Every such node, at the plan before's cardinality, as native {@code rectifyCardinality}. */
+    CAPPED,
+    /** None ({@link UncappedCorrelatedDomains}). */
+    UNCAPPED,
+    /**
+     * Those of a clause whose capped plan the plan before masks by probe-to-build SIP ({@link
+     * MaskedCorrelatedDomains}).
+     */
+    CAPPED_WHERE_MASKED
+  }
 
   private final boolean traceSubplans;
 
@@ -79,11 +98,8 @@ final class JoinOrderStep implements OptimizerRule {
    */
   private final boolean greedyBound;
 
-  /**
-   * Whether a correlated match clause's nodes keep their table domains ({@link
-   * UncappedCorrelatedDomains}) instead of native's cap at the plan before's cardinality.
-   */
-  private final boolean uncappedDomains;
+  /** How a correlated match clause's node domains are capped; see {@link CorrelatedDomains}. */
+  private final CorrelatedDomains correlatedDomains;
 
   /**
    * Whether native's costs count a two-key closing join's masked build at its share ({@link
@@ -98,7 +114,19 @@ final class JoinOrderStep implements OptimizerRule {
   private final boolean toOneExtensions;
 
   JoinOrderStep() {
-    this(false, false, false, false, false, false, false, false, false, false, false, false);
+    this(
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        CorrelatedDomains.CAPPED,
+        false,
+        false);
   }
 
   JoinOrderStep(
@@ -111,7 +139,7 @@ final class JoinOrderStep implements OptimizerRule {
       boolean degreeMoments,
       boolean cycleCounts,
       boolean greedyBound,
-      boolean uncappedDomains,
+      CorrelatedDomains correlatedDomains,
       boolean maskedClosingBuilds,
       boolean toOneExtensions) {
     this.traceSubplans = traceSubplans;
@@ -123,7 +151,7 @@ final class JoinOrderStep implements OptimizerRule {
     this.degreeMoments = degreeMoments;
     this.cycleCounts = cycleCounts;
     this.greedyBound = greedyBound;
-    this.uncappedDomains = uncappedDomains;
+    this.correlatedDomains = correlatedDomains;
     this.maskedClosingBuilds = maskedClosingBuilds;
     this.toOneExtensions = toOneExtensions;
   }
@@ -140,7 +168,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -157,7 +185,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -174,7 +202,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -191,7 +219,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -211,7 +239,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -230,7 +258,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -247,7 +275,7 @@ final class JoinOrderStep implements OptimizerRule {
         true,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -264,7 +292,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         true,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -281,15 +309,16 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         true,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions);
   }
 
   /**
-   * This step leaving correlated nodes' domains uncapped, for {@link UncappedCorrelatedDomains}.
+   * This step capping correlated nodes' domains as {@code domains} says, for {@link
+   * UncappedCorrelatedDomains} and {@link MaskedCorrelatedDomains}.
    */
-  JoinOrderStep withUncappedCorrelatedDomains() {
+  JoinOrderStep withCorrelatedDomains(CorrelatedDomains domains) {
     return new JoinOrderStep(
         traceSubplans,
         withholdAggregateKeys,
@@ -300,7 +329,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        true,
+        domains,
         maskedClosingBuilds,
         toOneExtensions);
   }
@@ -317,7 +346,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         true,
         toOneExtensions);
   }
@@ -334,7 +363,7 @@ final class JoinOrderStep implements OptimizerRule {
         degreeMoments,
         cycleCounts,
         greedyBound,
-        uncappedDomains,
+        correlatedDomains,
         maskedClosingBuilds,
         true);
   }
@@ -351,19 +380,7 @@ final class JoinOrderStep implements OptimizerRule {
       return root;
     }
     CardinalityEstimator estimator = context.estimator().get();
-    // The corrected estimator only costs candidates; correlated-domain rectification and every
-    // later estimate read the native one.
-    CardinalityEstimator costed =
-        predicateShares || seedDegrees || degreeMoments || cycleCounts
-            ? estimator.withCorrections(predicateShares, seedDegrees, degreeMoments, cycleCounts)
-            : estimator;
-    JoinOrderCostModel model =
-        batchesAndBytes
-            ? new BatchByteCostModel(costed)
-            : semiMaskedShares
-                ? new SemiMaskedNativeCostModel(costed)
-                : new NativeCostModel(
-                    costed, maskedClosingBuilds, toOneExtensions ? context.statistics() : null);
+    JoinOrderCostModel model = model(estimator, context);
     if (batchesAndBytes) {
       context.reason("join order costed by estimated batches and bytes");
     } else if (semiMaskedShares) {
@@ -415,8 +432,26 @@ final class JoinOrderStep implements OptimizerRule {
       // Clause by clause: a clause's correlated nodes are estimated with their domains capped by
       // the plan before it, as native planRegularMatch and planOptionalMatch rectify them.
       for (int clause = 0; clause < Planner.clauseCount(planning); clause++) {
+        Trial adopted = null;
         if (clause > 0) {
-          rectifyCorrelated(context, planning, estimator, chosen, clause, !uncappedDomains);
+          boolean capDomains =
+              switch (correlatedDomains) {
+                case CAPPED -> true;
+                case UNCAPPED -> false;
+                case CAPPED_WHERE_MASKED -> {
+                  adopted =
+                      domainCapTrial(
+                          context, planning, reference, chosen, withheld, clause, bounded);
+                  yield adopted == null || adopted.capped();
+                }
+              };
+          rectifyCorrelated(context, planning, estimator, chosen, clause, capDomains);
+        }
+        if (adopted != null) {
+          // The trial enumerated the clause under the domains just set; its candidates are this
+          // step's.
+          choose(context, adopted.model(), reference, adopted.enumerated(), chosen, withheld);
+          continue;
         }
         choose(
             context,
@@ -442,10 +477,180 @@ final class JoinOrderStep implements OptimizerRule {
   }
 
   /**
+   * The join-order cost model over {@code estimator}. The corrected estimator only costs
+   * candidates; correlated-domain rectification and every later estimate read the native one.
+   */
+  private JoinOrderCostModel model(CardinalityEstimator estimator, RuleContext context) {
+    CardinalityEstimator costed =
+        predicateShares || seedDegrees || degreeMoments || cycleCounts
+            ? estimator.withCorrections(predicateShares, seedDegrees, degreeMoments, cycleCounts)
+            : estimator;
+    return batchesAndBytes
+        ? new BatchByteCostModel(costed)
+        : semiMaskedShares
+            ? new SemiMaskedNativeCostModel(costed)
+            : new NativeCostModel(
+                costed, maskedClosingBuilds, toOneExtensions ? context.statistics() : null);
+  }
+
+  /**
+   * {@link MaskedCorrelatedDomains}: the trial planning of match clause {@code clause} whose
+   * domains, capped or not, the step takes for it, or {@code null} when the clause keeps native's
+   * cap without a trial. The cap estimates the clause's scans of its correlated nodes as if the
+   * plan before masked them, which holds only when the clause's join with the plan before takes
+   * probe-to-build SIP. The clause is planned on a copy of the estimator, and the passes that
+   * decide that join's SIP run on a copy of the plan through it ({@link #trial}).
+   *
+   * <p>The cap stays when the plan before masks the capped plan. Otherwise the clause is planned
+   * uncapped too, and the cap goes when the plan before does not mask that plan either: the clause
+   * then reads its tables whatever its order, and the cap only misleads the order. When the plan
+   * before masks the uncapped plan alone, the cap goes only for a selective mask: the plan before
+   * is {@code SIP_RATIO} times smaller than the smallest correlated node domain, native's own test
+   * of a side worth masking with. Pricing each plan under the domains its own SIP direction makes
+   * true does not separate the two there: native costs do not read the domain of an extension's
+   * neighbour, where such a mask lands, so the masked plan costs the same capped and uncapped. A
+   * correlated optional leg keeps the cap: its correlated nodes come from an expressions scan of
+   * the plan before, not from their tables.
+   */
+  private Trial domainCapTrial(
+      RuleContext context,
+      StatementPlanning planning,
+      List<LogicalOperator> reference,
+      List<LogicalOperator> chosen,
+      Map<NodeExpression, List<PropertyExpression>> withheld,
+      int clause,
+      boolean bounded) {
+    if (Planner.correlatedClauseNodeIds(planning, clause).isEmpty()) {
+      return null;
+    }
+    if (!Planner.correlatedClauseExpressions(planning, clause).isEmpty()) {
+      context.reason("clause " + clause + ": a correlated leg, its domains stay capped");
+      return null;
+    }
+    Trial capped = trial(context, planning, reference, chosen, withheld, clause, bounded, true);
+    if (capped.masked()) {
+      context.reason("clause " + clause + ": the plan before masks its capped plan");
+      return capped;
+    }
+    Trial uncapped = trial(context, planning, reference, chosen, withheld, clause, bounded, false);
+    if (!uncapped.masked()) {
+      context.reason(
+          "clause " + clause + ": the plan before masks neither its capped nor its uncapped plan");
+      return uncapped;
+    }
+    CardinalityEstimator estimator = context.estimator().orElseThrow();
+    long outer = estimator.cardinality(Planner.clausePrefix(planning, chosen, clause));
+    long domain = Long.MAX_VALUE;
+    for (String nodeId : Planner.correlatedClauseNodeIds(planning, clause)) {
+      domain = Math.min(domain, estimator.nodeDomain(nodeId).orElse(Long.MAX_VALUE));
+    }
+    boolean selective =
+        CardinalityEstimator.saturatingMultiply(outer, CardinalityEstimator.SIP_RATIO) < domain;
+    context.reason(
+        "clause "
+            + clause
+            + ": the plan before masks its uncapped plan only, keeping "
+            + outer
+            + " of a domain of "
+            + domain
+            + (selective ? "; domains not capped" : "; domains capped"));
+    return selective ? uncapped : capped;
+  }
+
+  /**
+   * One trial planning of a correlated clause by {@link #domainCapTrial}: whether its domains were
+   * capped, the cost model and the enumerated candidates of its graphs under those domains, and
+   * whether the plan before masks its chosen plan.
+   */
+  private record Trial(
+      boolean capped, JoinOrderCostModel model, List<EnumeratedPlans> enumerated, boolean masked) {}
+
+  /**
+   * Plans match clause {@code clause} on a copy of the estimator, its correlated nodes' domains
+   * capped at the plan before's cardinality when {@code capDomains}, and runs the passes that
+   * decide the SIP of the clause's join with the plan before ({@link PlannerSipProhibitions},
+   * {@link RemoveFactorizationRewriter}, {@link HashJoinSipOptimizer}) on a copy of the plan
+   * through the clause: whether that join takes probe-to-build SIP, so that the plan before masks
+   * the clause.
+   */
+  private Trial trial(
+      RuleContext context,
+      StatementPlanning planning,
+      List<LogicalOperator> reference,
+      List<LogicalOperator> chosen,
+      Map<NodeExpression, List<PropertyExpression>> withheld,
+      int clause,
+      boolean bounded,
+      boolean capDomains) {
+    CardinalityEstimator trial = context.estimator().orElseThrow().withMode(Mode.PLANNING);
+    if (capDomains) {
+      long outer = trial.cardinality(Planner.clausePrefix(planning, chosen, clause));
+      for (String nodeId : Planner.correlatedClauseNodeIds(planning, clause)) {
+        trial.rectifyDomain(nodeId, outer);
+      }
+    }
+    RuleContext silent = new TrialContext(context, trial);
+    JoinOrderCostModel model = model(trial, silent);
+    List<LogicalOperator> trialChosen = new ArrayList<>(chosen);
+    Set<String> withheldNames = new HashSet<>();
+    withheld.forEach(
+        (node, properties) -> {
+          for (PropertyExpression property : properties) {
+            withheldNames.add(property.uniqueName());
+          }
+        });
+    List<EnumeratedPlans> enumerated =
+        JoinOrderEnumerator.enumerateClause(
+            planning, clause, new CostBasedRetention(model), model, withheldNames, bounded);
+    choose(silent, model, reference, enumerated, trialChosen, new LinkedHashMap<>(withheld));
+    LogicalOperator plan = Planner.clausePlan(planning, trialChosen, clause);
+    plan = new PlannerSipProhibitions().apply(plan, silent);
+    plan = new RemoveFactorizationRewriter().apply(plan, silent);
+    plan = new HashJoinSipOptimizer().apply(plan, silent);
+    while (plan instanceof Filter filter) {
+      plan = filter.child();
+    }
+    boolean masked =
+        plan instanceof HashJoin join && join.sipInfo().direction() == SipDirection.PROBE_TO_BUILD;
+    return new Trial(capDomains, model, enumerated, masked);
+  }
+
+  /**
+   * The context of a trial planning in {@link #trial}: {@code context}'s inputs with {@code trial},
+   * the trial's estimator copy, and no trace lines.
+   */
+  private record TrialContext(RuleContext context, CardinalityEstimator trial)
+      implements RuleContext {
+
+    @Override
+    public BoundStatement statement() {
+      return context.statement();
+    }
+
+    @Override
+    public Optional<PlannerStatistics> statistics() {
+      return context.statistics();
+    }
+
+    @Override
+    public String statisticsState() {
+      return context.statisticsState();
+    }
+
+    @Override
+    public Optional<CardinalityEstimator> estimator() {
+      return Optional.of(trial);
+    }
+
+    @Override
+    public void reason(String reason) {}
+  }
+
+  /**
    * Native {@code rectifyCardinality} for the correlated nodes of match clause {@code clause}: each
    * node of its query graphs that the plan before binds gets a domain of at most that plan's
-   * cardinality, unless {@code capDomains} is false ({@link UncappedCorrelatedDomains}), and a
-   * correlated optional leg's expressions scan is estimated at it.
+   * cardinality, unless {@code capDomains} is false ({@link CorrelatedDomains}), and a correlated
+   * optional leg's expressions scan is estimated at it.
    */
   private static void rectifyCorrelated(
       RuleContext context,

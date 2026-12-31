@@ -71,7 +71,6 @@ public final class FloatingScalars {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -233,7 +232,9 @@ public final class FloatingScalars {
           CAST_TO_TIMESTAMP_SEC,
           CAST_TO_TIMESTAMP_MS,
           CAST_TO_TIMESTAMP_NS,
-          CAST_TO_TIMESTAMP_TZ ->
+          CAST_TO_TIMESTAMP_TZ,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not binary arithmetic");
     };
   }
@@ -291,7 +292,6 @@ public final class FloatingScalars {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -453,7 +453,9 @@ public final class FloatingScalars {
           CAST_TO_TIMESTAMP_SEC,
           CAST_TO_TIMESTAMP_MS,
           CAST_TO_TIMESTAMP_NS,
-          CAST_TO_TIMESTAMP_TZ ->
+          CAST_TO_TIMESTAMP_TZ,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not binary arithmetic");
     };
   }

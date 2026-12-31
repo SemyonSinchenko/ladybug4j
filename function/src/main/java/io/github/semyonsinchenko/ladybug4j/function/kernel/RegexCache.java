@@ -26,7 +26,6 @@ public final class RegexCache {
 
   private byte[] patternBytes = new byte[0];
   private boolean compiled;
-  private boolean cypherEscapes;
   private Utf8Matcher matcher;
   private byte[] subject = new byte[128];
 
@@ -52,19 +51,19 @@ public final class RegexCache {
 
   /**
    * The matcher of the pattern at {@code [start, start + length)} of {@code data}, or {@code null}
-   * when SafeRE rejects it. With {@code cypherEscapes}, every pair of backslashes becomes one
-   * before compiling (native {@code parseCypherPattern}). Before each value the caller binds the
-   * matcher to it with {@link #bind}.
+   * when SafeRE rejects it. The pattern text compiles as given: a literal pattern was unescaped
+   * once by the parser, like every string literal, and a parameter or row pattern is used as stored
+   * (beyond native {@code v0.22.1}, which halves backslash pairs once more, upstream #1248). Before
+   * each value the caller binds the matcher to it with {@link #bind}.
    */
-  public Utf8Matcher matcher(MemorySegment data, long start, int length, boolean cypherEscapes) {
-    if (compiled && this.cypherEscapes == cypherEscapes && same(data, start, length)) {
+  public Utf8Matcher matcher(MemorySegment data, long start, int length) {
+    if (compiled && same(data, start, length)) {
       return matcher;
     }
     patternBytes = new byte[length];
     MemorySegment.copy(data, ValueLayout.JAVA_BYTE, start, patternBytes, 0, length);
-    this.cypherEscapes = cypherEscapes;
     compiled = true;
-    String source = source(patternBytes, cypherEscapes);
+    String source = new String(patternBytes, StandardCharsets.UTF_8);
     try {
       matcher = Pattern.compile(source).matcher(Utf8Input.trusted(NO_INPUT));
     } catch (PatternSyntaxException invalid) {
@@ -168,22 +167,6 @@ public final class RegexCache {
     }
     MemorySegment.copy(data, ValueLayout.JAVA_BYTE, start, subject, 0, length);
     return subject;
-  }
-
-  /** The pattern text: the bytes, with each pair of backslashes made one when asked. */
-  private static String source(byte[] bytes, boolean cypherEscapes) {
-    if (!cypherEscapes) {
-      return new String(bytes, StandardCharsets.UTF_8);
-    }
-    byte[] collapsed = new byte[bytes.length];
-    int length = 0;
-    for (int i = 0; i < bytes.length; i++) {
-      collapsed[length++] = bytes[i];
-      if (bytes[i] == '\\' && i + 1 < bytes.length && bytes[i + 1] == '\\') {
-        i++;
-      }
-    }
-    return new String(collapsed, 0, length, StandardCharsets.UTF_8);
   }
 
   private boolean same(MemorySegment data, long start, int length) {

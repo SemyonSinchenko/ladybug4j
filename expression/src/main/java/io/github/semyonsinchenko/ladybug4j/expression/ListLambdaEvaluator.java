@@ -74,6 +74,7 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
   // to the result capacity; null for a transform or filter.
   private final ScalarImplementation quantifier;
   private final int[] trueCounts;
+  private final int[] nullCounts;
   private final int[] listSizes;
   private final SelectionCursor cursor = new SelectionCursor();
   // Child batch: the element row and parent position of each gathered element.
@@ -116,6 +117,7 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
     ScalarImplementation implementation = description.overload().scalarImplementation();
     this.quantifier = implementation.isQuantifier() ? implementation : null;
     this.trueCounts = quantifier == null ? null : new int[result.capacity()];
+    this.nullCounts = quantifier == null ? null : new int[result.capacity()];
     this.listSizes = quantifier == null ? null : new int[result.capacity()];
   }
 
@@ -175,7 +177,7 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
    * afterwards.
    */
   static void allocateDomain(
-      Parts parts, List<LogicalType> captureTypes, MemoryGovernor governor, MemoryScope scope) {
+      Parts parts, List<VectorLayout> captureLayouts, MemoryGovernor governor, MemoryScope scope) {
     LogicalType element = CastRules.elementType(parts.description.list().logicalType());
     parts.metrics = governor.metrics();
     parts.domain = DataChunk.create(CHILD_BATCH, governor, scope);
@@ -185,10 +187,10 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
         ValueVector.allocate(elementLayout, CHILD_BATCH, parts.domain.state(), governor, scope);
     parts.domain.setVector(0, parts.parameter);
     parts.parameterWriter = new ValueWriter(elementLayout, CHILD_BATCH, governor);
-    parts.captures = new ValueVector[captureTypes.size()];
-    parts.captureWriters = new ValueWriter[captureTypes.size()];
-    for (int i = 0; i < captureTypes.size(); i++) {
-      VectorLayout layout = NestedVectors.layoutOf(captureTypes.get(i));
+    parts.captures = new ValueVector[captureLayouts.size()];
+    parts.captureWriters = new ValueWriter[captureLayouts.size()];
+    for (int i = 0; i < captureLayouts.size(); i++) {
+      VectorLayout layout = captureLayouts.get(i);
       parts.captures[i] =
           ValueVector.allocate(layout, CHILD_BATCH, parts.domain.state(), governor, scope);
       parts.domain.setVector(i + 1, parts.captures[i]);
@@ -405,8 +407,9 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
   }
 
   /**
-   * The quantifier form of the pending events: each element's valid {@code true} predicate counts
-   * for its parent, and a closing parent gets the quantifier's {@code BOOL} of its count and size.
+   * The quantifier form of the pending events: each element's valid {@code true} and null predicate
+   * counts for its parent, and a closing parent gets the quantifier's three-valued {@code BOOL} of
+   * its counts and size.
    */
   private void countQuantified(VectorView values, boolean bodyFlat, int fixedRow) {
     int element = 0;
@@ -419,38 +422,63 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
       }
       if ((flags & OPENS) != 0) {
         trueCounts[position] = 0;
+        nullCounts[position] = 0;
         listSizes[position] = 0;
       }
       int n = eventCounts[e];
       int trues = 0;
+      int nulls = 0;
       for (int i = element; i < element + n; i++) {
         int row = bodyFlat ? fixedRow : i;
-        if (values.isValid(row) && values.getBoolean(row)) {
+        if (!values.isValid(row)) {
+          nulls++;
+        } else if (values.getBoolean(row)) {
           trues++;
         }
       }
       trueCounts[position] += trues;
+      nullCounts[position] += nulls;
       listSizes[position] += n;
       element += n;
       if ((flags & CLOSES) != 0) {
-        result.setNonNull(position);
-        result.setBoolean(
-            position, quantify(quantifier, trueCounts[position], listSizes[position]));
+        long parentTrues = trueCounts[position];
+        long parentNulls = nullCounts[position];
+        long size = listSizes[position];
+        if (known(quantifier, parentTrues, parentNulls, size)) {
+          result.setNonNull(position);
+          result.setBoolean(position, quantify(quantifier, parentTrues, parentNulls, size));
+        } else {
+          result.setNull(position);
+        }
       }
     }
   }
 
-  /** The quantifier's definition over a parent's true count and list size. */
-  private static boolean quantify(ScalarImplementation quantifier, long trues, long size) {
+  /** The quantifier's definition over a parent's true and null counts and list size. */
+  private static boolean quantify(
+      ScalarImplementation quantifier, long trues, long nulls, long size) {
     if (quantifier == ScalarImplementation.QUANTIFIER_ALL) {
-      return ListDefinitions.all(trues, size);
+      return ListDefinitions.all(trues, nulls, size);
     }
     if (quantifier == ScalarImplementation.QUANTIFIER_ANY) {
-      return ListDefinitions.any(trues, size);
+      return ListDefinitions.any(trues, nulls, size);
     }
     return quantifier == ScalarImplementation.QUANTIFIER_NONE
-        ? ListDefinitions.none(trues, size)
-        : ListDefinitions.single(trues, size);
+        ? ListDefinitions.none(trues, nulls, size)
+        : ListDefinitions.single(trues, nulls, size);
+  }
+
+  /** Whether the quantifier's value is known, so the result is not null. */
+  private static boolean known(ScalarImplementation quantifier, long trues, long nulls, long size) {
+    if (quantifier == ScalarImplementation.QUANTIFIER_ALL) {
+      return ListDefinitions.allKnown(trues, nulls, size);
+    }
+    if (quantifier == ScalarImplementation.QUANTIFIER_ANY) {
+      return ListDefinitions.anyKnown(trues, nulls, size);
+    }
+    return quantifier == ScalarImplementation.QUANTIFIER_NONE
+        ? ListDefinitions.noneKnown(trues, nulls, size)
+        : ListDefinitions.singleKnown(trues, nulls, size);
   }
 
   /** Copies the pending elements and their parents' captured values into the child domain. */

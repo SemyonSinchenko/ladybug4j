@@ -355,7 +355,6 @@ final class TemporalFolder {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -492,7 +491,9 @@ final class TemporalFolder {
           MONTH_NAME,
           INTERVAL_TO_TEXT,
           FORMAT_LOCAL,
-          FORMAT_INSTANT ->
+          FORMAT_INSTANT,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalStateException(implementation + " is not folded here");
     };
   }

@@ -122,6 +122,29 @@ def test_grid_cells_equal_the_native_shell_text(graph, label):
         # rows whose is_acyclic(p) is true.
         rows = [row for row in rows if row[5] == "True"]
         assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
+    elif label == "path-quantifiers":
+        # Ladybug4j's quantifiers are three-valued, beyond native v0.22.1: on a path with a null
+        # weight and no weight above 5, native's ANY false and NONE true are both null here.
+        null_weight = {
+            tuple(row[:3])
+            for row in shell_text(
+                ladybug4j.Connection(graph)
+                .execute(
+                    "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id,"
+                    " length(p), any(r IN rels(p) WHERE r.w IS NULL)"
+                )
+                .get_as_arrow()
+            )
+            if row[3] == "True"
+        }
+        expected = [
+            row[:3] + [None, None] + row[5:]
+            if row[3] == "False" and tuple(row[:3]) in null_weight
+            else row
+            for row in rows
+        ]
+        assert expected != rows
+        assert sorted(shell_text(table), key=str) == sorted(expected, key=str)
     elif label == "with-order-limit-match":
         # Native v0.22.1 masks the scan below the WITH's top-k and returns the first 30 persons
         # that like a Q; the correct rows are its rows for the first 30 persons.

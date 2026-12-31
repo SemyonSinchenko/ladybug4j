@@ -219,8 +219,8 @@ class CapabilitiesTest {
     // and decimal kernels; the 26 temporal casts; the 18 exact comparisons between mismatched
     // exact types; the six capped decimal products; the 19 fusable interval comparisons and
     // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH; the 57 numeric
-    // function kernels (PI() has no operand and is folded).
-    assertEquals(635, checked);
+    // function kernels (PI() has no operand and is folded); OFFSET.
+    assertEquals(636, checked);
   }
 
   @Test

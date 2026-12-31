@@ -53,6 +53,17 @@ final class BinderScope {
   }
 
   /**
+   * Adds {@code expression} under {@code name}, which then resolves to it even when an earlier
+   * entry has the name: a projection alias hides the variable it renames, as openCypher scopes
+   * {@code ORDER BY} ({@code RETURN -x AS x ORDER BY x} orders by the alias).
+   */
+  void shadow(String name, BoundExpression expression) {
+    index.put(CatalogNames.fold(name), expressions.size());
+    expressions.add(expression);
+    names.add(name);
+  }
+
+  /**
    * Replaces every scope entry with {@code updated}'s unique name by {@code updated}, keeping the
    * entry's alias: native mutates one shared object, so a node renamed by {@code WITH a AS k} keeps
    * its alias when a later pattern adds labels to it.

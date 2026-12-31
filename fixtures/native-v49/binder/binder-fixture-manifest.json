@@ -21,12 +21,12 @@
   "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, entries with schema float-types against fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema, entries with schema exact-types against fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema, and entries with schema temporal-types against fixtures/native-v49/catalog/temporal-types-schema-only-db, built from temporalTypesSchema",
   "files": {
     "corpus.yaml": {
-      "sha256": "6bb505e2cd7d4ecc23550e7ea440a9dae27dd0788b4e38cedc44450dce936e75",
-      "size": 150935
+      "sha256": "f9d72719b129d6e91876c8f75e5616a76342663ac1a76b0e2486f20eb8f18989",
+      "size": 151335
     },
     "expected.json": {
-      "sha256": "9ad70c5831f3e10b1e656f40ab2c61ceaba22fc0d52dea6b4739b17cfe179229",
-      "size": 580022
+      "sha256": "0b05b6ba214239fa16fedb18c1e7d1a70ec29dbccd63e7634acac522c0488e72",
+      "size": 582678
     }
   },
   "schemaInput": {

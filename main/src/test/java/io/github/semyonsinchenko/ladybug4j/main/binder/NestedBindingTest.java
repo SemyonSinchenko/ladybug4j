@@ -102,11 +102,40 @@ class NestedBindingTest {
 
   @Test
   void aCastNativeResolvesAtRuntimeIsTheUnsupportedCastDiagnostic() {
-    for (String query :
-        List.of(
-            "RETURN [{a: 1}, {b: 2}]", "RETURN {a: NULL} = {a: 1}", "RETURN {a: 1} = {a: 'x'}")) {
+    for (String query : List.of("RETURN [{a: 1}, {b: 2}]", "RETURN {a: 1} = {a: 'x'}")) {
       assertEquals("LBJ-binder-unsupported-casts", unsupported(query), query);
     }
+  }
+
+  /**
+   * A null field of a struct literal takes the type of the field it meets, under native's name for
+   * the cast; native folds the same comparison but rejects the list and CASE forms.
+   */
+  @Test
+  void aNullStructFieldTakesTheTypeItMeets() {
+    assertEquals(
+        List.of("EQUALS(CAST(STRUCT_PACK(), STRUCT(a INT64)),STRUCT_PACK(1))"),
+        names("RETURN {a: NULL} = {a: 1}"));
+    assertEquals(
+        List.of(LogicalType.list(struct("count", LogicalType.INT64))),
+        types("RETURN [{count: 5}, {count: NULL}]"));
+    assertEquals(
+        List.of(LogicalType.list(struct("count", LogicalType.INT64))),
+        types("RETURN [{count: NULL}, {count: 5}]"));
+    assertEquals(
+        List.of(struct("a", LogicalType.list(LogicalType.STRING))),
+        types("RETURN CASE WHEN true THEN {a: NULL} ELSE {a: ['x']} END"));
+  }
+
+  /** Struct literals with the same field names in another order combine by field name. */
+  @Test
+  void structLiteralsCombineByFieldName() {
+    assertEquals(
+        List.of(LogicalType.list(struct("a", LogicalType.INT64, "b", LogicalType.STRING))),
+        types("RETURN [{a: 1, b: 'x'}, {b: 'y', a: 2}]"));
+    assertEquals(
+        List.of(struct("a", LogicalType.INT64, "b", LogicalType.STRING)),
+        types("RETURN CASE WHEN true THEN {a: 1, b: 'x'} ELSE {b: 'y', a: 2} END"));
   }
 
   @Test

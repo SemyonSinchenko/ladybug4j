@@ -60,6 +60,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SubqueryType;
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +81,9 @@ final class ExpressionBinder {
   private final BindingState state;
   private final MatchBinder matches;
 
+  /** Folding errors recorded while connectives' operands bind, innermost connective on top. */
+  private final ArrayDeque<List<DeferredFold>> deferredFolds = new ArrayDeque<>();
+
   /**
    * The match binder shares this expression binder, as native's binder and expression binder share
    * one state: a subquery expression binds a graph pattern.
@@ -93,28 +97,133 @@ final class ExpressionBinder {
     return matches;
   }
 
-  /** Native {@code ExpressionBinder::bindExpression}: bind, simplify, then fold constants. */
+  /**
+   * Native {@code ExpressionBinder::bindExpression}: bind, simplify, then fold constants. While the
+   * operands of an {@code AND}, {@code OR} or {@code CASE} bind, a folding error is recorded with
+   * the expression it came from rather than thrown; once the connective is simplified, the first
+   * recorded error whose expression the result still holds is thrown, or handed to an enclosing
+   * connective. An operand the simplification drops is thus never evaluated, as the binder spec
+   * requires, and a folding error outside these connectives fails binding at once.
+   */
   BoundExpression bind(ParsedExpression parsed) {
     if (state.bindOrderByAfterAggregate && state.scope.contains(parsed.rawName())) {
       return state.scope.get(parsed.rawName());
     }
-    BoundExpression expression =
-        switch (parsed) {
-          case ParsedOperatorExpression operator -> bindOperator(operator);
-          case ParsedFunctionExpression function -> bindFunction(function);
-          case ParsedPropertyExpression property -> bindProperty(property);
-          case ParsedLiteralExpression literal -> bindLiteral(literal);
-          case ParsedVariableExpression variable -> bindVariable(variable);
-          case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
-          case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
-          case ParsedCaseExpression caseExpression -> bindCase(caseExpression);
-          case ParsedParameterExpression parameter -> bindParameter(parameter);
-        };
-    expression = simplify(expression);
+    List<DeferredFold> frame = isShortCircuitConnective(parsed) ? new ArrayList<>() : null;
+    if (frame != null) {
+      deferredFolds.push(frame);
+    }
+    BoundExpression expression;
+    try {
+      expression =
+          switch (parsed) {
+            case ParsedOperatorExpression operator -> bindOperator(operator);
+            case ParsedFunctionExpression function -> bindFunctionOrComprehension(function);
+            case ParsedPropertyExpression property -> bindProperty(property);
+            case ParsedLiteralExpression literal -> bindLiteral(literal);
+            case ParsedVariableExpression variable -> bindVariable(variable);
+            case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
+            case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
+            case ParsedCaseExpression caseExpression -> bindCase(caseExpression);
+            case ParsedParameterExpression parameter -> bindParameter(parameter);
+          };
+      expression = simplify(expression);
+    } finally {
+      if (frame != null) {
+        deferredFolds.pop();
+      }
+    }
+    if (frame != null) {
+      resolveDeferredFolds(frame, expression);
+    }
     if (needsFold(expression)) {
-      return fold(expression);
+      return foldOrDefer(expression);
     }
     return expression;
+  }
+
+  /**
+   * A list literal shaped like a pattern comprehension, {@code [(a)-->(b) | b.name]}: an element
+   * that is a top-level {@code |} whose left operand is written {@code (…)-…-(…)}. Native has no
+   * pattern comprehension and parses it as a list literal over {@code |} and arithmetic, whose
+   * pattern variables are not in scope.
+   */
+  private static final java.util.regex.Pattern PATTERN_COMPREHENSION =
+      java.util.regex.Pattern.compile(
+          "\\(.*\\)\\s*<?-.*-\\s*>?\\s*\\(.*\\)", java.util.regex.Pattern.DOTALL);
+
+  /**
+   * {@link #bindFunction}, except that a list literal shaped like a pattern comprehension that
+   * fails to bind reports pattern comprehension as unsupported instead of native's misleading
+   * binder error. A list literal that binds is unaffected.
+   */
+  private BoundExpression bindFunctionOrComprehension(ParsedFunctionExpression function) {
+    if (!function.functionName().equals("LIST_CREATION")) {
+      return bindFunction(function);
+    }
+    try {
+      return bindFunction(function);
+    } catch (BinderException failure) {
+      for (ParsedExpression element : function.children()) {
+        if (element instanceof ParsedFunctionExpression or
+            && or.functionName().equals("BITWISE_OR")
+            && PATTERN_COMPREHENSION.matcher(or.children().getFirst().rawName()).matches()) {
+          throw UnsupportedExpressions.reject("pattern comprehension: " + function.rawName());
+        }
+      }
+      throw failure;
+    }
+  }
+
+  /** A folding error and the unfolded expression it came from. */
+  private record DeferredFold(BoundExpression expression, BinderException error) {}
+
+  private static boolean isShortCircuitConnective(ParsedExpression parsed) {
+    return parsed instanceof ParsedCaseExpression
+        || (parsed instanceof ParsedOperatorExpression operator
+            && (operator.type() == ExpressionType.AND || operator.type() == ExpressionType.OR));
+  }
+
+  /**
+   * Throws the first error of {@code frame} whose expression {@code result} still holds, or hands
+   * every such error to the enclosing connective's frame.
+   */
+  private void resolveDeferredFolds(List<DeferredFold> frame, BoundExpression result) {
+    for (DeferredFold deferred : frame) {
+      if (!holds(result, deferred.expression())) {
+        continue;
+      }
+      if (deferredFolds.isEmpty()) {
+        throw deferred.error();
+      }
+      deferredFolds.peek().add(deferred);
+    }
+  }
+
+  /** Whether {@code expression} is {@code part} or has it among its descendants, by identity. */
+  private static boolean holds(BoundExpression expression, BoundExpression part) {
+    if (expression == part) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (holds(child, part)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** {@link #fold}, recording a folding error inside a connective's operand instead of throwing. */
+  private BoundExpression foldOrDefer(BoundExpression expression) {
+    try {
+      return fold(expression);
+    } catch (BinderException error) {
+      if (deferredFolds.isEmpty()) {
+        throw error;
+      }
+      deferredFolds.peek().add(new DeferredFold(expression, error));
+      return expression;
+    }
   }
 
   /**
@@ -298,10 +407,8 @@ final class ExpressionBinder {
       case NOT -> bindNot(children.get(0), parsed.span());
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
-      case IS_NOT_NULL ->
-          bindNullTest(ExpressionType.IS_NOT_NULL, nullnessOf(children.get(0)), parsed.span());
-      case IS_NULL ->
-          bindNullTest(ExpressionType.IS_NULL, nullnessOf(children.get(0)), parsed.span());
+      case IS_NOT_NULL -> bindPatternNullTest(ExpressionType.IS_NOT_NULL, children.get(0), parsed);
+      case IS_NULL -> bindPatternNullTest(ExpressionType.IS_NULL, children.get(0), parsed);
       case PROPERTY,
           LITERAL,
           STAR,
@@ -682,13 +789,23 @@ final class ExpressionBinder {
   /**
    * The operand whose nullness a null test of {@code value} reads: for a recursive relationship its
    * {@code _LENGTH}, and for a named path its first recursive relationship's {@code _LENGTH}, else
-   * its first relationship's internal ID, else its first node's; {@code value} itself otherwise.
-   * The elements of a path are null exactly together (an unmatched optional leg), so the test keeps
-   * its result without reading, and so tracking, the whole value.
+   * its first relationship's internal ID, else its first node's; for the node or relationship of a
+   * recursive pattern's predicate its internal ID, the only field its step always carries; {@code
+   * value} itself otherwise, so the value's checks apply as natively. The elements of a path are
+   * null exactly together (an unmatched optional leg), so the test keeps its result without
+   * reading, and so tracking, the whole value.
    */
   private BoundExpression nullnessOf(BoundExpression value) {
     if (value instanceof RelExpression rel && rel.recursive().isPresent()) {
       return rel.recursive().get().length();
+    }
+    if (value instanceof RelExpression rel
+        && state.recursiveStepVariables.contains(rel.uniqueName())) {
+      return internalId(rel);
+    }
+    if (value instanceof NodeExpression node
+        && state.recursiveStepVariables.contains(node.uniqueName())) {
+      return node.internalId();
     }
     if (!(value instanceof PathExpression path)) {
       return value;
@@ -709,6 +826,30 @@ final class ExpressionBinder {
       }
     }
     return value;
+  }
+
+  /**
+   * A null test of {@code value} as written: when {@link #nullnessOf} reads another operand, the
+   * test still renders over {@code value}, as native names it ({@code IS_NULL(path)}), so two tests
+   * over a path and its relationship keep distinct column names.
+   */
+  private BoundExpression bindPatternNullTest(
+      ExpressionType type, BoundExpression value, ParsedExpression parsed) {
+    BoundExpression operand = nullnessOf(value);
+    BoundExpression test = bindNullTest(type, operand, parsed.span());
+    if (operand == value || !(test instanceof ScalarFunctionExpression function)) {
+      return test;
+    }
+    return new ScalarFunctionExpression(
+        function.expressionType(),
+        function.overload(),
+        function.children(),
+        function.type(),
+        function.nullable(),
+        function.alias(),
+        function.span(),
+        null,
+        type.name() + "(" + value.render() + ")");
   }
 
   /**
@@ -806,6 +947,7 @@ final class ExpressionBinder {
       case "LABEL", "LABELS" -> bindLabelRewrite(children.get(0), parsed);
       case "LENGTH" -> bindLengthRewrite(children, parsed);
       case "COST" -> bindCostRewrite(children.get(0), parsed);
+      case "ROWID" -> bindRowIdRewrite(children.get(0), parsed);
       // A registered set without a binder is a programming error, so fail deterministically.
       default -> throw new IllegalStateException("no rewrite binder for " + set.name());
     };
@@ -1084,9 +1226,6 @@ final class ExpressionBinder {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
       }
       children.set(1, bindLambda(children.get(0), lambda));
-      if (overload.scalarImplementation().isQuantifier()) {
-        requireParameterUse((LambdaExpression) children.get(1), parsed);
-      }
     }
     for (BoundExpression child : children) {
       if (child instanceof LambdaExpression unbound && !unbound.isBound()) {
@@ -1094,8 +1233,7 @@ final class ExpressionBinder {
       }
     }
     if (name.equals("PROPERTIES") && children.size() == 1) {
-      // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
-      UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
+      return bindPropertiesPack(children.getFirst(), parsed);
     }
     if (name.equals("TIMESTAMP")) {
       return bindTimestampFunction(overload, children, parsed);
@@ -1235,10 +1373,9 @@ final class ExpressionBinder {
   /**
    * Native's regex functions and the variable-arity and list-output string functions. {@code
    * REGEXP_REPLACE}'s option is checked as native {@code getExecFunc} does, before the arguments
-   * are cast; a pattern that is not a {@code STRING} literal compiles as given, through the
-   * internal {@code _REGEXP_REPLACE_RAW} under the call's own name. Every argument of {@code
-   * CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the list functions return {@code
-   * LIST(STRING)}; {@code CONCAT_WS} is null exactly when its separator is.
+   * are cast. Every argument of {@code CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the
+   * list functions return {@code LIST(STRING)}; {@code CONCAT_WS} is null exactly when its
+   * separator is.
    */
   private BoundExpression bindTextFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
@@ -1262,29 +1399,8 @@ final class ExpressionBinder {
         implementation == ScalarImplementation.CONCAT_WS
             ? casted.getFirst().nullable()
             : nullable(overload, casted);
-    ScalarFunctionExpression call =
-        new ScalarFunctionExpression(
-            ExpressionType.FUNCTION, overload, casted, result, nullable, null, parsed.span());
-    if (implementation != ScalarImplementation.REGEXP_REPLACE
-        || (children.get(1) instanceof LiteralExpression literal
-            && literal.type().id() == LogicalTypeId.STRING)) {
-      return call;
-    }
-    FunctionOverload raw =
-        state.registry.lookup("_REGEXP_REPLACE_RAW").orElseThrow().overloads().stream()
-            .filter(candidate -> candidate.parameterTypes().size() == children.size())
-            .findFirst()
-            .orElseThrow();
     return new ScalarFunctionExpression(
-        ExpressionType.FUNCTION,
-        raw,
-        casted,
-        result,
-        call.nullable(),
-        null,
-        parsed.span(),
-        call.uniqueName(),
-        call.render());
+        ExpressionType.FUNCTION, overload, casted, result, nullable, null, parsed.span());
   }
 
   /**
@@ -1628,8 +1744,7 @@ final class ExpressionBinder {
   /**
    * Whether {@code LIST_CONTAINS(list, value)} is a property, or a cast of one, compared with a
    * list literal of at most {@link ConstantListMembership#SHORT_LIST_ELEMENTS} non-null constants
-   * of the value's type. Null elements are left out because {@code LIST_CONTAINS} skips them, while
-   * {@code value = NULL} is null.
+   * of the value's type. A list with a null element is left to {@code LIST_CONTAINS}.
    */
   private static boolean isShortConstantList(BoundExpression list, BoundExpression value) {
     if (!(list instanceof ScalarFunctionExpression creation)
@@ -1826,7 +1941,11 @@ final class ExpressionBinder {
     return switch (overload.nullRule()) {
       case NEVER_NULL -> false;
       case PROPAGATE ->
+          // A membership is null for a list with a null element and no match, a quantifier for
+          // a null body its other bodies do not decide.
           overload.scalarImplementation() == ScalarImplementation.LIST_EXTRACT
+              || overload.scalarImplementation() == ScalarImplementation.LIST_CONTAINS
+              || overload.scalarImplementation().isQuantifier()
               || children.stream().anyMatch(BoundExpression::nullable);
       case THREE_VALUED_AND, THREE_VALUED_OR, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
           throw new IllegalStateException("no list function has null rule " + overload.nullRule());
@@ -1889,36 +2008,6 @@ final class ExpressionBinder {
     } finally {
       state.scope.restore(saved);
     }
-  }
-
-  /**
-   * A quantifier predicate that does not read its variable is evaluated by native {@code
-   * execQuantifierFunc} from its first row only, a row-independent shortcut whose result depends on
-   * batch layout, so it is unsupported.
-   */
-  private static void requireParameterUse(
-      LambdaExpression lambda, ParsedFunctionExpression parsed) {
-    List<String> names = new ArrayList<>();
-    for (VariableExpression variable : lambda.variables()) {
-      names.add(variable.uniqueName());
-    }
-    if (!readsAny(lambda.body(), names)) {
-      UnsupportedExpressions.reject(
-          "quantifier predicate that does not use its variable: " + parsed.rawName());
-    }
-  }
-
-  private static boolean readsAny(BoundExpression expression, List<String> uniqueNames) {
-    if (expression instanceof VariableExpression variable
-        && uniqueNames.contains(variable.uniqueName())) {
-      return true;
-    }
-    for (BoundExpression child : expression.children()) {
-      if (readsAny(child, uniqueNames)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** Native {@code bindAggregateFunctionExpression}: exact matching, then the COUNT rewrite. */
@@ -2037,8 +2126,152 @@ final class ExpressionBinder {
         : message.substring(0, at) + complete + message.substring(at + ids.length());
   }
 
+  /**
+   * Native {@code bindPropertyStarExpression}, which only a projection list reaches: a pattern node
+   * or relationship expands to its properties without {@code _ID}, and any other node, relationship
+   * or struct value to one {@code STRUCT_EXTRACT} per field of its type.
+   */
+  List<BoundExpression> bindPropertyStar(ParsedPropertyExpression parsed) {
+    BoundExpression child = bind(parsed.child());
+    List<BoundExpression> expanded = new ArrayList<>();
+    if (child instanceof RelExpression rel && rel.isRecursive()) {
+      UnsupportedExpressions.reject(
+          "star property lookup over a recursive relationship: " + parsed.rawName());
+    }
+    if (isPattern(child)) {
+      for (PropertyExpression property : patternProperties(child)) {
+        expanded.add(nodeOrRelProperty(child, property.propertyName(), parsed.span()));
+      }
+      return expanded;
+    }
+    LogicalTypeId type = child.type().id();
+    if (type != LogicalTypeId.NODE && type != LogicalTypeId.REL && type != LogicalTypeId.STRUCT) {
+      throw new BinderException(
+          BINDER
+              + "Cannot bind property for expression "
+              + child.render()
+              + " with type "
+              + child.expressionType().name()
+              + ".",
+          parsed.span());
+    }
+    for (LogicalType.StructField field : CastRules.fields(child.type())) {
+      expanded.add(bindStructExtract(child, field.name(), null, parsed.span()));
+    }
+    return expanded;
+  }
+
+  /**
+   * A pattern node's or relationship's properties a star or {@code PROPERTIES} reads: all but
+   * {@code _ID}.
+   */
+  private static List<PropertyExpression> patternProperties(BoundExpression pattern) {
+    List<PropertyExpression> properties =
+        pattern instanceof NodeExpression node
+            ? node.properties()
+            : ((RelExpression) pattern).properties();
+    List<PropertyExpression> visible = new ArrayList<>(properties.size());
+    for (PropertyExpression property : properties) {
+      if (!upper(property.propertyName()).equals(PropertyExpression.INTERNAL_ID)) {
+        visible.add(property);
+      }
+    }
+    return visible;
+  }
+
+  /**
+   * Native's one-argument {@code PROPERTIES(value)}: a struct of the value's fields that are not
+   * internal, null where the value is null. A pattern node or relationship gives its properties
+   * without {@code _ID} (the fields of its star) and decides nullness by its internal ID; any other
+   * node, relationship or struct value gives {@code STRUCT_EXTRACT} of each field and decides
+   * nullness by itself. An untyped {@code NULL} crashes native and is unsupported.
+   */
+  private BoundExpression bindPropertiesPack(
+      BoundExpression child, ParsedFunctionExpression parsed) {
+    List<BoundExpression> operands = new ArrayList<>();
+    List<LogicalType.StructField> fields = new ArrayList<>();
+    if (isPattern(child)) {
+      operands.add(internalId(child));
+      for (PropertyExpression property : patternProperties(child)) {
+        PropertyExpression bound = nodeOrRelProperty(child, property.propertyName(), parsed.span());
+        operands.add(bound);
+        fields.add(new LogicalType.StructField(property.propertyName(), bound.type()));
+      }
+    } else {
+      LogicalTypeId type = child.type().id();
+      if (type != LogicalTypeId.NODE && type != LogicalTypeId.REL && type != LogicalTypeId.STRUCT) {
+        UnsupportedBuiltin.reject("PROPERTIES over " + child.type() + ": " + parsed.rawName());
+      }
+      operands.add(child);
+      for (LogicalType.StructField field : CastRules.fields(child.type())) {
+        if (INTERNAL_FIELDS.contains(upper(field.name()))) {
+          continue;
+        }
+        BoundExpression extracted = bindStructExtract(child, field.name(), null, parsed.span());
+        operands.add(extracted);
+        fields.add(new LogicalType.StructField(field.name(), extracted.type()));
+      }
+    }
+    LogicalType result = LogicalType.struct(fields);
+    if (!TypeAdmission.isQueryAdmitted(result)) {
+      UnsupportedTypes.reject("PROPERTIES returning " + result + ": " + parsed.rawName());
+    }
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION,
+        FunctionRegistry.PROPERTIES_PACK,
+        operands,
+        result,
+        operands.getFirst().nullable(),
+        null,
+        parsed.span(),
+        null,
+        "PROPERTIES(" + child.render() + ")");
+  }
+
+  /**
+   * Native {@code StructPropertiesFunction}'s internal fields, which the one-argument {@code
+   * PROPERTIES} leaves out (upper-cased; native compares them case-insensitively).
+   */
+  private static final Set<String> INTERNAL_FIELDS =
+      Set.of(
+          "_ID",
+          "_LABEL",
+          "_SRC",
+          "_DST",
+          "_DIRECTION",
+          "_LENGTH",
+          "_NODES",
+          "_RELS",
+          "PLACE_HOLDER");
+
+  /**
+   * Native {@code RowIDFunction::rewriteFunc}: {@code OFFSET} of a pattern's internal ID, or of the
+   * {@code _ID} field of another node or relationship value.
+   */
+  private BoundExpression bindRowIdRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
+    BoundExpression id =
+        isPattern(child) && !state.bindOrderByAfterAggregate
+            ? internalId(child)
+            : bindStructExtract(child, PropertyExpression.INTERNAL_ID, null, parsed.span());
+    return offsetOf(id, null, parsed.span());
+  }
+
+  /** {@code OFFSET(id)} under {@code alias}, matched against the registered overload. */
+  private BoundExpression offsetOf(BoundExpression id, String alias, SourceSpan span) {
+    List<BoundExpression> children = List.of(id);
+    FunctionOverload overload =
+        matchScalar(state.registry.lookup("OFFSET").orElseThrow(), children, span);
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION, overload, children, LogicalType.INT64, id.nullable(), alias, span);
+  }
+
   /** Native {@code bindPropertyExpression}. */
   private BoundExpression bindProperty(ParsedPropertyExpression parsed) {
+    if (parsed.isStar()) {
+      throw new BinderException(
+          BINDER + "Cannot bind " + parsed.rawName() + " as a single property expression.",
+          parsed.span());
+    }
     BoundExpression child = bind(parsed.child());
     LogicalTypeId childType = child.type().id();
     if (childType != LogicalTypeId.NODE
@@ -2056,6 +2289,11 @@ final class ExpressionBinder {
     if (state.bindOrderByAfterAggregate || !isPattern(child)) {
       return bindStructExtract(child, parsed.propertyName(), parsed.rawName(), parsed.span());
     }
+    if (upper(parsed.propertyName()).equals("ROWID")) {
+      // Native bindNodeOrRelPropertyExpression: OFFSET of the internal ID, aliased "a.rowid".
+      return offsetOf(
+          internalId(child), child.render() + "." + parsed.propertyName(), parsed.span());
+    }
     if (upper(parsed.propertyName()).equals(PropertyExpression.INTERNAL_ID)) {
       throw new BinderException(
           BINDER
@@ -2063,7 +2301,10 @@ final class ExpressionBinder {
               + " is reserved for system usage. External access is not allowed.",
           parsed.span());
     }
-    return nodeOrRelProperty(child, parsed.propertyName(), parsed.span());
+    PropertyExpression property = nodeOrRelProperty(child, parsed.propertyName(), parsed.span());
+    return parsed.child() instanceof ParsedVariableExpression variable
+        ? property.writtenAs(variable.variableName())
+        : property;
   }
 
   /** Native {@code bindNodeOrRelPropertyExpression}: a copy of the pattern's property. */
@@ -2527,6 +2768,14 @@ final class ExpressionBinder {
     if (canCastStatically(expression)) {
       return castStatically(expression, target);
     }
+    if (ListFunctionBinder.isConstantStruct(expression)
+        && ListFunctionBinder.compatible(expression, target)) {
+      BoundExpression retyped = ListFunctionBinder.retype(expression, target);
+      if (retyped != null) {
+        // Named as native names its run-time cast of the literal, which gives the same value.
+        return retyped.withAlias("CAST(" + expression.render() + ", " + target + ")");
+      }
+    }
     if (CastRules.nativeTypeEquals(expression.type(), target)) {
       // Native type equality ignores struct field names, so native passes the value on under the
       // target's names; Ladybug4j keeps one complete type per value and does not relabel.
@@ -2543,6 +2792,10 @@ final class ExpressionBinder {
     if (CastRules.hasImplicitCast(expression.type(), target)) {
       return forceCast(expression, target);
     }
+    BoundExpression elementwise = castStringListElements(expression, target);
+    if (elementwise != null) {
+      return elementwise;
+    }
     throw new BinderException(
         BINDER
             + "Expression "
@@ -2553,6 +2806,43 @@ final class ExpressionBinder {
             + target
             + ". Implicit cast is not supported.",
         expression.span());
+  }
+
+  /**
+   * A list literal of string constants cast element by element to the list type {@code target},
+   * when each string combines to its scalar element type, as one string literal casts in a
+   * comparison: {@code u IN ['<uuid text>']} over a {@code UUID} casts each string to {@code UUID}.
+   * Native casts the whole list instead; Ladybug4j has no list-to-list runtime cast. Else {@code
+   * null}.
+   */
+  private BoundExpression castStringListElements(BoundExpression expression, LogicalType target) {
+    if (target.id() != LogicalTypeId.LIST
+        || !(expression instanceof ScalarFunctionExpression creation)
+        || creation.overload().scalarImplementation() != ScalarImplementation.LIST_CREATION
+        || !ListFunctionBinder.isConstantList(creation)) {
+      return null;
+    }
+    LogicalType element = CastRules.elementType(target);
+    List<BoundExpression> children = new ArrayList<>();
+    for (BoundExpression child : creation.children()) {
+      if (isNullLiteral(child)) {
+        children.add(implicitCast(child, element));
+      } else if (child.type().id() == LogicalTypeId.STRING
+          && element.extraTypeInfo() == LogicalType.None.NONE
+          && element.equals(CastRules.tryGetMaxLogicalType(child.type(), element))) {
+        children.add(forceCast(child, element));
+      } else {
+        return null;
+      }
+    }
+    return new ScalarFunctionExpression(
+        creation.expressionType(),
+        creation.overload(),
+        children,
+        target,
+        creation.nullable(),
+        creation.alias(),
+        creation.span());
   }
 
   /**
@@ -3079,10 +3369,35 @@ final class ExpressionBinder {
     if (isBoolLiteral(right, !dominant)) {
       return left;
     }
+    if (!conjunction && (nullComplements(left, right) || nullComplements(right, left))) {
+      // Beyond native (upstream #669): x IS NULL OR x IS NOT NULL is always true.
+      return literal(new BoundValue.BooleanValue(true), LogicalType.BOOL, function.span())
+          .withAlias(function.alias() != null ? function.alias() : function.render());
+    }
     if (left != function.children().get(0) || right != function.children().get(1)) {
       return bindBoolean(function.expressionType(), List.of(left, right), function.span());
     }
     return function;
+  }
+
+  /**
+   * Whether {@code isNull} is {@code IS_NULL(e)} and {@code isNotNull} is {@code IS_NOT_NULL(e)}
+   * over one {@code e} that reads a property, node, relationship or variable: reading it raises no
+   * error and holds no aggregate, so the pair can fold without dropping either.
+   */
+  private static boolean nullComplements(BoundExpression isNull, BoundExpression isNotNull) {
+    if (!(isNull instanceof ScalarFunctionExpression first
+        && first.expressionType() == ExpressionType.IS_NULL
+        && isNotNull instanceof ScalarFunctionExpression second
+        && second.expressionType() == ExpressionType.IS_NOT_NULL)) {
+      return false;
+    }
+    BoundExpression operand = first.children().get(0);
+    return operand.uniqueName().equals(second.children().get(0).uniqueName())
+        && (operand instanceof PropertyExpression
+            || operand instanceof NodeExpression
+            || operand instanceof RelExpression
+            || operand instanceof VariableExpression);
   }
 
   /**

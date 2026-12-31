@@ -97,6 +97,17 @@ Labels and types SHALL resolve case-insensitively to table identities, sorted by
 - **WHEN** `(p:Person)<-[:postHasCreator]-(post:Post)` is bound
 - **THEN** the relationship records `post` as source and `p` as destination of `postHasCreator`
 
+### Requirement: Named path variables
+A path name SHALL bind a new variable: a name already in scope, from an earlier clause, a `WITH`, or an earlier pattern of the same clause, MUST fail with the binder error `Variable <name> already exists.` with the pattern's span, as openCypher's VariableAlreadyBound; native `v0.22.1` silently keeps the earlier binding. A named path of one node SHALL be a path with no relationships, so every path function accepts it.
+
+#### Scenario: A path name already bound
+- **WHEN** `MATCH p = (a:Person)-[:knows]->(b:Person) MATCH p = (b)-[:knows]->(c:Person) RETURN p`, `WITH 123 AS p MATCH p = (a:Person) RETURN p`, `MATCH (p:Person) MATCH p = (a:Person) RETURN a` and `MATCH p = (a:Person), p = (b:Person) RETURN p` are bound
+- **THEN** each fails with `Binder exception: Variable p already exists.`
+
+#### Scenario: A path of one node
+- **WHEN** `MATCH p = (a:Person) WITH p LIMIT 1 RETURN length(p), size(rels(p)), size(nodes(p)), is_trail(p), is_acyclic(p)` runs
+- **THEN** it returns 0, 0, 1, true, true
+
 ### Requirement: Shared variables and query graphs
 A node variable reused across pattern parts SHALL bind to the same node expression, label rules on reuse following the native binder; anonymous patterns get fresh `_<id>_` names. Reusing a relationship variable, or a non-node variable as a node, MUST fail with a binder error naming the variable. Parts SHALL merge into connected query graphs in pattern order, deduplicated by unique name, each node and relationship exposing its `INTERNAL_ID` property.
 
@@ -117,7 +128,7 @@ A node variable reused across pattern parts SHALL bind to the same node expressi
 - **THEN** the first collection holds one connected query graph with three nodes and two relationships, and the second two query graphs in pattern order
 
 ### Requirement: Property binding and inline maps
-Property access on a pattern variable SHALL resolve case-insensitively against every table bound to it, giving the catalog spelling, per-table property identities and logical type. A property missing from all tables MUST fail with a binder error naming property and variable; one missing from some tables reads null there. Inline map values SHALL bind against the property type (forced cast for nodes, implicit for relationships) and become `EQUALS` predicates under "Match normalization".
+Property access on a pattern variable SHALL resolve case-insensitively against every table bound to it, giving the catalog spelling, per-table property identities and logical type. A property missing from all tables MUST fail with a binder error naming property and variable; one missing from some tables reads null there. Inline map values SHALL bind against the property type (forced cast for nodes, implicit for relationships) and become `EQUALS` predicates under "Match normalization". An inline map SHALL belong to the clause that writes it: a later clause naming the same variable without a map, after a `WITH` that carries it, MUST NOT apply it again (native fails such a query with "Cannot evaluate expression with type VARIABLE"; `upstream-defects.md`).
 
 #### Scenario: Catalog spelling
 - **WHEN** `RETURN p.firstname` binds against `Person.firstName`
@@ -130,6 +141,10 @@ Property access on a pattern variable SHALL resolve case-insensitively against e
 #### Scenario: Inline map becomes predicate
 - **WHEN** `(post:Post {ID: 962077547172})` is bound, and then a pattern with an inline map and a `WHERE`
 - **THEN** the match predicate contains `EQUALS(post.ID, 962077547172)` typed `BOOLEAN` with an `INT64` constant, and the second is the `AND` of the inline equality, as left operand, and the `WHERE`
+
+#### Scenario: Inline map stays in its clause
+- **WHEN** `UNWIND [20, 30] AS v MATCH (a:A {flag: v}) WITH a MATCH (a)-[:S]->(b) RETURN a.id, b.id` runs, `v` out of scope after the `WITH`
+- **THEN** it binds, the second match carries no equality on `a.flag`, and the rows are each `S` edge from an `a` whose flag is 20 or 30
 
 ### Requirement: Variable scope
 Variables SHALL resolve through a case-insensitive scope in insertion order. An unbound variable MUST fail with a binder error naming it, with its span. The binder SHALL save and restore scopes: a restored scope holds exactly the saved variables in order, and variables added after the save MUST NOT resolve. Scoping after `RETURN` or `WITH` follows "Projection, ordering, and limit" and "WITH scope".
@@ -250,7 +265,7 @@ An aggregate in a `WHERE` or inline map MUST fail at binding with a binder error
 - **THEN** the final part binds a new aggregate `COUNT(b)` grouped by `a.ID` and `c`
 
 ### Requirement: Projection, ordering, and limit
-One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT`, grouping and aggregates, `ORDER BY` with direction, and `SKIP`/`LIMIT` for `RETURN` and `WITH`. After an aggregation or `DISTINCT`, an order key may name an aliased item by alias or expression text, and a property of a projected node or relationship SHALL bind as `STRUCT_EXTRACT` over the projected value, as native's does. `SKIP`/`LIMIT` SHALL be an `INT64` literal or a parameter read at binding; anything else, a negative value, or a parameter not evaluable as a row count MUST fail with a binder error naming the clause and value.
+One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT`, grouping and aggregates, `ORDER BY` with direction, and `SKIP`/`LIMIT` for `RETURN` and `WITH`. As openCypher resolves them, an order key SHALL first match a projection item: a bare name equal to an item's alias (the last such item) or an expression whose text equals an item's text binds as that item. Any other name in an order key SHALL resolve to the projection's aliases before the variables they hide, with or without aggregation or `DISTINCT`; native `v0.22.1` resolves it in the scope before the projection, where the first binding wins. After an aggregation or `DISTINCT`, a property of a projected node or relationship SHALL bind as `STRUCT_EXTRACT` over the projected value, as native's does. `SKIP`/`LIMIT` SHALL be an `INT64` literal or a parameter read at binding; anything else, a negative value, or a parameter not evaluable as a row count MUST fail with a binder error naming the clause and value.
 
 #### Scenario: Order by alias
 - **WHEN** `RETURN t.name, COUNT(*) AS tag_count ORDER BY tag_count DESC LIMIT 1` is bound
@@ -268,6 +283,14 @@ One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT
 - **WHEN** a query binds `RETURN DISTINCT a.name AS n ORDER BY a.name`
 - **THEN** binding succeeds, the order key is the projected item `n`, and the result equals the one the binder fixture records
 
+#### Scenario: An alias hides the variable it renames
+- **WHEN** `UNWIND [3, 1, 2] AS x RETURN -x AS x ORDER BY x`, `UNWIND [3, 1, 2] AS x WITH -x AS x ORDER BY x LIMIT 1 RETURN x` and `UNWIND [3, 1, 2] AS x RETURN x AS y, -x AS x ORDER BY x` run
+- **THEN** they return -3, -2, -1; -3; and [3, -3], [2, -2], [1, -1], where native `v0.22.1` sorts by the hidden `x`
+
+#### Scenario: Order by a projection item's text
+- **WHEN** `UNWIND [1, 1, 2] AS c RETURN c + 1 AS k, count(*) AS c ORDER BY c + 1` and `UNWIND [3, 1, 2] AS x RETURN DISTINCT -x AS x ORDER BY -x` run
+- **THEN** they return [2, 2], [3, 1] and -3, -2, -1: each order key is the projection item with its text
+
 #### Scenario: Order by a property of a grouped node or relationship
 - **WHEN** `MATCH (a:Person)-[:KNOWS]->(m:Person) WITH m, count(*) AS c ORDER BY c, m.id DESC LIMIT 3 RETURN m.id, c`, the same with `WITH DISTINCT m ORDER BY m.name`, and `WITH a, e, count(*) AS c ORDER BY e.since DESC` over a relationship `e` run
 - **THEN** each returns native `v0.22.1`'s rows in native's order; `ORDER BY m.nope` fails with `Invalid struct field name: nope.`, `ORDER BY m._ID` with native's `Order by INTERNAL_ID is not supported.` error, and a property of a variable that only a projected property keeps (`RETURN count(*), m.id ORDER BY m.nope`) with `Variable m is not in scope.`
@@ -277,7 +300,7 @@ One projection-body routine, taking the clause kind, SHALL bind items, `DISTINCT
 - **THEN** the limit is 3, and each other value fails with a binder error
 
 ### Requirement: Native column names and result schema
-The bound statement result SHALL list output columns in projection order with the alias when present, otherwise the native rendering of the bound expression (`var.Property` in catalog spelling, `NAME(args)` for functions, `COUNT_STAR()` for `COUNT(*)`), plus each column's logical type and nullability.
+The bound statement result SHALL list output columns in projection order with the alias when present, otherwise the native rendering of the bound expression (`var.Property` in catalog spelling, `NAME(args)` for functions, `COUNT_STAR()` for `COUNT(*)`), plus each column's logical type and nullability. The rendering SHALL name the expression as the query wrote it: a property read through a `WITH` alias renders the alias, in the spelling the query used for the variable, and a null test of a named path or recursive relationship renders the tested variable, although it reads a part ("Path values read in parts"). Native `v0.22.1` renders the original variable and the part.
 
 #### Scenario: Unaliased property columns
 - **WHEN** `RETURN p.firstName, p.lastName` is bound
@@ -286,6 +309,14 @@ The bound statement result SHALL list output columns in projection order with th
 #### Scenario: Aliased aggregate comparison column
 - **WHEN** `RETURN COUNT(c) > 0 AS has_reply_comment` is bound
 - **THEN** the single column is `has_reply_comment` of type `BOOLEAN`
+
+#### Scenario: A property through an alias
+- **WHEN** `MATCH (a:Person) WITH a AS m RETURN m.ID` and `MATCH (a:Person) WITH a AS m, a RETURN m.ID, a.ID` are executed
+- **THEN** the columns are `m.ID`, and `m.ID, a.ID`, where native `v0.22.1` names them after `a`
+
+#### Scenario: Null tests of a path and a recursive relationship
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH p = (a)-[r:knows*1..2]->(b:Person) RETURN p IS NULL, r IS NULL` is executed
+- **THEN** the columns are `IS_NULL(p)` and `IS_NULL(r)`
 
 #### Scenario: Unaliased count star
 - **WHEN** `MATCH (p:Person) RETURN COUNT(*)` is bound
@@ -304,7 +335,7 @@ A star item SHALL expand, at its position, to every expression in the current sc
 
 #### Scenario: Aliases in later clauses
 - **WHEN** `MATCH (a:Organisation) WITH a AS k, a AS j WHERE k = j RETURN k, j, k.name, j.name ORDER BY k.name` is executed in every execution mode with 1 and 4 workers
-- **THEN** the columns are `k, j, a.name, a.name`, and each row holds one organisation in all four columns
+- **THEN** the columns are `k, j, k.name, j.name`, and each row holds one organisation in all four columns
 
 ### Requirement: Source-located binder errors
 A binding failure (a binder error) SHALL raise a `BinderException` (client code `LBJ-client-binder`) with the offending construct's span and its category (binder, catalog, conversion, runtime or overflow), its message naming the facts the requirement lists, such as the offending variable, table, property, value or type, in Ladybug4j's own wording. Otherwise-valid features outside the supported subset MUST fail with `UnsupportedFeatureException` naming a stable feature, never a binder error.
@@ -321,8 +352,8 @@ A binding failure (a binder error) SHALL raise a `BinderException` (client code 
 An unsupported construct SHALL bind its children first (their errors take precedence), then fail with a stable category: `LBJ-binder-unsupported-expressions`, `LBJ-binder-unsupported-casts` (runtime casts other than those of function/numeric, function/temporal and "BLOB, UUID and JSON binding"), `LBJ-binder-unsupported-types` (see function/nested and function/graph-values) or `LBJ-binder-unsupported-patterns`. The scenarios below and the function capabilities name the current constructs.
 
 #### Scenario: Unsupported expressions
-- **WHEN** a `NULL` row count, a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, or a quantifier whose predicate does not use its variable, is bound
-- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
+- **WHEN** a `NULL` row count, a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, is bound
+- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, a quantifier whose predicate does not use its variable (evaluated per element, as any predicate; native evaluates it from its first row only), and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
 
 #### Scenario: Unsupported casts
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` or `RETURN CAST('1.5' AS DECIMAL(4, 1))` is bound
@@ -352,7 +383,7 @@ A bound regular query SHALL be an ordered list of single queries, each an ordere
 - **THEN** the first part holds one merged match clause and the second part holds its own
 
 ### Requirement: Bind-time constant folding
-Constant expressions SHALL fold at bind time through the scalar functions, the folded literal getting a fresh unique name and keeping the original rendering as alias. Before folding the binder SHALL simplify `AND`, `OR` and `NOT` with non-null Boolean literal operands, `CASE` alternatives with literal WHENs, and `x+0`, `0+x`, `x-0`, `x*1`, `1*x`, `x/1` when the result type equals the survivor's; a dropped operand is not evaluated. A folding error SHALL fail binding in its category.
+Constant expressions SHALL fold at bind time through the scalar functions, the folded literal getting a fresh unique name and keeping the original rendering as alias. Before folding the binder SHALL simplify `AND`, `OR` and `NOT` with non-null Boolean literal operands, `CASE` alternatives with literal WHENs, `x+0`, `0+x`, `x-0`, `x*1`, `1*x`, `x/1` when the result type equals the survivor's, and `e IS NULL OR e IS NOT NULL` (either order) to `true` with the `OR`'s rendering as alias when `e` is a property, node, relationship or variable; a dropped operand is not evaluated. A folding error SHALL fail binding in its category; a folding error inside an operand of an `AND`, `OR` or `CASE` SHALL fail binding only when the simplification keeps that operand (beyond native `v0.22.1`, which raises it).
 
 #### Scenario: Folded columns
 - **WHEN** `RETURN "abc" CONTAINS "b" AS found, 1 < 2, true AND NULL` is bound
@@ -369,6 +400,14 @@ Constant expressions SHALL fold at bind time through the scalar functions, the f
 #### Scenario: Folding error
 - **WHEN** `RETURN 1 / 0` and `RETURN 9223372036854775807 + 1` are bound
 - **THEN** binding fails with a runtime divide-by-zero error and with an overflow error naming the operands and `INT64`
+
+#### Scenario: A dropped operand raises nothing
+- **WHEN** `RETURN true OR 1 / 0 > 0, false AND 1 % 0 = 1, CASE WHEN true OR 1 / 0 > 0 THEN 1 ELSE 2 END, CASE WHEN true THEN 1 ELSE 1 / 0 END` is bound, and `RETURN false OR 1 / 0 > 0`, `RETURN NULL OR 1 / 0 > 0`, `RETURN CASE WHEN false THEN 1 ELSE 1 / 0 END` and `MATCH (p:Person) RETURN p.ID > 0 OR 1 / 0 > 0` are bound
+- **THEN** the first binds to the literals `true`, `false`, `1` and `1`, and each of the others fails with the divide-by-zero error
+
+#### Scenario: A null test or its complement is true
+- **WHEN** `MATCH (p:Person) RETURN p.ID IS NULL OR p.ID IS NOT NULL, p IS NOT NULL OR p IS NULL, p.ID IS NULL OR p.firstName IS NOT NULL, (p.ID + 1) IS NULL OR (p.ID + 1) IS NOT NULL` is bound
+- **THEN** the first two items are the literal `true`, the first named `OR(IS_NULL(p.ID),IS_NOT_NULL(p.ID))`, and the last two stay `OR` expressions
 
 ### Requirement: Simplification keeps the clause's aggregates
 A simplification SHALL NOT drop an aggregate of the clause: when the simplified form of a `CASE`, `AND` or `OR` contains no aggregate while the original does, the binder SHALL keep the original. Aggregates that reach the clause as scope expressions of an earlier clause do not count and simplify normally.
@@ -439,11 +478,15 @@ A recursive relationship SHALL bind its tables as a non-recursive one does, its 
 - **THEN** each fails with a binder error, the first two naming `e` and, respectively, the lower bound above the upper and the maximum `30`
 
 ### Requirement: Recursive comprehension predicates
-The comprehension `(r, n | WHERE …)` SHALL bind with only `r` and `n` in scope, splitting its conjuncts into a relationship predicate over `r` and a node predicate over `n`; inline properties `{k: v}` join the relationship predicate as equalities. A conjunct using both or neither variable MUST fail with a binder error naming the conjunct and both variables; a Boolean literal conjunct is allowed. Projection lists restrict the values' properties.
+The comprehension `(r, n | WHERE …)` SHALL bind with only `r` and `n` in scope, splitting its conjuncts into a relationship predicate over `r` and a node predicate over `n`; inline properties `{k: v}` join the relationship predicate as equalities. A conjunct using both or neither variable MUST fail with a binder error naming the conjunct and both variables; a Boolean literal conjunct is allowed. A conjunct MAY hold a list lambda over `r` or `n`, and a null test of `r` or `n` itself SHALL test the step's internal ID, which a recursive step always binds. Projection lists restrict the values' properties.
 
 #### Scenario: Split by variable
 - **WHEN** `-[:R*1..2 (r, n | WHERE r.w > 1 AND n.x = 2)]->` is bound
 - **THEN** the relationship predicate is `r.w > 1` and the node predicate is `n.x = 2`
+
+#### Scenario: Lambdas and null tests in the step predicate
+- **WHEN** `-[e:E*1..2 (r, n | WHERE any(x IN [20] WHERE x = n.flag))]->` and `-[e:E*1..2 (r, n | WHERE r IS NOT NULL AND n IS NOT NULL)]->` run in every execution mode with 1 and 4 workers
+- **THEN** the first keeps the walks whose intermediate node has flag 20, and the second every walk
 
 #### Scenario: Conjunct over both variables
 - **WHEN** a comprehension `WHERE` conjunct compares `r.x` with `n.y`
@@ -473,7 +516,7 @@ A shortest-path relationship SHALL bind as an acyclic recursive relationship of 
 - **THEN** the first returns the `DOUBLE` cost of the weighted path and the second fails with a binder error naming `cost` and `e`
 
 ### Requirement: WITH scope
-After a `WITH`, the scope SHALL hold exactly the projected names in projection order, each resolving to the projected expression; a projected node or relationship stays that node or relationship under its alias. The `WITH … WHERE` SHALL bind after the scope reset. A `WITH` `ORDER BY` without aggregation SHALL resolve before the reset.
+After a `WITH`, the scope SHALL hold exactly the projected names in projection order, each resolving to the projected expression; a projected node or relationship stays that node or relationship under its alias. The `WITH … WHERE` SHALL bind after the scope reset. A `WITH` `ORDER BY` without aggregation SHALL resolve before the reset, its projection's aliases hiding the variables they rename ("Projection, ordering, and limit").
 
 #### Scenario: Variable dropped by WITH
 - **WHEN** `MATCH (a:Person)-[:knows]->(b:Person) WITH a RETURN b.ID` and `MATCH (a:Person) WITH a.firstName AS name WHERE a.ID = 1 RETURN name` are bound
@@ -519,7 +562,7 @@ A `WITH` SHALL check, in order: every item has an alias (a bare variable is its 
 - **THEN** binding succeeds with two columns named `x`
 
 ### Requirement: Carried graph variables are rewritten
-After binding, each non-final part's projected node SHALL be replaced by its internal ID plus the properties a later part uses, and each projected relationship by its source, destination and own internal IDs plus its used properties. Constant items SHALL then be removed from a part without `ORDER BY` or aggregates.
+After binding, each non-final part's projected node SHALL be replaced by its internal ID plus the properties a later part uses, and each projected relationship by its source, destination and own internal IDs plus its used properties. Constant items SHALL then be removed from a part without `ORDER BY` or aggregates, unless the part is `DISTINCT` and they are all its items, which it keeps as its keys.
 
 #### Scenario: Carried node value
 - **WHEN** `MATCH (a:Person) WITH a RETURN a` is bound
@@ -532,6 +575,10 @@ After binding, each non-final part's projected node SHALL be replaced by its int
 #### Scenario: Constant item removed
 - **WHEN** `MATCH (a:Person) WITH a, 1 AS one RETURN a.ID, one` is bound
 - **THEN** the first part projects no item for `one`, and the final part returns the constant `1` as column `one`
+
+#### Scenario: A distinct part of constants keeps them
+- **WHEN** `MATCH (a:Person) WITH DISTINCT 1 AS one RETURN count(one)` and `MATCH (a:Person) WITH DISTINCT a.ID AS id, 1 AS one RETURN id, one` are bound
+- **THEN** the first part of the first projects exactly the literal `1`, and the first part of the second projects no literal
 
 ### Requirement: Optional match clauses bind like match clauses
 An `OPTIONAL_MATCH` clause SHALL bind like `MATCH`: pattern, then WHERE, then the self-loop and inline-property rewrites ANDed into the clause's own predicate. Its new variables SHALL enter the scope and names already in scope SHALL be reused. No binder error specific to optional matches SHALL exist beyond "Unsupported binder categories".
@@ -621,6 +668,21 @@ A subquery expression SHALL save the scope, bind its pattern, WHERE and the self
 - **WHEN** a statement with a `CASE` followed by a literal is bound twice
 - **THEN** every unique name is the same in both bindings and distinct from that of every other non-equal expression, and every column name equals the recorded native name
 
+### Requirement: Constant struct and string-list literals take the types they meet
+A struct literal (`STRUCT_PACK` over literals, constant lists and struct literals) SHALL take a struct type it meets, in a list, a CASE, a comparison or a function argument, when it has the same field names in any order and each field is of the field's type or is a null or other literal that may change its type; its fields then take the target's order and types, and a coerced literal is named `CAST(<literal>, <type>)` as native names its run-time cast. Two struct types with the same field names in another order SHALL combine by field name, in the order of the first type that is not a literal whose type may change. A constant list of STRING and null literals SHALL meet a list of another element type by casting each element, when STRING casts to that type. Struct values that are not such literals keep the unsupported-cast diagnostic; a field name that differs fails as "Complete nested query types" says.
+
+#### Scenario: A null struct field
+- **WHEN** `RETURN {a: NULL} = {a: 1}`, `RETURN [{count: 5}, {count: NULL}]`, `RETURN [{count: NULL}, {count: 5}]` and `RETURN CASE WHEN true THEN {a: NULL} ELSE {a: ['x']} END` are bound
+- **THEN** the first is named `EQUALS(CAST(STRUCT_PACK(), STRUCT(a INT64)),STRUCT_PACK(1))` as natively and returns false, the lists are `STRUCT(count INT64)[]` and the CASE `STRUCT(a STRING[])`, where native `v0.22.1` rejects the list and CASE forms
+
+#### Scenario: Struct fields in another order
+- **WHEN** `RETURN list_transform([{a: 1, b: 'x'}, {b: 'y', a: 2}], s -> s.b)` and `RETURN (CASE WHEN false THEN {a: 1, b: 'x'} ELSE {b: 'y', a: 2} END).a` run
+- **THEN** they return [x, y] and 2
+
+#### Scenario: A string list meets UUIDs
+- **WHEN** `MATCH (p:Person) RETURN UUID(p.firstName) IN ['a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', NULL]` is bound
+- **THEN** it binds as `BOOL`, each STRING element cast to `UUID`
+
 ### Requirement: COALESCE, IFNULL and NULLIF bind as CASE
 `COALESCE` (one or more arguments) and `IFNULL` (exactly two) SHALL cast every argument to the arguments' common type by data-type combination (`STRING` when every argument is an untyped null) and bind as `CASE WHEN v1 IS NOT NULL THEN v1 ... ELSE vn END` over the cast arguments (one argument binds as itself), named as native names the function, `COALESCE(v1,...,vn)` or `IFNULL(v1,v2)` over the renderings of the cast arguments. `NULLIF(a, b)` SHALL bind as native's rewrite `CASE WHEN EQUALS(a, b) THEN NULL ELSE a END` of the type of `a`, named by that CASE's rendering; an untyped-null `a` takes the type of `b` (native fails at run time). The arity and type errors SHALL be native's binder errors. Evaluation follows expression/scalar-engine "Short-circuit row needs": an argument is evaluated only on rows where the ones before it are null.
 
@@ -694,7 +756,7 @@ Every bound expression SHALL carry its unique name, logical type, nullability an
 - **THEN** they compare equal and hash equally
 
 ### Requirement: UNWIND and UNION binding
-`UNWIND` SHALL cast an `ARRAY` to its list, unwind a null literal as a `STRING` list, purge `ANY` element types to `STRING`, and bind its alias as a new variable of the element type; another non-list, or an alias in scope, MUST fail with a binder error naming it. A list of nodes that a `WITH` alias of `collect(n)` holds SHALL bind its `UNWIND` alias as a replacement node over the label entries of `n` (native memorizes them the same way), so the alias reads properties, groups and appears in later patterns like a pattern node; a later pattern ignores labels written on it, as native does. A list of recursive relationships MUST fail with `LBJ-binder-unsupported-types`. Each `UNION` arm SHALL bind with a cleared scope; arms MUST match the first arm's column count and types and MUST NOT mix `UNION` and `UNION ALL`. Columns are the first arm's, nullable if nullable in any.
+`UNWIND` SHALL cast an `ARRAY` to its list, unwind a null literal as a `STRING` list, purge `ANY` element types to `STRING`, and bind its alias as a new variable of the element type; another non-list, or an alias in scope, MUST fail with a binder error naming it. A list of nodes that a `WITH` alias of `collect(n)` holds SHALL bind its `UNWIND` alias as a replacement node over the label entries of `n` (native memorizes them the same way), so the alias reads properties, groups and appears in later patterns like a pattern node; a later pattern ignores labels written on it, as native does. A list of recursive relationships MUST fail with `LBJ-binder-unsupported-types`. Each `UNION` arm SHALL bind with a cleared scope; arms MUST match the first arm's column count and types and MUST NOT mix `UNION` and `UNION ALL`. Columns are the first arm's, nullable if nullable in any. Arms SHALL line up by column position: two columns of one arm that hold the same expression stay two columns, each lined up with its own position in the other arms (native lines them up by expression and repeats the first column; `upstream-defects.md`).
 
 #### Scenario: Not a list
 - **WHEN** `UNWIND 1 AS a RETURN a` is bound
@@ -711,6 +773,10 @@ Every bound expression SHALL carry its unique name, logical type, nullability an
 #### Scenario: Empty list parameter
 - **WHEN** `UNWIND $p AS x RETURN x` runs with `p` an empty list
 - **THEN** it binds as a list of `STRING` and returns no rows
+
+#### Scenario: Repeated expression in a union arm
+- **WHEN** `MATCH (n:Team)-[:R1]->(m:Node) RETURN m.score AS c0, m.score AS c1 UNION ALL RETURN 0 AS c0, 50 AS c1` runs over an empty `R1`
+- **THEN** the one row is `(0, 50)`
 
 #### Scenario: Union errors
 - **WHEN** unions with a different column count, a column of another type, and mixed `UNION` and `UNION ALL` are bound
@@ -789,7 +855,7 @@ The binder SHALL bind `x IN [c1, ..., cn]` as `x = c1 OR ... OR x = cn`, left-de
 
 #### Scenario: Null elements and long lists stay list calls
 - **WHEN** `p.ID IN [1, NULL]` or `p.ID IN [1, 2, 3, 4, 5, 6, 7, 8, 9]` is bound
-- **THEN** it is a `LIST_CONTAINS` call, and `p.n IN [1, NULL]` is false, not null, where `p.n` is not 1
+- **THEN** it is a `LIST_CONTAINS` call, and `p.n IN [1, NULL]` is null where `p.n` is not 1, as `p.n = 1 OR p.n = NULL` would be
 
 #### Scenario: The column keeps its name
 - **WHEN** `MATCH (p:Person) RETURN p.small IN [1, 2]` runs over an `INT32` property
@@ -805,3 +871,59 @@ The binder SHALL bind `size(s) = 0` and `0 = size(s)` over a `STRING` operand `s
 #### Scenario: Other size comparisons stay calls
 - **WHEN** `MATCH (p:Person) WHERE size(p.firstName) = 1 RETURN p.ID` is bound
 - **THEN** the predicate compares the `size` call with the literal
+
+### Requirement: Property star expansion
+A property star `x.*` SHALL expand only as an item of a `RETURN` or `WITH` projection list, at its position, as native `bindProjectionList` does. A node or relationship pattern variable SHALL expand to its property expressions in the variable's property order (the union of its tables' properties, as `MATCH (a)` binds them) without `_ID`, each named by its rendering (`a.name`). Any other `NODE`, `REL` or `STRUCT` value SHALL expand to `STRUCT_EXTRACT(x, field)` for every field of its type, named `STRUCT_EXTRACT(x,field)`. Expanded items SHALL have no alias: an `AS` on the star is ignored, and a `WITH` star fails the alias check. Aggregation, `DISTINCT` and `ORDER BY` treat the expanded items as written items. A star over another kind of expression SHALL fail with a binder error naming the expression and its expression type; a star anywhere else SHALL fail with a binder error that it cannot bind as a single property expression. A star over a recursive relationship SHALL fail with `LBJ-binder-unsupported-expressions`.
+
+#### Scenario: Pattern star
+- **WHEN** `MATCH (a:Person) RETURN a.*` and `MATCH (a) RETURN a.*` run over `Person(name STRING, age INT64)` and `City(id INT64, label STRING)`
+- **THEN** the columns are `a.name, a.age`, and `a.name, a.age, a.id, a.label` with null where a row's table lacks the property
+
+#### Scenario: Star in place
+- **WHEN** `MATCH (a:Person) RETURN count(*), a.*` and `MATCH (a:Person) RETURN a.* AS x` run
+- **THEN** the columns are `COUNT_STAR(), a.name, a.age` with one row per person, and `a.name, a.age`
+
+#### Scenario: Struct star
+- **WHEN** `WITH {x: 1, y: 'b'} AS s RETURN s.*` runs
+- **THEN** the columns are `STRUCT_EXTRACT(s,x)` and `STRUCT_EXTRACT(s,y)` with the row `1, b`
+
+#### Scenario: Star errors
+- **WHEN** `MATCH (a:Person) WITH a.* RETURN 1`, `WITH 1 AS one RETURN one.*`, `MATCH (a:Person) RETURN a.name.*` and `MATCH (a:Person) WHERE a.* IS NULL RETURN a` are bound
+- **THEN** each fails with a binder error: the `WITH` alias check, `one` with type `LITERAL`, `a.name` with type `PROPERTY`, and `a.*` as a single property expression
+
+### Requirement: One-argument properties
+`properties(x)` with one argument SHALL match the overloads `(NODE)`, `(REL)` and `(STRUCT)`, keeping native's argument-mismatch error, and SHALL bind as the internal `PROPERTIES_PACK` call named `PROPERTIES(<x>)`: a `STRUCT` of the value's fields without the internal ones (`_ID`, `_LABEL`, `_SRC`, `_DST`, `_DIRECTION`, `_LENGTH`, `_NODES`, `_RELS`, `PLACE_HOLDER`), null where `x` is null. For a pattern variable the fields are the properties of its star, read from their columns, and nullness follows its internal ID; for another value they are its `STRUCT_EXTRACT` fields and nullness follows the value. An untyped `NULL` argument, which crashes native, SHALL fail with `LBJ-function-unsupported-builtin`.
+
+#### Scenario: Properties of a node, a relationship and a struct
+- **WHEN** `MATCH (a:Person) RETURN properties(a)`, `MATCH ()-[r]->() RETURN properties(r)` and `RETURN properties({x: 1, y: 'b'})` run
+- **THEN** the columns are `PROPERTIES(a)` typed `STRUCT(name STRING, age INT64)`, `PROPERTIES(r)` typed `STRUCT(since INT64)`, and `PROPERTIES(STRUCT_PACK(1,b))` with the value `{x: 1, y: b}`
+
+#### Scenario: Properties of a missing optional node
+- **WHEN** `OPTIONAL MATCH (a:Person {name: 'Zed'}) RETURN properties(a)` runs and no person matches
+- **THEN** the one row holds null
+
+#### Scenario: Properties argument errors
+- **WHEN** `RETURN properties()` and `MATCH p = (a)-[r]->(b) RETURN properties(p)` are bound
+- **THEN** each fails with the argument-mismatch binder error naming `PROPERTIES`
+
+### Requirement: Offset and row ID
+`offset(id)` SHALL bind over an `INTERNAL_ID` argument as the `OFFSET` kernel, `INT64`, null where the ID is null; another argument type SHALL fail with the argument-mismatch binder error. `rowid(x)` SHALL match `(NODE)` and `(REL)` and rewrite to `OFFSET` of a pattern's internal ID, or of `STRUCT_EXTRACT(x, '_ID')` for another value, named `OFFSET(<id>)`. The property `x.rowid` of a pattern variable, in any letter case, SHALL bind as the same `OFFSET` call under the alias `x.rowid`, before any property lookup.
+
+#### Scenario: Offsets
+- **WHEN** `MATCH (a:Person) RETURN offset(id(a)), a.rowid, rowid(a)` runs over two persons
+- **THEN** the columns are `OFFSET(a._ID)`, `a.rowid` and `OFFSET(a._ID)`, and each row holds the person's offset, `0` and `1`, three times
+
+#### Scenario: Offset errors
+- **WHEN** `RETURN offset(1)` is bound
+- **THEN** it fails with the argument-mismatch binder error naming `OFFSET`
+
+### Requirement: Pattern comprehension diagnostic
+A list literal that fails to bind with a binder error, and has an element that is a top-level `|` whose left operand's source text has the shape `(…)-…-(…)`, SHALL fail with `LBJ-binder-unsupported-expressions` naming pattern comprehension instead. Native has no pattern comprehension and parses `[(a)-->(b) | b.name]` as a list literal over `|` and arithmetic; a list literal of that shape that binds SHALL keep its value.
+
+#### Scenario: Pattern comprehension
+- **WHEN** `MATCH (a:Person) RETURN [(a)-->(b) | b.name]` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming pattern comprehension
+
+#### Scenario: Arithmetic of the same shape
+- **WHEN** `RETURN [(1)--(2) | 4]` runs
+- **THEN** it returns `[7]`

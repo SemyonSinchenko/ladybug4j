@@ -272,11 +272,13 @@ class ClientSessionOpenOptionsTest {
           "ClosureSampleEstimates",
           "GreedyJoinOrderBound",
           "UncappedCorrelatedDomains",
+          "MaskedCorrelatedDomains",
           "MaskedClosingBuilds",
           "ToOneExtensions",
           "ToOneExtensionCosts",
           "UnrollShortWalks",
-          "CorrelatedKeyMasks"
+          "CorrelatedKeyMasks",
+          "MultiTableRelCounts"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =
@@ -291,17 +293,19 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;"
-              + "UnrollShortWalks;CorrelatedKeyMasks",
+          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;"
+              + "UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     assertArrayEquals(
         new String[] {
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
+          "MaskedCorrelatedDomains",
           "MaskedClosingBuilds",
           "UnrollShortWalks",
-          "CorrelatedKeyMasks"
+          "CorrelatedKeyMasks",
+          "MultiTableRelCounts"
         },
         ClientSession.defaultOptimizerRules());
     try (ClientSession session =
@@ -316,7 +320,8 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks",
+          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;"
+              + "CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     try (ClientSession session =
@@ -329,9 +334,11 @@ class ClientSessionOpenOptionsTest {
             new String[] {
               "WeightedRecursiveWalks",
               "TopKBoundaryFlatten",
+              "MaskedCorrelatedDomains",
               "MaskedClosingBuilds",
               "UnrollShortWalks",
-              "CorrelatedKeyMasks"
+              "CorrelatedKeyMasks",
+              "MultiTableRelCounts"
             },
             "",
             0L,
