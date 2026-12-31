@@ -3139,3 +3139,28 @@ First level-4 compile of a stage method: median 1.6 s after the first region com
 |---|---|---|---|---|
 | q22 | 0.32 | 0.33 | 0.32 | 0.32 |
 | q27 | 0.755 | 0.82 | 0.80 | 0.76 |
+
+### 410 — join-robustness audit: intersections and a heavy/light split (2026-12-31)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, eu-west-1), C1E and C6 idle states disabled by the matrix
+harness, JDK 25.0.4.1, interpreted mode, cpus 2,3 (1 worker) and 2-9 (8 workers), 4 rounds of one
+fork each, warm median of the per-round medians (ms). "No intersections" is a scratch tree whose
+join-order step plans no worst-case optimal join. Rows and unordered checksums are equal in every
+cell. Native was not run in this session.
+
+| Query | workers | head | head noise twin | no intersections |
+|---|---|---|---|---|
+| lsqb-q2 (LSQB SF1) | 1 / 8 | 2,137 / 335 | 2,106 / 329 | 2,001 / 269 |
+| lsqb-q3 (LSQB SF1) | 1 / 8 | 2,366 / 361 | 2,365 / 356 | 8,449 / 1,076 |
+| lsqb-q8 (LSQB SF1, no intersection) | 1 / 8 | 8,757 / 1,324 | 8,749 / 1,314 | 8,699 / 1,320 |
+| q30 (LDBC SF1) | 1 / 8 | 165 / 24.2 | 161 / 24.5 | 518 / 76.5 |
+
+| Hand-written heavy/light split of lsqb-q8 (head tree) | 1 worker | 8 workers |
+|---|---|---|
+| heavy half (`tag1` in the 1,179 tags above SJ's threshold K = 1,180) | 12,383 | 2,313 |
+| light half (`NOT IN`) | 7,317 | 1,249 |
+| sum against whole q8 | 19,700 / 8,757 | 3,561 / 1,324 |
+
+Average intersect build list lengths (one profiled run, 16 workers): lsqb-q2 knows 42.5 and
+`Message_hasCreator_Person` forward 1.0 (3,809,607 entries, 299 MB, unmasked; the binary plan builds
+1,260,767 masked edges); lsqb-q3 8.2 / 42.5 / 57.8; LDBC q30 at SF10 260.6 / 5.2.
