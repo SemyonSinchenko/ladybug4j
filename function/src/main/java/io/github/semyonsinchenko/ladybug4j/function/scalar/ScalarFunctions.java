@@ -247,7 +247,9 @@ public final class ScalarFunctions {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -466,7 +468,9 @@ public final class ScalarFunctions {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -685,7 +689,9 @@ public final class ScalarFunctions {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -908,7 +914,9 @@ public final class ScalarFunctions {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -1127,7 +1135,9 @@ public final class ScalarFunctions {
           CAST_TO_TIMESTAMP_SEC,
           CAST_TO_TIMESTAMP_MS,
           CAST_TO_TIMESTAMP_NS,
-          CAST_TO_TIMESTAMP_TZ ->
+          CAST_TO_TIMESTAMP_TZ,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -1365,7 +1375,9 @@ public final class ScalarFunctions {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -1612,7 +1624,9 @@ public final class ScalarFunctions {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -1968,7 +1982,9 @@ public final class ScalarFunctions {
               CAST_TO_TIMESTAMP_SEC,
               CAST_TO_TIMESTAMP_MS,
               CAST_TO_TIMESTAMP_NS,
-              CAST_TO_TIMESTAMP_TZ ->
+              CAST_TO_TIMESTAMP_TZ,
+              OFFSET,
+              PROPERTIES_PACK ->
               throw new IllegalArgumentException(operator + " is not binary arithmetic");
         };
     if (errors.takeFailure()) {

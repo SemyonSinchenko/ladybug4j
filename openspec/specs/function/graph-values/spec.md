@@ -141,7 +141,7 @@ A recursive relationship `e` used as a value SHALL bind as RECURSIVE_REL with `_
 - **THEN** they fail with the argument-mismatch binder error naming actual `(STRING[])` and `(STRING)` and expected `(RECURSIVE_REL)`
 
 ### Requirement: Property lists of graph lists
-`properties(list, key)` SHALL bind when `list` is a graph list and `key` a STRING literal naming one of its element's fields, case-insensitively, with result LIST of that field's type, returning per list the named field of every element in order, null where the field is null. A null list gives null, an empty list an empty list. A non-literal key, unknown field or non-graph list SHALL fail; `properties(value)` with one argument SHALL fail with `LBJ-function-unsupported-builtin`.
+`properties(list, key)` SHALL bind when `list` is a graph list and `key` a STRING literal naming one of its element's fields, case-insensitively, with result LIST of that field's type, returning per list the named field of every element in order, null where the field is null. A null list gives null, an empty list an empty list. A non-literal key, unknown field or non-graph list SHALL fail. The one-argument `properties(value)` follows binder/query-binding "One-argument properties".
 
 #### Scenario: Property list types
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN properties(rels(p), 'w'), properties(nodes(p), '_ID')` is prepared

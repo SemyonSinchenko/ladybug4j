@@ -29,6 +29,19 @@ public final class NestedDefinitions {
     return NestedKernels.patternPack(arguments, out, position);
   }
 
+  /**
+   * The one-argument {@code PROPERTIES}: a struct of the field operands after the first, null where
+   * the first operand, the value's {@code _ID} or the value itself, is null.
+   */
+  public static boolean propertiesPack(ArgumentAccess arguments, StructWriter out, int position) {
+    return NestedKernels.propertiesPack(arguments, out, position);
+  }
+
+  /** Native {@code OFFSET}: the offset half of an internal ID. */
+  public static long offset(long tableId, long offset) {
+    return offset;
+  }
+
   /** The {@code _LABEL} rewrite: the table-indexed label of the given internal ID. */
   public static boolean label(
       long tableId,

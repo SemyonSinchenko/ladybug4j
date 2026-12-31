@@ -110,13 +110,16 @@ class KernelDescriptorsTest {
       }
     }
     assertTrue(overloads > 30);
-    // LABEL, PATTERN_PACK and PATH_PACK are the internal descriptors: the binder's _LABEL
-    // rewrite, the node/rel pattern evaluator and the path evaluator use them, name lookup never
-    // reaches them, so no registered overload names them. Their internal overloads still match
-    // them exactly.
+    // LABEL, PATTERN_PACK, PATH_PACK and PROPERTIES_PACK are the internal descriptors: the
+    // binder's _LABEL rewrite, the node/rel pattern evaluator, the path evaluator and the binder's
+    // one-argument PROPERTIES use them, name lookup never reaches them, so no registered overload
+    // names them. Their internal overloads still match them exactly.
     for (FunctionOverload internal :
         List.of(
-            FunctionRegistry.LABEL, FunctionRegistry.PATTERN_PACK, FunctionRegistry.PATH_PACK)) {
+            FunctionRegistry.LABEL,
+            FunctionRegistry.PATTERN_PACK,
+            FunctionRegistry.PATH_PACK,
+            FunctionRegistry.PROPERTIES_PACK)) {
       KernelDescriptor descriptor =
           KernelDescriptors.lookup(
                   internal.scalarImplementation(),
@@ -131,7 +134,8 @@ class KernelDescriptorsTest {
         d ->
             d.implementation() == ScalarImplementation.LABEL
                 || d.implementation() == ScalarImplementation.PATTERN_PACK
-                || d.implementation() == ScalarImplementation.PATH_PACK);
+                || d.implementation() == ScalarImplementation.PATH_PACK
+                || d.implementation() == ScalarImplementation.PROPERTIES_PACK);
     List<String> withoutOverload = new ArrayList<>();
     for (KernelDescriptor descriptor : registered) {
       if (!used.contains(descriptor)) {
@@ -644,6 +648,8 @@ class KernelDescriptorsTest {
     expected
         .append("LABEL[INTERNAL_ID, LIST] -> v1\n")
         .append("PATTERN_PACK[ANY] -> v1\n")
+        .append("PROPERTIES_PACK[ANY] -> v1\n")
+        .append("OFFSET[INTERNAL_ID] -> v1\n")
         .append("STRUCT_PACK[ANY] -> v1\n")
         .append("STRUCT_EXTRACT[STRUCT, STRING] -> v1\n")
         .append("MAP_CREATION[LIST, LIST] -> v1\n")
@@ -1003,7 +1009,7 @@ class KernelDescriptorsTest {
         .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v2\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=7cf63b6f6e4ad56fbc32dee2e593f5911c39ee7eb26a39b9e4f8c5adf1ce1d27\n");
+    expected.append("bodies=072a62ef161c3111d33e3b0ad8e0fdc1408242f12f449503367c0735cfe0105d\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

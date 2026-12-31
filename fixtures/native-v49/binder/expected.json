@@ -6509,10 +6509,9 @@
       }
     },
     {
-      "id": "unsupported-builtin-rowid",
-      "intent": "unsupported",
+      "id": "rowid-property",
+      "intent": "bound",
       "query": "MATCH (a:Person) RETURN a.rowid",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -6524,6 +6523,126 @@
           }
         ],
         "rows": []
+      }
+    },
+    {
+      "id": "offset-and-rowid",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN offset(id(a)), rowid(a)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "OFFSET(a._ID)",
+            "typeId": 23
+          },
+          {
+            "name": "OFFSET(a._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "offset-of-an-integer",
+      "intent": "binder-error",
+      "query": "RETURN offset(1)",
+      "span": {
+        "text": "offset(1)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function OFFSET did not receive correct arguments:\nActual:   (INT64)\nExpected: (INTERNAL_ID) -> INT64\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "unregistered-builtin-start-node",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person)-[r:knows]->(b:Person) RETURN start_node(r)",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "property-star",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[k:knows]->(b:Person) RETURN a.*, k.*",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "a.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "a.lastName",
+            "typeId": 50
+          },
+          {
+            "name": "a.gender",
+            "typeId": 50
+          },
+          {
+            "name": "a.birthday",
+            "typeId": 34
+          },
+          {
+            "name": "a.creationDate",
+            "typeId": 35
+          },
+          {
+            "name": "a.locationIP",
+            "typeId": 50
+          },
+          {
+            "name": "a.browserUsed",
+            "typeId": 50
+          },
+          {
+            "name": "k.creationDate",
+            "typeId": 35
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "property-star-outside-a-projection",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WHERE a.* IS NULL RETURN a.ID",
+      "span": {
+        "text": "a.*",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind a.* as a single property expression.",
+        "columns": null,
+        "rows": null
       }
     },
     {
@@ -7982,9 +8101,8 @@
     },
     {
       "id": "path-properties-single-argument",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Place) RETURN properties(a)",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,

@@ -251,7 +251,9 @@ public final class IntegerScalars {
           CAST_TO_TIMESTAMP_SEC,
           CAST_TO_TIMESTAMP_MS,
           CAST_TO_TIMESTAMP_NS,
-          CAST_TO_TIMESTAMP_TZ ->
+          CAST_TO_TIMESTAMP_TZ,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not integer arithmetic");
     };
   }
@@ -469,7 +471,9 @@ public final class IntegerScalars {
           CAST_TO_TIMESTAMP_SEC,
           CAST_TO_TIMESTAMP_MS,
           CAST_TO_TIMESTAMP_NS,
-          CAST_TO_TIMESTAMP_TZ ->
+          CAST_TO_TIMESTAMP_TZ,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

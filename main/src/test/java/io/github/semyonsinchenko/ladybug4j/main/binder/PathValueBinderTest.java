@@ -252,7 +252,8 @@ class PathValueBinderTest {
             BinderException.class,
             () -> bind("MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN properties(nodes(p), 'nope')"));
     assertEquals("Binder exception: Invalid property name: nope.", unknown.getMessage());
-    unsupported("MATCH (a:P) RETURN properties(a)", "LBJ-function-unsupported-builtin");
+    assertEquals(LogicalTypeId.STRUCT, column("MATCH (a:P) RETURN properties(a)", 0).id());
+    unsupported("RETURN properties(NULL)", "LBJ-function-unsupported-builtin");
   }
 
   @Test

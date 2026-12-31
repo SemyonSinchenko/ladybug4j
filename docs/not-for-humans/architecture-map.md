@@ -398,6 +398,7 @@ native counterpart to claim.
 | `LBJ-bolt-column-type` | `bolt.BoltColumnType` | none; native has no Bolt server | deferred: Bolt values for UINT64, INT128, UINT128, DECIMAL and non-string-keyed MAP columns |
 | `LBJ-main-arrow-export` | `main.client.ArrowExport` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `QueryResult::getArrowSchema`/`getNextArrowChunk` in `src/include/main/query_result.h` | A0 Arrow C stream export of results and session tables; views of result buffers, BOOL as one counted interop copy |
 | `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |
+| `LBJ-main-multi-statement` | `main.MultiStatement` | `ClientContext::query` in `src/main/client_context.cpp` over several statements; `QueryResult::hasNextQueryResult` in `src/include/main/query_result.h` | deferred: one query text running several statements |
 | `LBJ-main-client-error-codes` | `api.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
 | `LBJ-main-client-exception` | `api.ClientException` | JVM-specific (native `c_api` is the closest surface) | the only exception crossing the client boundary |
 | `LBJ-main-client-parameters` | `main.client.ClientParameters` | parameter binding of `src/include/c_api/lbug.h` prepared statements | parameter-set handles with typed setters, consumed by prepare |

@@ -421,7 +421,15 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   MAKE_TIMESTAMP(276),
   /** {@code CAST(<integer> AS STRING)} over the 8- to 64-bit integer types: the decimal digits. */
   INTEGER_TO_TEXT(277),
-  COLLECT(278);
+  COLLECT(278),
+  /** {@code OFFSET(id)}: the offset half of an internal ID; {@code ROWID} rewrites to it. */
+  OFFSET(279),
+  /**
+   * The one-argument {@code PROPERTIES(value)}: a {@code STRUCT} of its field operands, null
+   * exactly where its first operand, which only decides nullness, is null. Registered as an
+   * internal descriptor only; the binder builds its calls.
+   */
+  PROPERTIES_PACK(280);
 
   /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
   private static final ScalarImplementation[] COMPARISONS = {
@@ -652,7 +660,9 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           false;
     };
   }
@@ -872,7 +882,9 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           false;
     };
   }
@@ -882,6 +894,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
     return switch (this) {
       case LABEL,
           PATTERN_PACK,
+          PROPERTIES_PACK,
           STRUCT_PACK,
           STRUCT_EXTRACT,
           MAP_CREATION,
@@ -1092,7 +1105,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           QUANTIFIER_ALL,
           QUANTIFIER_ANY,
           QUANTIFIER_NONE,
-          QUANTIFIER_SINGLE ->
+          QUANTIFIER_SINGLE,
+          OFFSET ->
           false;
     };
   }
@@ -1165,7 +1179,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == CONCAT_WS
         || this == STRUCT_PACK
         || this == PATTERN_PACK
-        || this == PATH_PACK;
+        || this == PATH_PACK
+        || this == PROPERTIES_PACK;
   }
 
   /**

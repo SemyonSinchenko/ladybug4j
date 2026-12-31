@@ -25,8 +25,8 @@ The table functions of binder/query-binding "In-query CALL binding" SHALL be imp
 - **THEN** the registry fails with `LBJ-function-table-functions` naming it
 
 #### Scenario: Known but unregistered functions
-- **WHEN** `MATCH (a:Person)-[r:knows]->(b:Person) RETURN start_node(r)` and `MATCH (p:Person) RETURN properties(p)` are bound
-- **THEN** each fails with `LBJ-function-unsupported-builtin`
+- **WHEN** `MATCH (a:Person)-[r:knows]->(b:Person) RETURN start_node(r)` is bound
+- **THEN** it fails with `LBJ-function-unsupported-builtin`
 
 ### Requirement: Overload resolution
 Scalar overloads SHALL resolve by cast-cost matching and tie-breaking (function/numeric "Implicit casts and common types"); aggregates SHALL match exact types and the `DISTINCT` flag; comparisons SHALL combine operand types by the common-type rules and force-cast both sides. An unknown function MUST fail with a binder error naming it, an argument mismatch with one naming the function, actual types and expected signatures, and incomparable types with one naming both.

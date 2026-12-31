@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.TemporalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
@@ -562,6 +563,10 @@ public final class RowReferenceEvaluator {
       return dateDays(function, row);
     }
     switch (implementation) {
+      case OFFSET -> {
+        InternalId id = (InternalId) evaluate(function.children().getFirst(), row);
+        return id == null ? null : NestedDefinitions.offset(id.tableId(), id.offset());
+      }
       case LABEL -> {
         InternalId id = (InternalId) evaluate(function.children().getFirst(), row);
         List<?> labels = (List<?>) evaluate(function.children().get(1), row);

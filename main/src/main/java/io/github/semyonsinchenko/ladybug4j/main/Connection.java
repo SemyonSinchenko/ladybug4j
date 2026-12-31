@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
+import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
@@ -147,8 +148,9 @@ public final class Connection implements AutoCloseable {
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException with the
    *     stable diagnostic of a deferred operator (for example {@code LBJ-processor-hash-join}), of
-   *     any earlier unsupported stage, or the connection's result format's diagnostic for a result
-   *     column it cannot write ({@code LBJ-main-arrow-export-type} for the Arrow format)
+   *     any earlier unsupported stage, {@code LBJ-main-multi-statement} for input holding more than
+   *     one statement, or the connection's result format's diagnostic for a result column it cannot
+   *     write ({@code LBJ-main-arrow-export-type} for the Arrow format)
    * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} when the calling
    *     thread is interrupted while preparation reads pages; the interrupt status stays set
    */
@@ -164,8 +166,9 @@ public final class Connection implements AutoCloseable {
       if (parsed == null) {
         List<Statement> statements = Parser.parseQuery(query);
         if (statements.size() != 1) {
-          throw new IllegalArgumentException(
-              "prepare takes exactly one statement, got " + statements.size());
+          throw Placeholder.fail(
+              MainContracts.MULTI_STATEMENT,
+              "a query runs exactly one statement, got " + statements.size());
         }
         parsed = (RegularQuery) statements.getFirst();
         cache.putParsed(query, parsed);

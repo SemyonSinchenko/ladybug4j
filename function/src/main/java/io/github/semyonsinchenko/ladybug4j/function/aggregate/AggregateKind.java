@@ -240,7 +240,9 @@ public enum AggregateKind {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          OFFSET,
+          PROPERTIES_PACK ->
           throw new IllegalArgumentException("not an implemented aggregate: " + overload);
     };
   }

@@ -234,7 +234,7 @@ Every parsed expression SHALL carry the raw name the native `v0.22.1` transforme
 - **THEN** its raw name is `post.content  CONTAINS "Zulu"` with two spaces
 
 ### Requirement: Projections and query parts
-`RETURN`/`WITH` bodies SHALL keep `DISTINCT`, aliases, `ORDER BY` keys with `ASC`/`DESC`, and `SKIP`/`LIMIT` as parsed expressions, in order. A `*` in `RETURN`/`WITH`, alone or before items, SHALL be a star item with its span; `a.*` MUST fail as unsupported. Each `iC_QueryPart` SHALL become a query part in source order with its reading clauses, `WITH` body and optional `WITH … WHERE`; the final part keeps its clauses and `RETURN`. An unaliased `WITH` item is valid syntax.
+`RETURN`/`WITH` bodies SHALL keep `DISTINCT`, aliases, `ORDER BY` keys with `ASC`/`DESC`, and `SKIP`/`LIMIT` as parsed expressions, in order. A `*` in `RETURN`/`WITH`, alone or before items, SHALL be a star item with its span; a property star `a.*` SHALL become a property expression of `a` named `*` (native `InternalKeyword::STAR`), raw name `a.*`, which only the binder's projection list expands. Each `iC_QueryPart` SHALL become a query part in source order with its reading clauses, `WITH` body and optional `WITH … WHERE`; the final part keeps its clauses and `RETURN`. An unaliased `WITH` item is valid syntax.
 
 #### Scenario: Order by descending with limit
 - **WHEN** `RETURN o.name, COUNT(DISTINCT p.ID) AS num_e ORDER BY num_e DESC LIMIT 1` is parsed
@@ -244,9 +244,9 @@ Every parsed expression SHALL carry the raw name the native `v0.22.1` transforme
 - **WHEN** `MATCH (a:Person) RETURN *` or `MATCH (a:Person) WITH *, a.ID AS id RETURN *` is parsed
 - **THEN** parsing succeeds, and each star is a star item with the span of its `*`, followed in the WITH by the aliased item `id`
 
-#### Scenario: Property star stays unsupported
+#### Scenario: Property star transforms
 - **WHEN** `MATCH (a:Person) RETURN a.*` is parsed
-- **THEN** parsing fails with the unsupported-feature diagnostic for star property lookup and the span of `.*`
+- **THEN** parsing succeeds with one projection item, a property expression of `a` named `*` with raw name `a.*` and the span `a.*`
 
 #### Scenario: Two parts
 - **WHEN** `MATCH (a:Person) WITH a, a.ID AS id WHERE id > 1 MATCH (a)-[:knows]->(b:Person) RETURN b.ID` is parsed
@@ -357,11 +357,11 @@ Accepted input whose construct is not transformed SHALL fail with `UnsupportedSy
 
 #### Scenario: Retired codes
 - **WHEN** the unsupported-syntax entries are listed and the parser corpus runs
-- **THEN** no entry carries a retired name or code (`UNION` 40, `OPTIONAL_MATCH` 42, `UNWIND` 43, `IN_QUERY_CALL` 44, `RECURSIVE_RELATIONSHIP` 61, `ARITHMETIC_OPERATOR` 80, `BITWISE_OPERATOR` 82, `REGEX_MATCH` 83, `CASE_EXPRESSION` 87, `CAST` 88, `SUBQUERY` 90, `PATTERN_EXPRESSION` 91), `UNARY_OPERATOR` (81) remains for factorial only, and corpus entries for those constructs parse to the committed AST
+- **THEN** no entry carries a retired name or code (`UNION` 40, `OPTIONAL_MATCH` 42, `UNWIND` 43, `IN_QUERY_CALL` 44, `RECURSIVE_RELATIONSHIP` 61, `ARITHMETIC_OPERATOR` 80, `BITWISE_OPERATOR` 82, `REGEX_MATCH` 83, `CASE_EXPRESSION` 87, `CAST` 88, `SUBQUERY` 90, `PATTERN_EXPRESSION` 91, `STAR_PROPERTY_LOOKUP` 95), `UNARY_OPERATOR` (81) remains for factorial only, and corpus entries for those constructs parse to the committed AST
 
 #### Scenario: First construct in source order
 - **WHEN** `MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.*, a.ID!` is parsed
-- **THEN** the bitwise operator transforms, and parsing fails with `STAR_PROPERTY_LOOKUP` and the span `.*`, the first unsupported construct in source order
+- **THEN** the bitwise operator and the property star transform, and parsing fails with `UNARY_OPERATOR` and the span `a.ID!`, the first unsupported construct in source order
 
 ### Requirement: Parser module boundary
 The parser SHALL depend only on `common` and the ANTLR runtime, and MUST NOT reference catalog, storage, binder, processor or codegen types. Generated ANTLR types MUST NOT appear in any public parser API signature or support entry.

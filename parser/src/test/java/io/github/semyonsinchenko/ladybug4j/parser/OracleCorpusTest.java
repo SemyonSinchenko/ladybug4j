@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import java.util.ArrayList;
@@ -88,8 +89,14 @@ class OracleCorpusTest {
     RegularQuery query = (RegularQuery) statements.get(0);
     List<ProjectionItem> items =
         query.singleQueries().get(0).returnClause().projectionBody().items();
-    // The binder expands a star against the scope, so its columns are not the parser's.
-    if (items.stream().anyMatch(item -> item.kind() == ProjectionItem.Kind.STAR)) {
+    // The binder expands a star against the scope, and a property star against its value, so
+    // their columns are not the parser's.
+    if (items.stream()
+        .anyMatch(
+            item ->
+                item.kind() == ProjectionItem.Kind.STAR
+                    || item.expression().orElse(null) instanceof ParsedPropertyExpression property
+                        && property.isStar())) {
       return;
     }
     assertEquals(columns.size(), items.size());

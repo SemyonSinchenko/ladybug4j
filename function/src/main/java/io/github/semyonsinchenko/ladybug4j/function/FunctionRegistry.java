@@ -73,7 +73,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change453";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change459";
 
   /**
    * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
@@ -104,6 +104,22 @@ public final class FunctionRegistry {
           NullRule.NEVER_NULL,
           ErrorBehavior.NEVER,
           ScalarImplementation.PATTERN_PACK,
+          VectorCapability.STRUCTURAL);
+
+  /**
+   * The internal one-argument {@code PROPERTIES} overload over {@code (nullness, field...)}. It is
+   * not in the name-lookup table: the binder matches {@code properties(x)} against the registered
+   * {@code (NODE)}, {@code (REL)} and {@code (STRUCT)} overloads, then builds the call over this
+   * one with the complete {@code STRUCT} type.
+   */
+  public static final FunctionOverload PROPERTIES_PACK =
+      scalar(
+          "PROPERTIES",
+          List.of(LogicalTypeId.ANY),
+          LogicalTypeId.STRUCT,
+          NullRule.NEVER_NULL,
+          ErrorBehavior.NEVER,
+          ScalarImplementation.PROPERTIES_PACK,
           VectorCapability.STRUCTURAL);
 
   /**
@@ -845,6 +861,27 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("COST", FunctionKind.REWRITE, List.of(cost)));
     rewriteSets.put(
         "COST", new RewriteFunctionSet("COST", List.of(List.of(LogicalTypeId.RECURSIVE_REL))));
+    // Native src/function/vector_node_rel_functions.cpp: OFFSET(INTERNAL_ID) -> INT64.
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "OFFSET",
+            FunctionKind.SCALAR,
+            List.of(
+                scalar(
+                    "OFFSET",
+                    List.of(LogicalTypeId.INTERNAL_ID),
+                    LogicalTypeId.INT64,
+                    NullRule.PROPAGATE,
+                    ErrorBehavior.NEVER,
+                    ScalarImplementation.OFFSET,
+                    VectorCapability.PRIMITIVE_LANES))));
+    // Native src/function/pattern/rowid_function.cpp: a rewrite over (NODE), (REL) to OFFSET of
+    // the value's internal ID.
+    rewriteSets.put(
+        "ROWID",
+        new RewriteFunctionSet(
+            "ROWID", List.of(List.of(LogicalTypeId.NODE), List.of(LogicalTypeId.REL))));
     temporalKernelFunctions(descriptors);
     temporalBuilderFunctions(descriptors);
     temporalTextFunctions(descriptors);

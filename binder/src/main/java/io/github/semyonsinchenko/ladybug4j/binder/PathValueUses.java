@@ -261,7 +261,8 @@ final class PathValueUses {
       touch(variable.variableName());
       return true;
     }
-    if (expression instanceof ParsedPropertyExpression property) {
+    // A star lookup reads every field, so it is a whole use.
+    if (expression instanceof ParsedPropertyExpression property && !property.isStar()) {
       Optional<Element> element = element(property.child());
       if (element.isEmpty()) {
         return false;
