@@ -45,7 +45,9 @@ import java.util.Set;
  * that column as a 128-bit integer and a projection above casts each sum back to {@code INT64}
  * under the count's name. A group's degree sum is its row count, so the cast cannot overflow. Full
  * batches of bound nodes then reach the projections and the aggregate instead of one batch per
- * bound node.
+ * bound node. When every aggregate is distinct, with or without keys, the extension takes the same
+ * form and the aggregates stay: such as {@code count(DISTINCT v.name)} over {@code (u)-[:F]->(v)}
+ * planned from {@code v}, it reads each bound node that has a neighbour once.
  */
 final class DegreeCounts implements OptimizerRule {
 
@@ -119,12 +121,18 @@ final class DegreeCounts implements OptimizerRule {
 
   /**
    * The degree-column form of {@code aggregate} when every aggregate is a non-distinct {@code
-   * count(*)} and an extension below qualifies, else {@code null}.
+   * count(*)}, or every aggregate is distinct, and an extension below qualifies, else {@code null}.
    */
   private static LogicalOperator degreeColumn(Aggregate aggregate, RuleContext context) {
+    if (aggregate.aggregates().isEmpty()) {
+      return null;
+    }
+    if (allDistinct(aggregate)) {
+      return distinctOverBoundNodes(aggregate, context);
+    }
     // Without keys an empty input still makes one row, whose sum would be null where the count is
     // zero; with keys every group holds a bound node of positive degree.
-    if (aggregate.aggregates().isEmpty() || aggregate.keys().isEmpty()) {
+    if (aggregate.keys().isEmpty()) {
       return null;
     }
     for (AggregateFunctionExpression function : aggregate.aggregates()) {
@@ -167,6 +175,41 @@ final class DegreeCounts implements OptimizerRule {
         new Aggregate(
             aggregate.keys(), aggregate.payloads(), sums, input, aggregate.alternatives(), null);
     return new LogicalOperator.Projection(outputs, summedAggregate);
+  }
+
+  private static boolean allDistinct(Aggregate aggregate) {
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      if (!function.distinct()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The degree-column form of {@code aggregate}, whose every aggregate is distinct, when an
+   * extension below qualifies, else {@code null}. A distinct aggregate reads each value once
+   * however many neighbours repeat it, so the extension only has to keep the bound nodes that have
+   * one: the aggregates stay as they are and nothing reads the degree.
+   */
+  private static LogicalOperator distinctOverBoundNodes(Aggregate aggregate, RuleContext context) {
+    Set<String> read = new HashSet<>();
+    collect(aggregate.keys(), read);
+    collect(aggregate.payloads(), read);
+    collect(aggregate.aggregates(), read);
+    Extend extend = qualifyingExtend(aggregate.child(), read);
+    if (extend == null) {
+      return null;
+    }
+    VariableExpression degree =
+        VariableExpression.derived(
+            extend.rel().uniqueName() + "#degree",
+            "degree(" + extend.rel().variableName() + ")",
+            LogicalType.of(LogicalTypeId.INT64),
+            extend.rel());
+    LogicalOperator input = withDegreeColumn(aggregate.child(), extend, degree, context);
+    context.reason(Describe.operator(extend) + ": degree column for distinct aggregates");
+    return aggregate.withChildren(List.of(input));
   }
 
   /** The non-distinct {@code SUM} over {@code INT64}. */

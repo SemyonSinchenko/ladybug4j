@@ -392,7 +392,9 @@ public final class OptimizerContracts {
                 + " properties or pushed predicates below an aggregate, reached through projections"
                 + " and filters only, whose neighbour and relationship nothing reads, reads each"
                 + " bound node's degree from list lengths and emits it as the batch multiplicity"
-                + " instead of decoding the neighbours; preserves results"),
+                + " instead of decoding the neighbours; when every aggregate is distinct, the"
+                + " extension instead keeps the bound nodes with a neighbour in full batches;"
+                + " preserves results"),
         implemented(
             "optimizer",
             "TopKBoundaryFlatten",
@@ -556,7 +558,18 @@ public final class OptimizerContracts {
                 + " inner hash join left without SIP whose probe side is the expressions scan of a"
                 + " correlated leg's keys accumulates the keys and masks the build side's scans and"
                 + " extensions of each key node, whatever the planning cardinalities, as the"
-                + " probe-to-build rule does for a qualified probe; preserves results"));
+                + " probe-to-build rule does for a qualified probe; preserves results"),
+        implemented(
+            "optimizer",
+            "MultiTableRelCounts",
+            "LBJ-optimizer-rule-multi-table-rel-counts",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before"
+                + " ForeignJoinPushDownOptimizer: a keyless COUNT(*), count of the relationship ID"
+                + " or constant SUM over the shape CountRelTableOptimizer's basic rewrite takes,"
+                + " whose relationship spans several tables, becomes one COUNT_REL_TABLE over every"
+                + " table whose ends belong to the pattern's node tables, summing their edge"
+                + " counts; preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */
@@ -603,7 +616,6 @@ public final class OptimizerContracts {
               "reachable count",
               "active-bound count",
               "sorted-offset count",
-              "constant-SUM count",
               "second-run degree top-k");
       case "FilterPushDownOptimizer" ->
           List.of("cross-product-to-hash-join conversion", "primary-key range scan");

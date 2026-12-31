@@ -354,11 +354,15 @@ The optimizer SHALL remove a distinct whose keys are internal IDs, or primary ke
 - **THEN** the distinct remains and the interpreter returns the reference result, also on graphs where tables share ID values
 
 ### Requirement: Direct relationship count
-A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`. Recursive extends never qualify; the trace names a declining condition.
+A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`, and one non-distinct `SUM` of a non-null integer literal of at most 64 bits or a floating literal over that shape SHALL become `COUNT_REL_TABLE` of an `INT64` row count under a projection of `CASE WHEN count = 0 THEN NULL ELSE CAST(count AS T) * CAST(c AS T) END` with the sum's name and type `T`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`. Recursive extends never qualify; the trace names a declining condition.
 
 #### Scenario: Direct count
 - **WHEN** `MATCH (a:Person)-[k:knows]->(b:Person) RETURN COUNT(*)` is optimized, and the same with a filter on `a`
 - **THEN** the first plan root's input is a `COUNT_REL_TABLE` for `knows` returning the edge count, and the second has none
+
+#### Scenario: Constant sum
+- **WHEN** `sum(3)`, `sum(1)`, `sum(-4)`, `sum(2.5)` and `sum(CAST(7 AS INT8))` over a one-hop pattern of a table with deleted and repeated edges, and `sum(3)` over a relationship table without edges, run with the native order at 1 and 4 workers, and then `sum(DISTINCT 3)`, `sum(b.id)`, `sum(3)` beside `count(*)`, `sum(3)` with a filter on the bound node and `sum(3)` per key
+- **THEN** the first group plans `COUNT_REL_TABLE` and returns the live edge count times the constant as `INT128` or `DOUBLE`, null over no edges, and the second group plans no `COUNT_REL_TABLE`; every result equals the plan that enumerates the edges
 
 #### Scenario: Extend chain
 - **WHEN** a `COUNT(*)` over a chain of seven single-label hops without filters is optimized, and the same with a filter on an intermediate node
@@ -463,7 +467,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks` and `CorrelatedKeyMasks` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -657,7 +661,7 @@ The built-in rule `WeightedRecursiveWalks`, on by default, placed before `Factor
 - **THEN** the extend is shown as `distinct-walks`, not `weighted-walks`, and the rows equal the default sequence's
 
 ### Requirement: Degree counts rule
-The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked. When such an aggregate has at least one key and every aggregate is a non-distinct `count(*)`, the rule SHALL instead attach the `DegreeColumn` alternative with an `INT64` degree variable placed in the extension's bound group, which the extension then reads unflat, pass the variable through every projection on the way, replace each `count(*)` by a non-distinct `SUM` of the variable, and cast each sum back to `INT64` under the count's name in a projection above the aggregate.
+The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked. When such an aggregate has at least one key and every aggregate is a non-distinct `count(*)`, the rule SHALL instead attach the `DegreeColumn` alternative with an `INT64` degree variable placed in the extension's bound group, which the extension then reads unflat, pass the variable through every projection on the way, replace each `count(*)` by a non-distinct `SUM` of the variable, and cast each sum back to `INT64` under the count's name in a projection above the aggregate. When every aggregate of such an aggregate is distinct, with keys or without, the rule SHALL attach the `DegreeColumn` alternative in the same way and keep the aggregates unchanged, so the extension passes each bound node with a neighbour once.
 
 #### Scenario: A neighbour count per bound node reads degrees
 - **WHEN** comments are counted per creator under `ORDER BY ... LIMIT`, aggregated with `count`, `sum`, `avg`, `min`, `max` and `count(DISTINCT ...)` over bound-side values, filtered on bound-side properties, or counted over an undirected extension, with the rule enabled at 1 and 4 workers
@@ -672,8 +676,12 @@ The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, 
 - **THEN** the explain output shows the extension's scan with `degrees=` and a chunk and slot, and the rows equal the default sequence's, in the same order where the query orders them
 
 #### Scenario: Other aggregates and ungrouped counts keep the multiplicity form
-- **WHEN** a count without keys, a count beside a `sum`, a `count` of a bound-side value, or a `count(DISTINCT ...)` is planned with the rule enabled, or every bound node of a grouped count has degree zero
+- **WHEN** a count without keys, a count beside a `sum`, a `count` of a bound-side value, or a `count(DISTINCT ...)` beside a `count(*)` is planned with the rule enabled, or every bound node of a grouped count has degree zero
 - **THEN** the first four show `degrees` without `=`, every result equals the default sequence's, and the grouped count over degree-zero nodes returns no row
+
+#### Scenario: Distinct aggregates keep the bound nodes with a neighbour
+- **WHEN** `count(DISTINCT p.age)` over a one-hop pattern written from either end, two distinct aggregates without keys, a distinct count per key, and a distinct count over bound nodes without neighbours are planned with the rule enabled at 1 and 4 workers
+- **THEN** each explain output shows the extension's scan with `degrees=`, the rows equal the native order's, and the count over bound nodes without neighbours is zero
 
 ### Requirement: Top-k boundary flatten rule
 The built-in rule `TopKBoundaryFlatten`, on by default, placed after `TimeRespectingResultForm`, SHALL mark, for every top-k (an order-by with a limit) whose first key is a property expression, the first flatten of the group holding that property that a walk down the top-k's pipeline reaches through projections, filters, flattens, extends, semi maskers, node label filters and the probe side of hash joins and intersections. Any other operator SHALL stop the walk, and a top-k whose first key is not a property SHALL mark nothing.
@@ -1023,3 +1031,14 @@ The built-in rule `CorrelatedKeyMasks`, placed after `HashJoinSIPOptimizer`, on 
 #### Scenario: A leg without matches keeps its outer rows
 - **WHEN** an optional reply leg whose correlated messages have no replies runs with and without the rule
 - **THEN** both return every outer message with a count of zero
+
+### Requirement: Multi-table relationship counts rule
+The built-in rule `MultiTableRelCounts`, on by default, switched off by name, placed before `ForeignJoinPushDownOptimizer`, SHALL rewrite the keyless aggregate that the "Direct relationship count" requirement turns into `COUNT_REL_TABLE`, a row count or a constant `SUM`, when its relationship spans several tables and every other condition of that requirement holds, into one `COUNT_REL_TABLE` over every table whose ends belong to the pattern's node tables, so the count is the sum of their edge counts. A relationship of one table SHALL be left to the native pass.
+
+#### Scenario: Untyped and multi-label counts
+- **WHEN** `count(*)` over `(s)-[p]->(o)`, `count(p)` over `(o)<-[p]-(s)`, `count(*)` over `(a:A)-[p]->(x)` and over `(x)-[:AB|BB]->(b:B)`, and `sum(2)` over `(s)-[p]->(o)` run with default options at 1 and 4 workers
+- **THEN** each plans `COUNT_REL_TABLE` and returns the sum of the matching tables' live edge counts, times the constant for the sum, equal to the plan that enumerates the edges
+
+#### Scenario: Other multi-table counts enumerate
+- **WHEN** an undirected count, a count with a filter, a `count(DISTINCT o)` and a count per key over `(s)-[p]->(o)` run with default options, and `count(*)` over `(s)-[p]->(o)` with the rule switched off
+- **THEN** none plans `COUNT_REL_TABLE` and every result equals the plan that enumerates the edges

@@ -45,7 +45,8 @@ public final class OptimizerRules {
           new ToOneExtensions(),
           new ToOneExtensionCosts(),
           new UnrollShortWalks(),
-          new CorrelatedKeyMasks());
+          new CorrelatedKeyMasks(),
+          new MultiTableRelCounts());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
@@ -54,7 +55,8 @@ public final class OptimizerRules {
           "TopKBoundaryFlatten",
           "MaskedClosingBuilds",
           "UnrollShortWalks",
-          "CorrelatedKeyMasks");
+          "CorrelatedKeyMasks",
+          "MultiTableRelCounts");
 
   private static final OptimizerRules DEFAULTS =
       new OptimizerRules(List.of(), List.of(), List.of());
