@@ -413,7 +413,9 @@ class StageCacheTest {
             CodegenOptions.Fault.NONE,
             CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET,
             1,
-            16);
+            16,
+            CodegenOptions.WarmUp.RUNS,
+            false);
     StageCache cache = new StageCache(8);
     StageCacheKey key = StageCacheKey.of(StageIRBuilder.build(region), options);
     CountDownLatch started = new CountDownLatch(1);

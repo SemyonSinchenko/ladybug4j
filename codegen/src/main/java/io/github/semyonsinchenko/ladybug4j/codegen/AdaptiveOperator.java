@@ -47,7 +47,7 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
   private volatile long queueWaitNanos;
   private final StageDemand demand;
 
-  private final PathChoice choice = new PathChoice();
+  private final PathChoice choice;
 
   /**
    * The share of the binding's interpreted time that the extra time of cold morsels may reach, as
@@ -73,11 +73,18 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
     this.budgetNanos = options.adaptiveTimeBudget().toNanos();
     compilation.keyParts(options);
     boolean cached = true;
+    long prior = 0;
     for (OperatorCompilation.Part part : compilation.parts()) {
-      parts.add(new Part(part));
+      Part bound = new Part(part);
+      parts.add(bound);
+      // A part whose key reached the budget in an earlier process requests at the first flush.
+      prior = Math.max(prior, bound.record.nanos());
       StageCompiler.Outcome hit = cache.peek(part.key);
       cached &= hit != null && compilation.record(part, hit, StageCache.Status.HIT);
     }
+    nanos.set(prior);
+    // The parts compile and switch together, so the first part's record keeps the choice's prior.
+    choice = parts.isEmpty() ? new PathChoice() : parts.getFirst().record.newChoice();
     if (cached) {
       OperatorStage.Factory factory = compilation.bindParts();
       if (factory != null) {
@@ -150,6 +157,10 @@ final class AdaptiveOperator implements OperatorStageBinding, RegionStatusSource
 
   @Override
   public void addInterpreted(long nanos, long batches, ExecutionContext execution) {
+    // Each part's record keeps its key's demand for the stage profile.
+    for (Part part : parts) {
+      part.record.addNanos(nanos);
+    }
     if (this.nanos.addAndGet(nanos) < budgetNanos) {
       return;
     }

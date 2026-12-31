@@ -300,3 +300,14 @@ The `regex` project SHALL compile SafeRE's main sources and resources from the `
 #### Scenario: Built from the pinned sources
 - **WHEN** the `regex` jar is built
 - **THEN** it holds the module `org.safere` compiled from `safere/safere/src/main`, its `META-INF/LICENSE-Unicode.txt`, and a `WorkCounterConfig` whose counting is disabled
+
+### Requirement: Pinned binary files
+Every file of the git index that git treats as binary SHALL be listed with the SHA-256 of its staged content in `binary-files.sha256` at the repository root, one `<sha256>  <path>` line per file sorted by path. The pre-commit hooks, which CI also runs over all files, SHALL fail when a staged binary file is missing from the list, differs from its checksum, or a listed file is no longer a staged binary file, or the list is not in its sorted form, and SHALL name the files and the command that rewrites the list (`make binary-files`).
+
+#### Scenario: A new binary file
+- **WHEN** a binary file is staged that the list does not name
+- **THEN** the hook fails naming it, and passes once `make binary-files` has rewritten the list and the list is staged
+
+#### Scenario: A changed or removed binary file
+- **WHEN** a listed binary file is staged with other bytes, or removed
+- **THEN** the hook fails naming it as changed or no longer staged

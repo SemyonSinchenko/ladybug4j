@@ -772,7 +772,9 @@ class GeneratedStageShapesTest {
         defaults.fault(),
         defaults.adaptiveTimeBudget(),
         defaults.compileThreads(),
-        defaults.compileQueueCapacity());
+        defaults.compileQueueCapacity(),
+        defaults.warmUp(),
+        defaults.stageSeed());
   }
 
   private static RegionHarness.Run run(

@@ -35,10 +35,11 @@ import java.util.Map;
  * tryRewriteAntiEdgeChainCount}) over a keyless non-distinct {@code COUNT(*)} aggregate's input.
  * Each returns the rewritten leaf or the condition that declined it.
  *
- * <p>Three native behaviours are corrected in the anti-edge match: {@code n2} is the top-join key
- * node rather than the second mark key, every direction is read relative to a named node, and an
- * internal-ID inequality between {@code n0} and {@code n2} is required, since the operator always
- * subtracts the {@code n0 = n2} tuples.
+ * <p>Four native behaviours are corrected in the anti-edge match: it reads the pattern's edges
+ * rather than one join-tree shape, so the rewrite holds in any join order; {@code n2} is the mark
+ * key the suffix starts from rather than the second mark key; every direction is read relative to a
+ * named node; and an internal-ID inequality between {@code n0} and {@code n2} is required, since
+ * the operator always subtracts the {@code n0 = n2} tuples.
  */
 final class CountChains {
 
@@ -519,52 +520,31 @@ final class CountChains {
     if (antiFilter == null) {
       return Match.decline("no filter negates the mark");
     }
-    if (inner.isEmpty() || inner.size() > 2) {
-      return Match.decline("the input holds " + inner.size() + " inner joins, not one or two");
-    }
-    HashJoin top = null;
+    // Inner hash joins on node IDs, extensions and plain node scans give the pattern's rows in any
+    // join order, and the mark only reads its two keys, so the match reads the edges, not the
+    // tree: native matches one tree shape and declines the same pattern in every other order.
     for (HashJoin join : inner) {
-      if (contains(join, mark)) {
-        if (top != null) {
-          return Match.decline("two inner joins contain the mark join");
-        }
-        top = join;
+      if (join.joinNodeIds().size() != 1 || !join.valueConditions().isEmpty()) {
+        return Match.decline("the inner join " + join.printExpressions() + " is not on one node");
       }
     }
-    if (top == null || top.joinNodeIds().size() != 1 || !top.valueConditions().isEmpty()) {
-      return Match.decline("no inner join on one node holds the mark join");
-    }
-    String n2Name = top.joinNodeIds().getFirst().variableUniqueName();
     if (mark.joinNodeIds().size() != 2 || !mark.valueConditions().isEmpty()) {
       return Match.decline("the mark join is not keyed by two nodes");
     }
     String key0 = mark.joinNodeIds().get(0).variableUniqueName();
     String key1 = mark.joinNodeIds().get(1).variableUniqueName();
-    if (key0.equals(key1) || (!key0.equals(n2Name) && !key1.equals(n2Name))) {
-      return Match.decline("the top join's node is not a mark key");
-    }
-    String n0Name = key0.equals(n2Name) ? key1 : key0;
-    for (PropertyExpression[] ids : inequalities) {
-      String a = ids[0].variableUniqueName();
-      String b = ids[1].variableUniqueName();
-      if (!(a.equals(n0Name) && b.equals(n2Name)) && !(a.equals(n2Name) && b.equals(n0Name))) {
-        return Match.decline("an internal-ID inequality is not between the negated edge's nodes");
-      }
-    }
-    if (inequalities.isEmpty()) {
-      return Match.decline("no internal-ID inequality excludes the closed pairs");
+    if (key0.equals(key1)) {
+      return Match.decline("the mark join is not keyed by two nodes");
     }
 
     // The negated edge: one mark child is an extension between the keys over a node scan.
     Extend anti = null;
-    LogicalOperator prefix = null;
     for (int side = 0; side < 2 && anti == null; side++) {
       LogicalOperator child = skipProjections(mark.children().get(side));
       if (child instanceof Extend extend
           && skipProjections(extend.child()) instanceof ScanNodeTable
-          && endpoints(extend, n0Name, n2Name)) {
+          && endpoints(extend, key0, key1)) {
         anti = extend;
-        prefix = mark.children().get(1 - side);
       }
     }
     if (anti == null) {
@@ -577,60 +557,64 @@ final class CountChains {
     }
     long antiGroup = CountChainHop.nativeGroupId(anti.rel());
 
-    // The prefix: two extensions of the negated relationship's group from the middle node.
-    List<Extend> prefixExtensions = new ArrayList<>();
-    List<ScanNodeTable> prefixScans = new ArrayList<>();
-    List<HashJoin> prefixJoins = new ArrayList<>();
-    collectPrefix(prefix, prefixExtensions, prefixScans, prefixJoins);
-    if (prefixExtensions.size() != 2) {
-      return Match.decline("the mark's probe side is not a two-hop chain");
+    // The pattern's edges: n0 - n1 - n2 over the negated relationship, then a suffix path from n2.
+    // n0 is the key with one edge, n2 the key with two (to n1 and to the suffix).
+    List<Extend> edges = new ArrayList<>(extensions);
+    edges.remove(anti);
+    List<Extend> key0Edges = incident(edges, key0);
+    List<Extend> key1Edges = incident(edges, key1);
+    String n0Name;
+    String n2Name;
+    if (key0Edges.size() == 1 && key1Edges.size() == 2) {
+      n0Name = key0;
+      n2Name = key1;
+    } else if (key1Edges.size() == 1 && key0Edges.size() == 2) {
+      n0Name = key1;
+      n2Name = key0;
+    } else {
+      return Match.decline("the mark keys are not the ends of a two-hop chain with a suffix");
     }
-    String n1Name = sharedNode(prefixExtensions.get(0), prefixExtensions.get(1));
-    if (n1Name == null) {
-      return Match.decline("the mark's probe side is not a two-hop chain");
-    }
-    for (ScanNodeTable scan : prefixScans) {
-      if (!scan.node().uniqueName().equals(n1Name)) {
-        return Match.decline("the mark's probe side does not start at the middle node");
+    Extend n0Hop = incident(edges, n0Name).getFirst();
+    String n1Name = otherEnd(n0Hop, n0Name);
+    Extend n2Hop = null;
+    for (Extend edge : incident(edges, n2Name)) {
+      if (endpoints(edge, n1Name, n2Name)) {
+        n2Hop = edge;
       }
     }
-    for (HashJoin join : prefixJoins) {
-      if (join.joinType() != JoinType.INNER
-          || join.joinNodeIds().size() != 1
-          || !join.joinNodeIds().getFirst().variableUniqueName().equals(n1Name)) {
-        return Match.decline("the mark's probe side joins on a node other than the middle node");
+    if (n1Name.equals(n2Name) || n2Hop == null || incident(edges, n1Name).size() != 2) {
+      return Match.decline("the mark keys are not the ends of a two-hop chain with a suffix");
+    }
+    for (PropertyExpression[] ids : inequalities) {
+      String a = ids[0].variableUniqueName();
+      String b = ids[1].variableUniqueName();
+      if (!(a.equals(n0Name) && b.equals(n2Name)) && !(a.equals(n2Name) && b.equals(n0Name))) {
+        return Match.decline("an internal-ID inequality is not between the negated edge's nodes");
       }
     }
-    if (prefixJoins.size() != inner.size() - 1) {
-      return Match.decline("an inner join sits outside the chain");
+    if (inequalities.isEmpty()) {
+      return Match.decline("no internal-ID inequality excludes the closed pairs");
     }
     NodeExpression n0 = null;
     NodeExpression n1 = null;
     NodeExpression n2 = null;
-    ExtendDirection n0Direction = null;
-    ExtendDirection n2Direction = null;
     List<RelExpression> rels = new ArrayList<>();
-    for (Extend extend : prefixExtensions) {
+    for (Extend extend : List.of(n0Hop, n2Hop)) {
       if (CountChainHop.nativeGroupId(extend.rel()) != antiGroup) {
         return Match.decline("a prefix hop reads a relationship other than the negated one");
       }
-      NodeExpression mid =
-          extend.boundNode().uniqueName().equals(n1Name) ? extend.boundNode() : extend.nbrNode();
-      NodeExpression other = mid == extend.boundNode() ? extend.nbrNode() : extend.boundNode();
-      n1 = mid;
-      ExtendDirection direction = directionFrom(extend, n1Name);
-      if (other.uniqueName().equals(n0Name)) {
+      boolean midBound = extend.boundNode().uniqueName().equals(n1Name);
+      n1 = midBound ? extend.boundNode() : extend.nbrNode();
+      NodeExpression other = midBound ? extend.nbrNode() : extend.boundNode();
+      if (extend == n0Hop) {
         n0 = other;
-        n0Direction = direction;
-      } else if (other.uniqueName().equals(n2Name)) {
+      } else {
         n2 = other;
-        n2Direction = direction;
       }
       rels.add(extend.rel());
     }
-    if (n0 == null || n2 == null) {
-      return Match.decline("the prefix hops do not end at the negated edge's nodes");
-    }
+    ExtendDirection n0Direction = directionFrom(n0Hop, n1Name);
+    ExtendDirection n2Direction = directionFrom(n2Hop, n1Name);
     ExtendDirection antiDirection = directionFrom(anti, n0Name);
     for (NodeExpression node : List.of(n0, n1, n2)) {
       if (node.entries().size() != 1
@@ -643,24 +627,14 @@ final class CountChains {
       return Match.decline("the negated relationship joins two different tables");
     }
 
-    // The suffix: the top join side without the mark, a stack of extensions over one node scan
-    // that forms a path with n2 at one end. Native requires the scan to be n2's; the walk from n2
-    // is the same whichever end the planner scans.
-    LogicalOperator suffix = contains(top.probe(), mark) ? top.build() : top.probe();
-    List<Extend> suffixExtensions = new ArrayList<>();
-    LogicalOperator current = skipProjections(suffix);
-    while (current instanceof Extend extend && extend.pushedPredicates().isEmpty()) {
-      suffixExtensions.add(extend);
-      current = skipProjections(extend.child());
-    }
-    if (!(current instanceof ScanNodeTable scan)
-        || plainScan(scan) != null
-        || suffixExtensions.isEmpty()) {
-      return Match.decline("the top join's other side is not a chain from " + n2.render());
-    }
-    // Every extension of the input is a prefix hop, the negated edge, or a suffix hop.
-    if (extensions.size() != prefixExtensions.size() + 1 + suffixExtensions.size()) {
-      return Match.decline("an extension sits outside the chain");
+    // The suffix: every other edge, a path with n2 at one end that touches neither n0 nor n1.
+    List<Extend> suffixExtensions = new ArrayList<>(edges);
+    suffixExtensions.remove(n0Hop);
+    suffixExtensions.remove(n2Hop);
+    if (suffixExtensions.isEmpty()
+        || !incident(suffixExtensions, n0Name).isEmpty()
+        || !incident(suffixExtensions, n1Name).isEmpty()) {
+      return Match.decline("the edges after the chain are not a path from " + n2.render());
     }
     Path suffixPath = path(suffixExtensions, n2Name);
     if (suffixPath.declined() != null) {
@@ -723,24 +697,6 @@ final class CountChains {
       return collectAntiEdgeChain(filter.child(), extensions, joins, filters);
     }
     return "the input holds " + operator.type().printName();
-  }
-
-  /** The prefix side's extensions, scans and joins; the caller checks their shape. */
-  private static void collectPrefix(
-      LogicalOperator operator,
-      List<Extend> extensions,
-      List<ScanNodeTable> scans,
-      List<HashJoin> joins) {
-    if (operator instanceof Extend extend) {
-      extensions.add(extend);
-    } else if (operator instanceof ScanNodeTable scan) {
-      scans.add(scan);
-    } else if (operator instanceof HashJoin join) {
-      joins.add(join);
-    }
-    for (LogicalOperator child : operator.children()) {
-      collectPrefix(child, extensions, scans, joins);
-    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -845,15 +801,22 @@ final class CountChains {
   }
 
   /** The node both extensions touch, or {@code null}. */
-  private static String sharedNode(Extend first, Extend second) {
-    for (NodeExpression a : List.of(first.boundNode(), first.nbrNode())) {
-      for (NodeExpression b : List.of(second.boundNode(), second.nbrNode())) {
-        if (a.uniqueName().equals(b.uniqueName())) {
-          return a.uniqueName();
-        }
+  /** The extensions of {@code extensions} with {@code node} at one end, in their order. */
+  private static List<Extend> incident(List<Extend> extensions, String node) {
+    List<Extend> result = new ArrayList<>();
+    for (Extend extend : extensions) {
+      if (extend.boundNode().uniqueName().equals(node)
+          || extend.nbrNode().uniqueName().equals(node)) {
+        result.add(extend);
       }
     }
-    return null;
+    return result;
+  }
+
+  private static String otherEnd(Extend extend, String node) {
+    return extend.boundNode().uniqueName().equals(node)
+        ? extend.nbrNode().uniqueName()
+        : extend.boundNode().uniqueName();
   }
 
   /** Whether {@code predicate} is {@code NOT(mark)} of {@code join}'s mark. */
@@ -883,17 +846,5 @@ final class CountChains {
       operator = projection.child();
     }
     return operator;
-  }
-
-  private static boolean contains(LogicalOperator root, LogicalOperator target) {
-    if (root == target) {
-      return true;
-    }
-    for (LogicalOperator child : root.children()) {
-      if (contains(child, target)) {
-        return true;
-      }
-    }
-    return false;
   }
 }

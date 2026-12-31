@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.optimizer.ClosureCycles;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DegreeMoments;
@@ -197,9 +198,15 @@ public final class CardinalityEstimator {
    */
   private final boolean cycleCounts;
 
+  /**
+   * Whether a filter negating a single-edge pattern between two bound nodes keeps one minus the
+   * edge's pair density instead of native's 0.1; not native. See {@link #negatedEdgeShare}.
+   */
+  private final boolean negatedEdges;
+
   private CardinalityEstimator(
       PlannerStatistics statistics, Map<String, Long> nodeDomains, Mode mode) {
-    this(statistics, nodeDomains, new HashMap<>(), mode, false, false, false, false, false);
+    this(statistics, nodeDomains, new HashMap<>(), mode, false, false, false, false, false, false);
   }
 
   private CardinalityEstimator(
@@ -211,7 +218,8 @@ public final class CardinalityEstimator {
       boolean predicateShares,
       boolean seedDegrees,
       boolean degreeMoments,
-      boolean cycleCounts) {
+      boolean cycleCounts,
+      boolean negatedEdges) {
     this.statistics = statistics;
     this.nodeDomains = nodeDomains;
     this.outerCardinalities = outerCardinalities;
@@ -221,6 +229,7 @@ public final class CardinalityEstimator {
     this.seedDegrees = seedDegrees;
     this.degreeMoments = degreeMoments;
     this.cycleCounts = cycleCounts;
+    this.negatedEdges = negatedEdges;
   }
 
   /**
@@ -297,6 +306,20 @@ public final class CardinalityEstimator {
    */
   public CardinalityEstimator withCorrections(
       boolean predicateShares, boolean seedDegrees, boolean degreeMoments, boolean cycleCounts) {
+    return withCorrections(predicateShares, seedDegrees, degreeMoments, cycleCounts, false);
+  }
+
+  /**
+   * {@link #withCorrections(boolean, boolean, boolean, boolean)}, and with {@code negatedEdges} a
+   * filter negating a single-edge pattern between two bound nodes estimated by {@link
+   * #negatedEdgeShare}.
+   */
+  public CardinalityEstimator withCorrections(
+      boolean predicateShares,
+      boolean seedDegrees,
+      boolean degreeMoments,
+      boolean cycleCounts,
+      boolean negatedEdges) {
     return new CardinalityEstimator(
         statistics,
         nodeDomains,
@@ -306,7 +329,8 @@ public final class CardinalityEstimator {
         predicateShares,
         seedDegrees,
         degreeMoments,
-        cycleCounts);
+        cycleCounts,
+        negatedEdges);
   }
 
   /**
@@ -448,7 +472,8 @@ public final class CardinalityEstimator {
               true,
               seedDegrees,
               degreeMoments,
-              cycleCounts);
+              cycleCounts,
+              negatedEdges);
     }
     return rowsEstimator;
   }
@@ -890,8 +915,11 @@ public final class CardinalityEstimator {
                   Map.of());
           case Filter filter -> {
             Estimate child = estimate(filter.child());
+            double negatedShare = negatedEdges ? negatedEdgeShare(filter) : Double.NaN;
             yield new Estimate(
-                filterCardinality(child.cardinality(), filter.predicate()),
+                Double.isNaN(negatedShare)
+                    ? filterCardinality(child.cardinality(), filter.predicate())
+                    : atLeastOne(truncate(child.cardinality() * negatedShare)),
                 child.cost(),
                 child.multipliers());
           }
@@ -1681,6 +1709,62 @@ public final class CardinalityEstimator {
     }
     double rate = (double) rows / atLeastOne(boundNodes);
     return sawStatistics && allUnique ? Math.min(rate, 1) : rate;
+  }
+
+  /**
+   * The share of rows a filter {@code NOT(mark)} keeps when its mark join's build is one extension
+   * without predicates between the join's two key nodes over a node scan (below projections and
+   * flattens): one minus the chance that two nodes of those tables are joined by the edge, {@code
+   * extensionRate / |neighbour tables|}, clamped to {@code [0, 1]} (a negated edge between bound
+   * nodes usually keeps almost every row; native keeps its fixed 0.1). {@code NaN} for any other
+   * filter. Assumes independence: where the pattern before already correlates the two nodes, the
+   * true share is lower.
+   */
+  private double negatedEdgeShare(Filter filter) {
+    if (!(filter.predicate() instanceof ScalarFunctionExpression not)
+        || not.overload().scalarImplementation() != ScalarImplementation.NOT) {
+      return Double.NaN;
+    }
+    String mark = not.children().getFirst().uniqueName();
+    LogicalOperator below = filter.child();
+    while (below instanceof Filter || below instanceof Projection || below instanceof Flatten) {
+      below = below.children().getFirst();
+    }
+    if (!(below instanceof HashJoin join)
+        || join.joinType() != JoinType.MARK
+        || join.mark() == null
+        || !join.mark().uniqueName().equals(mark)
+        || join.joinNodeIds().size() != 2
+        || !join.valueConditions().isEmpty()) {
+      return Double.NaN;
+    }
+    LogicalOperator build = join.build();
+    while (build instanceof Projection projection) {
+      build = projection.child();
+    }
+    if (!(build instanceof Extend extend) || !extend.pushedPredicates().isEmpty()) {
+      return Double.NaN;
+    }
+    LogicalOperator scan = extend.child();
+    while (scan instanceof Projection || scan instanceof Flatten) {
+      scan = scan.children().getFirst();
+    }
+    String key0 = join.joinNodeIds().get(0).variableUniqueName();
+    String key1 = join.joinNodeIds().get(1).variableUniqueName();
+    String bound = extend.boundNode().uniqueName();
+    String neighbour = extend.nbrNode().uniqueName();
+    if (!(scan instanceof ScanNodeTable)
+        || !((bound.equals(key0) && neighbour.equals(key1))
+            || (bound.equals(key1) && neighbour.equals(key0)))) {
+      return Double.NaN;
+    }
+    long neighbours = 0;
+    for (PropertyInfo info : extend.nbrNode().internalId().infos()) {
+      NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+      neighbours = add(neighbours, table == null ? 0 : table.cardinality());
+    }
+    double density = extensionRate(extend) / atLeastOne(neighbours);
+    return cppMin(1.0, cppMax(0.0, 1.0 - density));
   }
 
   /** The domain of a node internal ID: the summed cardinality of its tables. */

@@ -3140,6 +3140,30 @@ First level-4 compile of a stage method: median 1.6 s after the first region com
 | q22 | 0.32 | 0.33 | 0.32 | 0.32 |
 | q27 | 0.755 | 0.82 | 0.80 | 0.76 |
 
+### 411-18, 411-11, 478 — stacked codegen gate, sessions B and B2 (2026-12-31)
+
+AWS c7i.4xlarge host C, cpuidle C1E/C6 off; base = `ee405bb9` (411-17, 444). Cold cells: 4 forks x (cold execution + 20 runs; LDBC 10 runs), 1 worker; ratio = geomean over queries of the per-query geomean over forks. Warm cells: matrix kit, 10 s warm-up, 3 s measure.
+
+| Cold, vs head adaptive with `runs` | temporal first / sum20 | compute first / sum20 / last5 |
+|---|---|---|
+| twin (noise) | 0.989 / 1.013 | 1.020 / 1.026 / 1.034 |
+| `share` (478 default) | 1.004 / 0.924 | 1.010 / 0.908 / 0.791 |
+| `work` (removed) | 1.011 / 1.011 | 1.019 / 1.000 / 0.992 |
+| eager | 0.906 / 0.857 | 0.883 / 0.732 / 0.646 |
+| interpreted | 0.909 / 0.987 | 0.964 / 0.922 / 1.004 |
+
+| Cold, 411-11 (vs share) | temporal first / sum20 | compute first / sum20 | LDBC SF1 first / sum10 |
+|---|---|---|---|
+| seed | 1.016 / 0.975 | 1.014 / 1.032 | 1.057 / 1.237 |
+| profile | 1.044 / 0.982 | 1.025 / 1.024 | 1.071 / 1.193 |
+
+| Warm, 411-18 (session B2, boundary decay) | head | base |
+|---|---|---|
+| LSQB SF1 q2, 1 worker, / interpreted | 1.017 | 1.085 |
+| types i8 / u8 filter-10, 8 workers, / eager | 1.337 / 1.248 | 1.320 / 1.355 |
+| LSQB SF1, head / base (twin) | 0.999 (0.987) | |
+| LDBC SF1, head / base, 1 round | 1.004 | |
+
 ### 409 — masked correlated domains (2026-12-31)
 
 Not a gate. These are the only timings behind turning the rule on by default; neither the 405 corpus nor AWS was run.
@@ -3186,6 +3210,19 @@ Average intersect build list lengths (one profiled run, 16 workers): lsqb-q2 kno
 `Message_hasCreator_Person` forward 1.0 (3,809,607 entries, 299 MB, unmasked; the binary plan builds
 1,260,767 masked edges); lsqb-q3 8.2 / 42.5 / 57.8; LDBC q30 at SF10 260.6 / 5.2.
 
+### 414, 415 — anti-edge counts in any join order, negated edge density (2026-12-31)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, matrix plan `gate-414-415-anti-edges-and-negated-density`, LSQB SF1 (`hf-lsqb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms). One tree with both changes; the rule sets differ per cell. Unordered checksums equal in every cell (q8 6,907,213, q9 1,596,153,418, as native). Only q8 and q9 hold a negated pattern in the repository's workloads; `NegatedEdgeDensity` alone changes no plan of LSQB q1-q9 (plans compared on the laptop), so it has no cell of its own.
+
+| Query | workers | default | noise twin | moments | moments + density |
+|---|---|---|---|---|---|
+| q8 | 1 | 8,274 | | 12,636 | 9,105 |
+| q8 | 8 | 1,265 | 1,283 | 2,164 | 1,405 |
+| q9 | 1 | 113.8 | | 114.9 | 114.6 |
+| q9 | 8 | 22.9 | 22.6 | 22.9 | 22.9 |
+
+q9 is the anti-edge count in every cell (414; under moments it was 235x slower in 322's gate). Laptop, same tree, two runs each: q9 under moments 80 ms against about 24 s before 414.
+
 ### 433 — aggregating optional matches before their left join (2026-12-31)
 
 Laptop smoke, not a gate: the maintainer's laptop dev container (shared with other containers),
@@ -3202,11 +3239,11 @@ equal in every cell.
 | j2 (rule does not fire) | 125.2 / 134.4 | 138.0 / 160.0 | 132.0 / 141.9 | 301 / 301 MB |
 | q7 (second session) | 159.4 / 153.6 | 173.0 / 334.7 | 163.4 / 175.2 | about 214 MB either way |
 
-### 489 — AggregateOptionalMatches gate (2026-12-31)
+### 495 — AggregateOptionalMatches gate (2026-12-31)
 
 AWS c7i.4xlarge (Xeon Platinum 8488C, eu-west-1), C1E and C6 idle states disabled by the matrix
 harness, JDK 25.0.4.1, interpreted, cpus 2,3 (1 worker) and 2-9 (8 workers), 4 rounds of one fork
-each, warm median of the per-round medians (ms); matrix plan `gate-489-aggregate-optional-matches`,
+each, warm median of the per-round medians (ms); matrix plan `gate-489-aggregate-optional-matches` (named before the renumbering),
 tree of change 433 (rule opt-in, not yet narrowed). pl1 and pl2 are the spill-suite queries of the
 ladybug4j-benchmark repository over the repository's LDBC schema on `ldbc-snb-sf1`; "2 GiB" cells
 pass `--memory-budget 2g`; LSQB q7 runs on `hf-lsqb-sf1`. Rows and unordered checksums equal native's

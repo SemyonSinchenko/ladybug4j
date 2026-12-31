@@ -3265,6 +3265,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "NegatedEdgeDensity",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-negated-edge-density",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: join order estimates a filter NOT(mark) whose mark join's build is one extension without predicates between the join's two key nodes over a node scan as keeping 1 - extensionRate / |neighbour tables| of its input, clamped to [0, 1], instead of native's 0.1; estimates attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "NotNullAndInequalityShares",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-not-null-and-inequality-shares",
@@ -4996,7 +5004,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; --spill-dir and --max-spill set the database's spill directory and quota"
+        "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; --work-dir and --max-spill set the database's work directory and spill quota"
       },
       {
         "area": "python",

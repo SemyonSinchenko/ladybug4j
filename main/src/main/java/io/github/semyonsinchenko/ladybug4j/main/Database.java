@@ -139,7 +139,8 @@ public final class Database implements AutoCloseable {
     this.tableFunctions = tableFunctions;
     this.spill = spill;
     this.planner = new MemoryPlanner(memory, spill, MemoryPlanner.Settings.defaults());
-    this.stageBackend = CodegenSupport.backend(options.codegen());
+    this.stageBackend =
+        CodegenSupport.backend(options.codegen(), options.work().stageProfileDirectory());
     this.planCache = new PlanCache(options.planCacheEntries());
     this.retainedChunks = new RetainedChunkRegistry(memory);
     memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
@@ -237,8 +238,9 @@ public final class Database implements AutoCloseable {
       // The function libraries are checked as a whole before any file is read.
       FunctionRegistry functions = options.functionLibraries().registry();
       TableFunctionRegistry tableFunctions = options.functionLibraries().tableFunctions(functions);
-      // The spill directory is checked, and created when missing, before any file is
-      // read; with spilling off nothing is touched.
+      // The work directory and its spill directory are checked, and created when missing,
+      // before any file is read; without a work directory nothing is touched.
+      options.work().prepare();
       spill = SpillManager.open(options.spill());
       handle = options.storageProviders().selected().open(location, context);
       MemoryGovernor adjacencyGovernor = context.derivedGovernor("temporal adjacency");

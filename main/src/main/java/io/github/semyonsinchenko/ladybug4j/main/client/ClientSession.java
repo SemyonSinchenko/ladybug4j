@@ -136,14 +136,15 @@ public final class ClientSession implements AutoCloseable {
    * @param disabledOptimizerRules the names of built-in optimizer rules to switch off, each one of
    *     {@link #optInOptimizerRules()} and none of {@code optimizerRules}; empty for none, which
    *     keeps the rules of {@link #defaultOptimizerRules()} on
-   * @param spillDirectory the spill directory; empty for spilling off
-   * @param maxSpillBytes the spill quota in bytes; 0 for no quota; requires a spill directory
+   * @param workDirectory the work directory, for spill files and saved stage profiles; empty for
+   *     none, which turns spilling off and keeps stage profiles in memory
+   * @param maxSpillBytes the spill quota in bytes; 0 for no quota; requires a work directory
    * @param shareProcessBudget whether the database also draws from the process budget that every
    *     session opened with it shares; the first such open sizes that budget at {@code
    *     memoryBudgetBytes}, and every later one must pass the same size
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
    *     budget below the minimum, a negative worker count, another mode name, a null, unknown or
-   *     repeated rule name, a rule both switched on and off, a spill directory that is a file or
+   *     repeated rule name, a rule both switched on and off, a work directory that is a file or
    *     cannot be created, a negative quota, a quota without a directory, or a shared budget size
    *     other than the process budget's; {@link ClientErrorCodes#OPEN} for a pending WAL or shadow
    *     artifact or an unsupported or malformed file. Nothing stays open
@@ -155,7 +156,7 @@ public final class ClientSession implements AutoCloseable {
       String codegenMode,
       String[] optimizerRules,
       String[] disabledOptimizerRules,
-      String spillDirectory,
+      String workDirectory,
       long maxSpillBytes,
       boolean shareProcessBudget) {
     if (databasePath == null) {
@@ -174,7 +175,7 @@ public final class ClientSession implements AutoCloseable {
             codegenMode,
             optimizerRules,
             disabledOptimizerRules,
-            spillDirectory,
+            workDirectory,
             maxSpillBytes);
     if (shareProcessBudget) {
       options = options.withSharedBudget(processBudget(memoryBudgetBytes));

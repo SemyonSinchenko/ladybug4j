@@ -33,8 +33,9 @@ import java.time.Duration;
  * @param temporalAdjacency whether temporal adjacencies are built: {@code AUTO} by default
  * @param optimizerRules the built-in and user optimizer rules added to the default pass sequence:
  *     by default the built-in rules on by default; validated when the database opens
- * @param spill the spill directory and quota: spilling is off by default; a configured directory is
- *     checked, and created when missing, when the database opens
+ * @param work the work directory, spill quota and stage-profile opt-in: none by default (spilling
+ *     off, no stage profile on disk); a configured directory is checked, and created when missing,
+ *     when the database opens
  * @param resultFormats the result formats connections may select: the built-in Arrow format first
  * @param storageProviders the storage providers and the one the database opens with: the built-in
  *     native provider first and selected by default
@@ -66,7 +67,7 @@ public record DatabaseOptions(
     boolean exclusiveReads,
     TemporalAdjacencyOptions temporalAdjacency,
     OptimizerRules optimizerRules,
-    SpillOptions spill,
+    WorkDirectory work,
     ResultFormats resultFormats,
     StorageProviders storageProviders,
     ByteSources byteSources,
@@ -92,14 +93,14 @@ public record DatabaseOptions(
         || memoryWaitTimeout == null
         || temporalAdjacency == null
         || optimizerRules == null
-        || spill == null
+        || work == null
         || resultFormats == null
         || storageProviders == null
         || byteSources == null
         || functionLibraries == null) {
       throw new IllegalArgumentException(
-          "execution, memory wait timeout, temporal adjacency, optimizer rule, spill, result"
-              + " format, storage provider, byte source, and function library options are"
+          "execution, memory wait timeout, temporal adjacency, optimizer rule, work directory,"
+              + " result format, storage provider, byte source, and function library options are"
               + " required");
     }
     if (queryMemoryLimitBytes <= 0) {
@@ -147,7 +148,7 @@ public record DatabaseOptions(
         false,
         TemporalAdjacencyOptions.auto(),
         OptimizerRules.none(),
-        SpillOptions.OFF,
+        WorkDirectory.NONE,
         ResultFormats.builtIn(),
         StorageProviders.builtIn(),
         ByteSources.builtIn(),
@@ -212,7 +213,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -235,7 +236,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -258,7 +259,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -281,7 +282,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -304,7 +305,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -327,7 +328,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -350,7 +351,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -373,7 +374,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -396,7 +397,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -419,7 +420,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -431,8 +432,13 @@ public record DatabaseOptions(
         adaptivePlans);
   }
 
-  /** These options with {@code spill}. */
-  public DatabaseOptions withSpill(SpillOptions spill) {
+  /** The spill directory and quota under the work directory; spilling off without one. */
+  public SpillOptions spill() {
+    return work.spill();
+  }
+
+  /** These options with {@code work}. */
+  public DatabaseOptions withWork(WorkDirectory work) {
     return new DatabaseOptions(
         execution,
         queryMemoryLimitBytes,
@@ -442,7 +448,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -465,7 +471,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -488,7 +494,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -511,7 +517,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -534,7 +540,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -560,7 +566,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -583,7 +589,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,
@@ -606,7 +612,7 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill,
+        work,
         resultFormats,
         storageProviders,
         byteSources,

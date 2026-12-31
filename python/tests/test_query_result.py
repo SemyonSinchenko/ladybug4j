@@ -77,7 +77,7 @@ def bulk(jvm):
         (
             ladybug4j.Database.__init__,
             "(self, path, *, threads=None, codegen=None, optimizer_rules=None,"
-            " disabled_optimizer_rules=None, spill_dir=None, max_spill=None)",
+            " disabled_optimizer_rules=None, work_dir=None, max_spill=None)",
         ),
         (ladybug4j.Database.memory_status, "(self)"),
         (ladybug4j.Database.catalog, "(self)"),
