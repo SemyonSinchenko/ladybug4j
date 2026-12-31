@@ -243,7 +243,6 @@ final class NestedFunctionBinder {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,

@@ -325,8 +325,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
    * {@code REGEXP_REPLACE} with a {@code STRING} literal pattern, whose backslash pairs collapse.
    */
   REGEXP_REPLACE(220),
-  /** {@code REGEXP_REPLACE} with any other pattern, compiled as given. */
-  REGEXP_REPLACE_RAW(221),
   /** {@code REGEXP_EXTRACT}. */
   REGEXP_EXTRACT(222),
   /** {@code REGEXP_EXTRACT_ALL}. */
@@ -599,7 +597,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -845,7 +842,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -1052,7 +1048,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
@@ -1147,7 +1142,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == COPY_TEXT
         || this == DECODE
         || this == REGEXP_REPLACE
-        || this == REGEXP_REPLACE_RAW
         || this == REGEXP_EXTRACT
         || this == CONCAT
         || this == CONCAT_WS;
@@ -1158,7 +1152,6 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
     return this == REGEXP_FULL_MATCH
         || this == REGEXP_MATCHES
         || this == REGEXP_REPLACE
-        || this == REGEXP_REPLACE_RAW
         || this == REGEXP_EXTRACT
         || this == REGEXP_EXTRACT_ALL
         || this == REGEXP_SPLIT_TO_ARRAY;

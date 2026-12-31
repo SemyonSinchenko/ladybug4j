@@ -1311,10 +1311,9 @@ final class ExpressionBinder {
   /**
    * Native's regex functions and the variable-arity and list-output string functions. {@code
    * REGEXP_REPLACE}'s option is checked as native {@code getExecFunc} does, before the arguments
-   * are cast; a pattern that is not a {@code STRING} literal compiles as given, through the
-   * internal {@code _REGEXP_REPLACE_RAW} under the call's own name. Every argument of {@code
-   * CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the list functions return {@code
-   * LIST(STRING)}; {@code CONCAT_WS} is null exactly when its separator is.
+   * are cast. Every argument of {@code CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the
+   * list functions return {@code LIST(STRING)}; {@code CONCAT_WS} is null exactly when its
+   * separator is.
    */
   private BoundExpression bindTextFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
@@ -1338,29 +1337,8 @@ final class ExpressionBinder {
         implementation == ScalarImplementation.CONCAT_WS
             ? casted.getFirst().nullable()
             : nullable(overload, casted);
-    ScalarFunctionExpression call =
-        new ScalarFunctionExpression(
-            ExpressionType.FUNCTION, overload, casted, result, nullable, null, parsed.span());
-    if (implementation != ScalarImplementation.REGEXP_REPLACE
-        || (children.get(1) instanceof LiteralExpression literal
-            && literal.type().id() == LogicalTypeId.STRING)) {
-      return call;
-    }
-    FunctionOverload raw =
-        state.registry.lookup("_REGEXP_REPLACE_RAW").orElseThrow().overloads().stream()
-            .filter(candidate -> candidate.parameterTypes().size() == children.size())
-            .findFirst()
-            .orElseThrow();
     return new ScalarFunctionExpression(
-        ExpressionType.FUNCTION,
-        raw,
-        casted,
-        result,
-        call.nullable(),
-        null,
-        parsed.span(),
-        call.uniqueName(),
-        call.render());
+        ExpressionType.FUNCTION, overload, casted, result, nullable, null, parsed.span());
   }
 
   /**
@@ -1704,8 +1682,7 @@ final class ExpressionBinder {
   /**
    * Whether {@code LIST_CONTAINS(list, value)} is a property, or a cast of one, compared with a
    * list literal of at most {@link ConstantListMembership#SHORT_LIST_ELEMENTS} non-null constants
-   * of the value's type. Null elements are left out because {@code LIST_CONTAINS} skips them, while
-   * {@code value = NULL} is null.
+   * of the value's type. A list with a null element is left to {@code LIST_CONTAINS}.
    */
   private static boolean isShortConstantList(BoundExpression list, BoundExpression value) {
     if (!(list instanceof ScalarFunctionExpression creation)
@@ -1902,7 +1879,11 @@ final class ExpressionBinder {
     return switch (overload.nullRule()) {
       case NEVER_NULL -> false;
       case PROPAGATE ->
+          // A membership is null for a list with a null element and no match, a quantifier for
+          // a null body its other bodies do not decide.
           overload.scalarImplementation() == ScalarImplementation.LIST_EXTRACT
+              || overload.scalarImplementation() == ScalarImplementation.LIST_CONTAINS
+              || overload.scalarImplementation().isQuantifier()
               || children.stream().anyMatch(BoundExpression::nullable);
       case THREE_VALUED_AND, THREE_VALUED_OR, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
           throw new IllegalStateException("no list function has null rule " + overload.nullRule());

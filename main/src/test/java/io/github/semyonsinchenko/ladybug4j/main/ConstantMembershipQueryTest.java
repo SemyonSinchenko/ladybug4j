@@ -175,9 +175,9 @@ class ConstantMembershipQueryTest {
             expected(i -> n(i) == null ? null : !three.contains(n(i))),
             rows(connection, "MATCH (p:Person) RETURN NOT p.n IN [1, 2, 3], count(*)"),
             mode.name());
-        // LIST_CONTAINS skips a null element; a comparison with it would be null.
+        // Three-valued membership: no match over a list with a null element is null.
         assertEquals(
-            expected(i -> among(n(i), List.of(1L))),
+            expected(i -> n(i) != null && n(i) == 1L ? Boolean.TRUE : null),
             rows(connection, "MATCH (p:Person) RETURN p.n IN [1, NULL], count(*)"),
             mode.name());
         assertEquals(

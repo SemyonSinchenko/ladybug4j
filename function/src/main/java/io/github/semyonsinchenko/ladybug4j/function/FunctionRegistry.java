@@ -73,7 +73,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change378";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change453";
 
   /**
    * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
@@ -633,8 +633,7 @@ public final class FunctionRegistry {
         LogicalTypeId.STRING,
         ErrorBehavior.NEVER,
         ScalarImplementation.COPY_TEXT);
-    // The regex functions; the internal _REGEXP_REPLACE_RAW is REGEXP_REPLACE with
-    // a pattern that is not a STRING literal, which native compiles without collapsing backslashes.
+    // The regex functions.
     LogicalTypeId text = LogicalTypeId.STRING;
     registerRegex(
         descriptors,
@@ -657,13 +656,6 @@ public final class FunctionRegistry {
         text,
         ErrorBehavior.NEVER,
         ScalarImplementation.REGEXP_REPLACE);
-    registerRegex(
-        descriptors,
-        "_REGEXP_REPLACE_RAW",
-        List.of(List.of(text, text, text, text), List.of(text, text, text)),
-        text,
-        ErrorBehavior.NEVER,
-        ScalarImplementation.REGEXP_REPLACE_RAW);
     registerRegex(
         descriptors,
         "REGEXP_EXTRACT",

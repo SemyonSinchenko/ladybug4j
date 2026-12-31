@@ -37,7 +37,7 @@ public final class RegexFunctions {
       long patternStart,
       int patternLength,
       RegexCache cache) {
-    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, true);
+    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength);
     if (matcher == null) {
       return false;
     }
@@ -60,7 +60,7 @@ public final class RegexFunctions {
       long patternStart,
       int patternLength,
       RegexCache cache) {
-    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, true);
+    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength);
     if (matcher == null) {
       return false;
     }
@@ -70,8 +70,6 @@ public final class RegexFunctions {
 
   /**
    * {@code REGEXP_REPLACE}: RE2's {@code Replace}, or {@code GlobalReplace} when {@code global}.
-   * {@code cypherEscapes} is false for a pattern that is not a {@code STRING} literal, which native
-   * compiles as given; the binder chooses the implementation.
    */
   public static boolean replace(
       MemorySegment data,
@@ -83,12 +81,11 @@ public final class RegexFunctions {
       MemorySegment rewrite,
       long rewriteStart,
       int rewriteLength,
-      boolean cypherEscapes,
       boolean global,
       RegexCache cache,
       ValueWriter out,
       int position) {
-    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, cypherEscapes);
+    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength);
     int groups = matcher == null ? -1 : matcher.groupCount();
     out.beginText();
     // RE2 checks the highest group the rewrite names against the pattern's groups first.
@@ -259,7 +256,7 @@ public final class RegexFunctions {
       ValueWriter out,
       int position,
       ErrorSink errors) {
-    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, true);
+    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength);
     if (!validGroup(matcher, group)) {
       errors.fail();
       return false;
@@ -292,7 +289,7 @@ public final class RegexFunctions {
       ListWriter out,
       int position,
       ErrorSink errors) {
-    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, true);
+    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength);
     if (!validGroup(matcher, group)) {
       errors.fail();
       return false;
@@ -329,7 +326,7 @@ public final class RegexFunctions {
       RegexCache cache,
       ListWriter out,
       int position) {
-    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, true);
+    Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength);
     byte[] subject = matcher == null ? null : cache.bind(matcher, data, start, length);
     out.begin(position);
     int from = 0;

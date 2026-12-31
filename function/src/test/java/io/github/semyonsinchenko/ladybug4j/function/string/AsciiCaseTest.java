@@ -62,4 +62,44 @@ class AsciiCaseTest {
       }
     }
   }
+
+  /**
+   * The word-wise run of single-byte clusters stops at the first CR or non-ASCII byte, whatever
+   * bytes precede it (0x0C, 0x0E and 0x00 neighbour CR in the zero-byte test) or follow it.
+   */
+  @Test
+  void byteClusterRunStopsAtTheFirstCarriageReturnOrNonAsciiByte() {
+    byte[] fillers = {'a', 0x0C, 0x0E, 0x00, 0x0A, 0x7F};
+    byte[] stops = {'\r', (byte) 0xC3, (byte) 0x8D, (byte) 0x80};
+    for (byte filler : fillers) {
+      for (byte stopByte : stops) {
+        for (int length = 0; length <= 24; length++) {
+          for (int stop = 0; stop <= length; stop++) {
+            byte[] bytes = new byte[length + 5];
+            java.util.Arrays.fill(bytes, filler);
+            if (stop < length) {
+              bytes[2 + stop] = stopByte;
+              // Later stops and fillers must not move the first one.
+              for (int later = stop + 1; later < length; later += 3) {
+                bytes[2 + later] = later % 2 == 0 ? (byte) '\r' : (byte) 0x0C;
+              }
+            }
+            // A stop byte just past the range must not shorten the run.
+            bytes[2 + length] = '\r';
+            assertEquals(
+                stop,
+                TextFunctions.byteClusterRun(MemorySegment.ofArray(bytes), 2, 2 + length),
+                "filler "
+                    + filler
+                    + " stop byte "
+                    + stopByte
+                    + " length "
+                    + length
+                    + " stop "
+                    + stop);
+          }
+        }
+      }
+    }
+  }
 }

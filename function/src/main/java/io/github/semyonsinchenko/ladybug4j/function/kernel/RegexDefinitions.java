@@ -7,9 +7,8 @@ import java.lang.foreign.MemorySegment;
 /**
  * The per-value definitions of native's regex functions through {@link RegexFunctions}. Each reads
  * its pattern through the evaluator's {@link RegexCache}; a string result is appended to the
- * batch's {@link ValueWriter}, a list result to its {@link ListWriter}. The {@code Raw}
- * replacements compile a pattern that is not a {@code STRING} literal as given, as native does; the
- * four-argument replacements take the option the binder checked and ignore it.
+ * batch's {@link ValueWriter}, a list result to its {@link ListWriter}. The four-argument
+ * replacement takes the option the binder checked and ignores it.
  */
 public final class RegexDefinitions {
 
@@ -62,7 +61,6 @@ public final class RegexDefinitions {
         rewrite,
         rewriteStart,
         rewriteLength,
-        true,
         false,
         cache,
         out,
@@ -95,70 +93,6 @@ public final class RegexDefinitions {
         rewrite,
         rewriteStart,
         rewriteLength,
-        true,
-        true,
-        cache,
-        out,
-        position);
-  }
-
-  public static boolean replaceRaw(
-      MemorySegment data,
-      long start,
-      int length,
-      MemorySegment pattern,
-      long patternStart,
-      int patternLength,
-      MemorySegment rewrite,
-      long rewriteStart,
-      int rewriteLength,
-      RegexCache cache,
-      ValueWriter out,
-      int position) {
-    return RegexFunctions.replace(
-        data,
-        start,
-        length,
-        pattern,
-        patternStart,
-        patternLength,
-        rewrite,
-        rewriteStart,
-        rewriteLength,
-        false,
-        false,
-        cache,
-        out,
-        position);
-  }
-
-  public static boolean replaceRawGlobal(
-      MemorySegment data,
-      long start,
-      int length,
-      MemorySegment pattern,
-      long patternStart,
-      int patternLength,
-      MemorySegment rewrite,
-      long rewriteStart,
-      int rewriteLength,
-      MemorySegment option,
-      long optionStart,
-      int optionLength,
-      RegexCache cache,
-      ValueWriter out,
-      int position) {
-    return RegexFunctions.replace(
-        data,
-        start,
-        length,
-        pattern,
-        patternStart,
-        patternLength,
-        rewrite,
-        rewriteStart,
-        rewriteLength,
-        false,
         true,
         cache,
         out,

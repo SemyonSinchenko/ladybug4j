@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.apache.arrow.vector.types.pojo.ArrowType;
@@ -137,7 +138,7 @@ class GraphValueCompatibilityTest {
     List<List<String>> actual = rows(through, query, batches);
     assertEquals(want.size(), actual.size(), label);
     if (unordered) {
-      java.util.Comparator<List<String>> text = java.util.Comparator.comparing(Object::toString);
+      java.util.Comparator<List<String>> text = Comparator.comparing(Object::toString);
       want.sort(text);
       actual.sort(text);
     }
@@ -159,7 +160,9 @@ class GraphValueCompatibilityTest {
     List<String> compared = new ArrayList<>();
     for (Object entry : captures) {
       String label = (String) ((Map<?, ?>) entry).get("label");
-      if (label.equals(NATIVE_DIVERGENCE) || label.equals(GQL_ACYCLIC)) {
+      if (label.equals(NATIVE_DIVERGENCE)
+          || label.equals(GQL_ACYCLIC)
+          || label.equals(THREE_VALUED_QUANTIFIERS)) {
         continue;
       }
       try {
@@ -169,7 +172,7 @@ class GraphValueCompatibilityTest {
       }
       compared.add(label);
     }
-    assertEquals(captures.size() - 2, compared.size());
+    assertEquals(captures.size() - 3, compared.size());
     // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
     assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
     assertTrue(
@@ -273,6 +276,57 @@ class GraphValueCompatibilityTest {
   private static final String NATIVE_DIVERGENCE = "with-order-limit-match";
 
   /**
+   * The capture whose quantifiers native counts two-valued: a {@code LIKES} relationship with a
+   * null {@code w} makes {@code r.w > 5} null, which native counts as false (upstream #1769).
+   */
+  private static final String THREE_VALUED_QUANTIFIERS = "path-quantifiers";
+
+  /**
+   * Ladybug4j's quantifiers are three-valued: on a captured path with a null weight and no weight
+   * above 5, where native's {@code ANY} is false and its {@code NONE} true, both are null; every
+   * other cell is native's.
+   */
+  @Test
+  void pathQuantifiersAreNullOverANullWeightWhereNativeCountsItFalse() {
+    Map<?, ?> capture = capture(THREE_VALUED_QUANTIFIERS);
+    List<?> nativeRows =
+        (List<?>)
+            ((Map<?, ?>) MiniJson.parse(ROOT.resolve((String) capture.get("expectedRowsFile"))))
+                .get("rows");
+    List<List<String>> nullWeights =
+        rows(
+            "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p),"
+                + " any(r IN rels(p) WHERE r.w IS NULL)",
+            new int[] {0});
+    List<List<String>> withNullWeight = new ArrayList<>();
+    for (List<String> row : nullWeights) {
+      if (row.get(3).equals("True")) {
+        withNullWeight.add(row.subList(0, 3));
+      }
+    }
+    List<List<String>> want = new ArrayList<>();
+    int changed = 0;
+    for (Object row : nativeRows) {
+      List<String> values = new ArrayList<>();
+      for (Object value : (List<?>) row) {
+        values.add(value.toString());
+      }
+      if (values.get(3).equals("False") && withNullWeight.contains(values.subList(0, 3))) {
+        values.set(3, null);
+        values.set(4, null);
+        changed++;
+      }
+      want.add(values);
+    }
+    assertTrue(changed > 0, "a captured path with a null weight decides nothing");
+    String statement = (String) capture.get("statement");
+    List<List<String>> actual = rows(statement.substring(0, statement.length() - 1), new int[] {0});
+    want.sort(Comparator.comparing(Object::toString));
+    actual.sort(Comparator.comparing(Object::toString));
+    assertEquals(want, actual);
+  }
+
+  /**
    * Ladybug4j returns the correct rows for {@link #NATIVE_DIVERGENCE}: the captured rows whose
    * person is among the first 30, which native's wrong answer contains.
    */
@@ -329,7 +383,7 @@ class GraphValueCompatibilityTest {
       }
     }
     assertEquals(List.of("0,0,2", "0,1000,3"), dropped);
-    java.util.Comparator<List<String>> text = java.util.Comparator.comparing(Object::toString);
+    java.util.Comparator<List<String>> text = Comparator.comparing(Object::toString);
     want.sort(text);
     String statement = (String) capture.get("statement");
     String query = statement.substring(0, statement.length() - 1);
