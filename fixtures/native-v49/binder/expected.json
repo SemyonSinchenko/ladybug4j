@@ -8922,9 +8922,8 @@
     },
     {
       "id": "struct-null-field-compare",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,

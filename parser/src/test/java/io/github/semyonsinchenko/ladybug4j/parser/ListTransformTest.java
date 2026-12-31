@@ -95,6 +95,29 @@ class ListTransformTest {
     assertEquals(end, literal(slice.children().get(2)));
   }
 
+  /**
+   * openCypher binds postfix indexing and slicing tighter than IN, so they apply to IN's list;
+   * native applies them to the result of IN and slices a boolean.
+   */
+  @Test
+  void indexingAndSlicingBindTighterThanIn() {
+    String query = "RETURN 2 IN [1,2][1..2]";
+    ParsedFunctionExpression contains =
+        function(Parsed.returned("2 IN [1,2][1..2]"), "LIST_CONTAINS");
+    ParsedFunctionExpression slice = function(contains.children().get(0), "LIST_SLICE");
+    assertEquals("[1,2][1..2]", slice.rawName());
+    function(slice.children().get(0), "LIST_CREATION");
+    assertEquals(new LiteralValue.Int64Value(2), literal(contains.children().get(1)));
+    assertEquals("2 IN [1,2][1..2]", contains.rawName());
+    assertEquals("2 IN [1,2][1..2]", contains.span().textOf(query));
+
+    ParsedFunctionExpression outer =
+        function(Parsed.returned("2 IN [[1],[2]][2] IN [true]"), "LIST_CONTAINS");
+    ParsedFunctionExpression inner = function(outer.children().get(1), "LIST_CONTAINS");
+    function(inner.children().get(0), "LIST_EXTRACT");
+    function(outer.children().get(0), "LIST_CREATION");
+  }
+
   @Test
   void listOperatorsChainLeftToRight() {
     ParsedFunctionExpression outer = function(Parsed.returned("[[1]][1][1]"), "LIST_EXTRACT");

@@ -18,7 +18,7 @@ Binding SHALL preserve complete LIST, ARRAY, STRUCT, MAP and UNION types (child 
 - **THEN** binding fails with the incompatible-property-type diagnostic rather than discarding type parameters
 
 #### Scenario: A nested cast would be needed
-- **WHEN** `RETURN [{a: 1}, {b: 2}]`, `RETURN {a: NULL} = {a: 1}` or `RETURN {a: 1} = {a: 'x'}` is prepared, or a constructor needs a runtime cast outside the implemented casts
+- **WHEN** `RETURN [{a: 1}, {b: 2}]` or `RETURN {a: 1} = {a: 'x'}` is prepared, or a constructor needs a runtime cast outside the implemented casts (a struct literal with a null field takes the type it meets, binder "Constant struct and string-list literals take the types they meet")
 - **THEN** binding fails with the stable unsupported-cast diagnostic
 
 ### Requirement: Implemented list functions

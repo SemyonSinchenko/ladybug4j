@@ -236,6 +236,19 @@ class ListBindingTest {
     assertEquals(LogicalTypeId.BOOL, types("RETURN [1] < [2]").getFirst().id());
   }
 
+  /**
+   * A constant STRING list meets a UUID list by casting each element, as native casts the list.
+   * Only binding is pinned: no LIST_CONTAINS kernel over UUID elements exists yet, so the run-time
+   * conversion error of an element that is no UUID is not reachable either.
+   */
+  @Test
+  void aConstantStringListCastsElementWiseToUuid() {
+    String uuid = "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'";
+    assertEquals(
+        List.of(LogicalType.BOOL),
+        types("MATCH (p:Person) RETURN UUID(p.firstName) IN [" + uuid + ", NULL]"));
+  }
+
   private static List<BoundExpression> projections(String query) {
     return ((BoundRegularQuery)
             Binder.bind(

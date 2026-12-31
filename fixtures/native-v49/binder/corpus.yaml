@@ -1663,8 +1663,7 @@
   feature: LBJ-binder-unsupported-casts
   query: "MATCH (p:Person) RETURN [{a: p.ID}, {b: 2}]"
 - id: struct-null-field-compare
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}"
 - id: struct-field-type-compare
   intent: unsupported

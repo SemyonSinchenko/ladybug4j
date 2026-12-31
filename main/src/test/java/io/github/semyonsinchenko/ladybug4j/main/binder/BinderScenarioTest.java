@@ -838,11 +838,16 @@ class BinderScenarioTest {
         projection(bind("MATCH (a:Person) RETURN COUNT(*) AS c ORDER BY COUNT(*)"));
     assertEquals(counted.aggregateExpressions().size(), 1);
     assertEquals(counted.projectionExpressions().get(0), counted.orderByExpressions().get(0));
-    // p.firstName reads p, which this projection re-aliases to COUNT(*): its text is not added,
-    // so p resolves to the aggregate and the property lookup fails.
-    assertThrows(
-        BinderException.class,
-        () -> bind("MATCH (p:Person) RETURN p.firstName AS x, COUNT(*) AS p ORDER BY p.firstName"));
+    // A key written as an item's expression is that item, before p resolves to the alias of
+    // COUNT(*); native bound p to the aggregate and failed the property lookup.
+    BoundProjectionBody shadowed =
+        projection(
+            bind("MATCH (p:Person) RETURN p.firstName AS x, COUNT(*) AS p ORDER BY p.firstName"));
+    assertEquals(shadowed.projectionExpressions().get(0), shadowed.orderByExpressions().get(0));
+    // A bare name is the alias first, though an item is written as that name.
+    BoundProjectionBody aliased =
+        projection(bind("UNWIND [3, 1, 2] AS x RETURN x AS y, -x AS x ORDER BY x"));
+    assertEquals(aliased.projectionExpressions().get(1), aliased.orderByExpressions().get(0));
   }
 
   @Test

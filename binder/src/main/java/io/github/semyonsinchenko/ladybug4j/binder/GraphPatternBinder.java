@@ -89,6 +89,12 @@ final class GraphPatternBinder {
   }
 
   private QueryGraphState bindPatternElementIn(PatternElement element, boolean optional) {
+    // A path name already in scope cannot name another path (openCypher's VariableAlreadyBound);
+    // native silently keeps the earlier binding.
+    if (element.pathName().isPresent() && state.scope.contains(element.pathName().get())) {
+      throw new BinderException(
+          BINDER + "Variable " + element.pathName().get() + " already exists.", element.span());
+    }
     QueryGraphState graph = new QueryGraphState();
     NodeState left = bindQueryNode(element.firstNode(), graph, optional);
     List<BoundExpression> nodeAndRels = new ArrayList<>();
