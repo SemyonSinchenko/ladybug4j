@@ -483,6 +483,16 @@ public final class OptimizerContracts {
                 + " preserves results"),
         implemented(
             "optimizer",
+            "NegatedEdgeDensity",
+            "LBJ-optimizer-rule-negated-edge-density",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order estimates a filter"
+                + " NOT(mark) whose mark join's build is one extension without predicates between"
+                + " the join's two key nodes over a node scan as keeping 1 - extensionRate /"
+                + " |neighbour tables| of its input, clamped to [0, 1], instead of native's 0.1;"
+                + " estimates attached to the final plan stay native's; preserves results"),
+        implemented(
+            "optimizer",
             "GreedyJoinOrderBound",
             "LBJ-optimizer-rule-greedy-join-order-bound",
             Set.of(),

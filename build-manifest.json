@@ -3257,6 +3257,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "NegatedEdgeDensity",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-negated-edge-density",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: join order estimates a filter NOT(mark) whose mark join's build is one extension without predicates between the join's two key nodes over a node scan as keeping 1 - extensionRate / |neighbour tables| of its input, clamped to [0, 1], instead of native's 0.1; estimates attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "NotNullAndInequalityShares",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-not-null-and-inequality-shares",

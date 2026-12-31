@@ -354,7 +354,7 @@ The optimizer SHALL remove a distinct whose keys are internal IDs, or primary ke
 - **THEN** the distinct remains and the interpreter returns the reference result, also on graphs where tables share ID values
 
 ### Requirement: Direct relationship count
-A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`, and one non-distinct `SUM` of a non-null integer literal of at most 64 bits or a floating literal over that shape SHALL become `COUNT_REL_TABLE` of an `INT64` row count under a projection of `CASE WHEN count = 0 THEN NULL ELSE CAST(count AS T) * CAST(c AS T) END` with the sum's name and type `T`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`. Recursive extends never qualify; the trace names a declining condition.
+A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`, and one non-distinct `SUM` of a non-null integer literal of at most 64 bits or a floating literal over that shape SHALL become `COUNT_REL_TABLE` of an `INT64` row count under a projection of `CASE WHEN count = 0 THEN NULL ELSE CAST(count AS T) * CAST(c AS T) END` with the sum's name and type `T`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`, matched on the pattern its inner node-ID hash joins, extensions and plain node scans compute in any join order: the mark join's keys `n0` and `n2`, the negated extension over a node scan on one mark side, the edges `n0 - n1 - n2` of the negated relationship and a suffix path from `n2` that touches neither `n0` nor `n1`, not native's one join-tree shape. Recursive extends never qualify; the trace names a declining condition.
 
 #### Scenario: Direct count
 - **WHEN** `MATCH (a:Person)-[k:knows]->(b:Person) RETURN COUNT(*)` is optimized, and the same with a filter on `a`
@@ -371,6 +371,14 @@ A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationshi
 #### Scenario: Anti-edge chain
 - **WHEN** a two-hop chain with a negated closing edge, an internal-ID inequality and a further hop under `COUNT(*)` is optimized, over a graph with a self-loop closing both ends, and then with a filter on the further hop's node
 - **THEN** the first root's input is a `COUNT_ANTI_EDGE_CHAIN` whose count equals the plan without the rewrite, and the second keeps its mark join and `NOT` filter with the trace naming the filter
+
+#### Scenario: Anti-edge chain in any join order
+- **WHEN** the anti-edge chain count is optimized under ten sets of planning statistics that give ten join orders, six with the mark join above every inner join, and run with 1 and 3 workers
+- **THEN** every plan is a `COUNT_ANTI_EDGE_CHAIN` and counts the rows of the plan without the rewrite
+
+#### Scenario: Anti-edge declines in any join order
+- **WHEN** the anti-edge chain with a property filter, with a second negated edge, and with an extension off the chain is optimized under the same ten sets of statistics
+- **THEN** none is a `COUNT_ANTI_EDGE_CHAIN` and each counts the rows of the plan without the rewrite
 
 #### Scenario: Count over a recursive pattern
 - **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) RETURN count(*)` is optimized
@@ -467,7 +475,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedCorrelatedDomains`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `NegatedEdgeDensity`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedCorrelatedDomains`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -927,6 +935,25 @@ The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and
 #### Scenario: Same rows with and without the correction
 - **WHEN** triangles with and without filters and a tag join, a `knows` square and a shared-interest `knows` cycle run over an in-memory graph without the rule and with it at cycle counts 1 and 1e9
 - **THEN** the rows are equal
+
+### Requirement: Negated edge density
+The built-in opt-in rule `NegatedEdgeDensity`, placed before `JoinOrder` and off by default, SHALL change no plan itself and SHALL make the join-order step's estimates give a filter `NOT(mark)` whose mark join's build is one extension without pushed predicates between the join's two key nodes over a node scan (below projections and flattens) the share `1 - extensionRate / n`, clamped to `[0, 1]`, of its input, with `extensionRate` native's rate of that extension and `n` the summed cardinality of its neighbour node's tables, instead of native's 0.1 for a predicate without statistics. Every other filter, the costs, and the estimates attached to the final plan SHALL stay native's. The join-order trace SHALL say that join-order estimates keep one minus a negated edge's pair density. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules` (`NegatedEdgeDensity`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: A negated edge keeps one minus its pair density
+- **WHEN** the planning cardinalities of every enumerated plan of two-hop `knows` paths filtered by `NOT (a)-[:knows]->(c)` are computed over 1,000 persons with 5,000 `knows`, natively and with the correction
+- **THEN** native's are 500 and 2,500 and the corrected ones 4,975 and 24,875
+
+#### Scenario: A negated pattern of several edges keeps native's estimate
+- **WHEN** the same paths filtered by a negated two-hop pattern are estimated natively and with the correction
+- **THEN** the estimates are equal
+
+#### Scenario: The rule changes the plan of the LSQB q8 shape
+- **WHEN** replies tagged with a tag of their parent post that they do not have are optimized over 100 tags, 10,000 posts with three tags each and 10,000 comments with one tag each, with and without the rule
+- **THEN** without the rule the filtered side joins the replies' other tags as a build, with it the mark join is on top, as the test records, and the trace names the correction
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** negated edges between friends of friends, between a friend's and a person's interests, and between filtered friends run over an in-memory graph without the rule, with it, and with it and `DegreeMomentEstimates`, with 1 and 4 workers
+- **THEN** the rows are equal and not empty
 
 ### Requirement: Greedy join-order bound rule
 The built-in opt-in rule `GreedyJoinOrderBound`, placed before `JoinOrder` and off by default, SHALL change no plan itself and SHALL make the join-order step bound the enumeration of each query graph that has at least seven variables (nodes plus relationships) and no recursive relationship, under native's cost model only. A greedy pass SHALL first plan the graph with the same transitions, retention and gates, keeping only the subgraph with the cheapest retained plan at each level from 2 on; the lowest cost of its complete plans is the bound. The exact pass SHALL then drop every candidate whose cost exceeds the bound and SHALL not build a join or extension whose inputs together already cost more than the bound; a subgraph that lost a candidate this way SHALL have its maximum-cost gate opened (it compares with the largest cost), so the gate rejects no candidate the unbounded gate could pass. A bounded pass that leaves no complete plan SHALL be rerun without the bound, and a greedy pass without a complete plan SHALL bound nothing. Pruned candidates SHALL not count as truncation. Under `BatchAndByteJoinCost` or `SemiMaskedJoinCost`, whose costs credit masked shares, the bound SHALL be skipped and the trace SHALL say so. The option is selected through the engine option `optimizer.rules` (`GreedyJoinOrderBound`), the Python `optimizer_rules` list and the session's switched-on rule names.

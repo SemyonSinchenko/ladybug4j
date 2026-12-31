@@ -3160,3 +3160,16 @@ Scope: maintainer laptop, dev container, JDK 25, LDBC SNB SF0.1 built locally fr
 | ic3, ic9, friends-of-friends tags | plan unchanged | plan unchanged |
 
 Plan cache on; noise cell 0.92-1.07. With the plan cache off, after the trial enumeration is reused (noise 0.95-1.07): ic5 without filter 1.50 / 1.45 uncapped, 1.005 / 1.014 masked; is2 0.50 / 0.49 and 0.50 / 0.52; key two-hop 1.33 / 1.52 and 1.005 / 1.06; friends' likers 0.92 / 1.28 and 0.95 / 1.06; friends' forums 0.70 / 0.87 and 1.05 / 0.86; top posts' tags 0.20 and 0.22.
+
+### 414, 415 — anti-edge counts in any join order, negated edge density (2026-12-31)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, matrix plan `gate-414-415-anti-edges-and-negated-density`, LSQB SF1 (`hf-lsqb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms). One tree with both changes; the rule sets differ per cell. Unordered checksums equal in every cell (q8 6,907,213, q9 1,596,153,418, as native). Only q8 and q9 hold a negated pattern in the repository's workloads; `NegatedEdgeDensity` alone changes no plan of LSQB q1-q9 (plans compared on the laptop), so it has no cell of its own.
+
+| Query | workers | default | noise twin | moments | moments + density |
+|---|---|---|---|---|---|
+| q8 | 1 | 8,274 | | 12,636 | 9,105 |
+| q8 | 8 | 1,265 | 1,283 | 2,164 | 1,405 |
+| q9 | 1 | 113.8 | | 114.9 | 114.6 |
+| q9 | 8 | 22.9 | 22.6 | 22.9 | 22.9 |
+
+q9 is the anti-edge count in every cell (414; under moments it was 235x slower in 322's gate). Laptop, same tree, two runs each: q9 under moments 80 ms against about 24 s before 414.

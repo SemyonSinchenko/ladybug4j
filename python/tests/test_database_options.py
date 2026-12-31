@@ -103,6 +103,7 @@ def test_opt_in_optimizer_rules(jvm):
         "SeedDegreeEstimates",
         "DegreeMomentEstimates",
         "ClosureSampleEstimates",
+        "NegatedEdgeDensity",
         "GreedyJoinOrderBound",
         "UncappedCorrelatedDomains",
         "MaskedCorrelatedDomains",

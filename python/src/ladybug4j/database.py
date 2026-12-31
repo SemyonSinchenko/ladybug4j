@@ -75,6 +75,8 @@ class Database:
     ``["ClosureSampleEstimates"]`` chooses the order of joins knowing how often a pattern that
     closes a loop, such as a reply to a post by a friend, really closes; it samples each loop
     once per database, which takes up to a few tenths of a second, and it is experimental.
+    ``["NegatedEdgeDensity"]`` chooses the order of joins knowing that a condition such as
+    ``NOT (a)-[:KNOWS]->(b)`` usually keeps almost every row; it is experimental.
     ``["GreedyJoinOrderBound"]`` prepares queries that match large patterns faster by first
     finding a good join order quickly and then skipping every order that would cost more; it
     normally picks the same order, and on some patterns it makes preparing a little slower; it

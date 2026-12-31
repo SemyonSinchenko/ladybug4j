@@ -39,6 +39,7 @@ public final class OptimizerRules {
           new SeedDegreeEstimates(),
           new DegreeMomentEstimates(),
           new ClosureSampleEstimates(),
+          new NegatedEdgeDensity(),
           new GreedyJoinOrderBound(),
           new UncappedCorrelatedDomains(),
           new MaskedCorrelatedDomains(),
@@ -286,6 +287,10 @@ public final class OptimizerRules {
     if (used.contains("ClosureSampleEstimates")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withCycleCounts());
+    }
+    if (used.contains("NegatedEdgeDensity")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withNegatedEdges());
     }
     if (used.contains("GreedyJoinOrderBound")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {

@@ -144,7 +144,7 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (487 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
+Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (488 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
 
 Ordered on 2026-12-26 (maintainer) around this sequence: A finish the modular core (public SPIs that the built-ins use); B remote storage (byte sources for S3, HDFS and Ozone, with the local source on the same SPI); C a Bolt result sink beside the Arrow one; D a small Bolt server (core plus the Bolt plugin) and multi-client performance and memory budgeting; E the benchmark as a separate project with standard and own workloads, a newer native release, and the gaps they find; F a competitor matrix at SF 0.1, 1 and 10; G further formats (Parquet, GraphAr, icebug-disk, Lance) and types.
 
@@ -202,7 +202,6 @@ Small-fix batch for a parallel worktree (maintainer's request, 2026-12-30): smal
 
 The batch does not change `codegen` stage selection, the `benchmark` module or the `benchmark/perf-harness` spec, which the codegen block changes.
 
-- From change 322 (2026-12-28): `414-match-anti-edge-count-chains-in-any-join-order` (lsqb-q9 under `DegreeMomentEstimates`), `415-estimate-negated-patterns-from-edge-density` (lsqb-q8 under `DegreeMomentEstimates`).
 - From change 420 (2026-12-28): `422-fuse-string-results-of-case-and-coalesce` (custom/boolean b2, b4, b5).
 - From change 417 (2026-12-28): `423-seed-primary-key-chains-from-carried-values` (ic6, ic12).
 - From change 418 (2026-12-28): `424-join-and-compare-collected-nodes-by-id` (the rest of ic5).
@@ -223,6 +222,7 @@ The batch does not change `codegen` stage selection, the `benchmark` module or t
 - From change 451 (2026-12-30): `480-skip-joins-over-empty-results` (a later part joined over a folded empty result still runs its build side).
 - From change 459 (2026-12-31): `483-run-several-statements-in-one-query` (native runs several statements in one query text; Ladybug4j rejects them with `LBJ-main-multi-statement`).
 - From change 409 (2026-12-31): `486-gate-masked-correlated-domains-on-the-corpus` (the rule is on by default without a gate; the 23 corpus queries 405 changed, laptop SF0.1 and AWS SF1; keep the default or not, threshold, the fate of `UncappedCorrelatedDomains`).
+- From change 415 (2026-12-31): `487-sample-negated-edge-shares` (lsqb-q8 under `DegreeMomentEstimates` and `NegatedEdgeDensity` is still 1.11x the default; its negated edge keeps 0.83, not independence's 0.9999).
 - From change 444 (2026-12-30): `478-reach-the-warm-rule-within-few-cold-executions` (compute stages stay interpreted for more than 20 cold executions under the 1,500-run warm rule; codegen block, may be stacked with 411-N).
 - From the gate of 411-17 (2026-12-30): `446-choose-narrow-integer-predicate-kernels-at-eight-workers` (i8/u8 filters lose the generated kernel's 8-worker win).
 - From the audit of upstream LadybugDB issues against ladybug4j (2026-12-30): `448-fix-optional-match-over-bound-nodes`, `452-evaluate-correlated-subqueries-only-for-undecided-rows`, `454-fix-temporal-parsing-casts-and-date-parts`, `455-hash-wide-keys-well-and-probe-constant-in-lists`, `456-plan-key-lookups-and-expression-equi-joins`, `457-estimate-skewed-cast-and-mixed-unit-ranges-and-left-joins`.

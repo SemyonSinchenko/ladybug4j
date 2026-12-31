@@ -270,6 +270,7 @@ class ClientSessionOpenOptionsTest {
           "SeedDegreeEstimates",
           "DegreeMomentEstimates",
           "ClosureSampleEstimates",
+          "NegatedEdgeDensity",
           "GreedyJoinOrderBound",
           "UncappedCorrelatedDomains",
           "MaskedCorrelatedDomains",

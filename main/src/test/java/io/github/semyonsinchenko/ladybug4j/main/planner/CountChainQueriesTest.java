@@ -4,11 +4,13 @@ import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.pr
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -20,9 +22,15 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.PrimaryKeyIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
@@ -38,9 +46,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -358,6 +369,140 @@ class CountChainQueriesTest {
       assertEquals(reference, count(antiStorage, rewritten.plan(), threads), cypher);
     }
     return reference;
+  }
+
+  /**
+   * Planning statistics for {@link #antiTables} that steer join order: {@code p} persons and {@code
+   * t} tags, {@code k} and {@code i} relationships, maximum degrees ten times the average.
+   * Execution reads the tables, so the counts stay those of the graph.
+   */
+  private static PlannerStatistics antiStatistics(
+      InMemoryStorage storage, long p, long t, long k, long i) {
+    Catalog catalog = storage.catalog().catalog();
+    long person = catalog.tableByName("P").oid().value();
+    long tag = catalog.tableByName("T").oid().value();
+    long knows = catalog.tableByName("K").oid().value();
+    long interest = catalog.tableByName("I").oid().value();
+    long knowsMax = Math.max(1, k / p * 10);
+    long interestMax = Math.max(1, i / p * 10);
+    return new PlannerStatistics(
+        1,
+        Map.of(
+            person, nodeStatistics(person, p),
+            tag, nodeStatistics(tag, t)),
+        Map.of(
+            knows,
+            new RelGroupStatistics(
+                knows,
+                Optional.of(new DirectionStatistics(k, p, knowsMax)),
+                Optional.of(new DirectionStatistics(k, p, knowsMax)),
+                StatisticsSource.NATIVE),
+            interest,
+            new RelGroupStatistics(
+                interest,
+                Optional.of(new DirectionStatistics(i, p, interestMax)),
+                Optional.of(new DirectionStatistics(i, t, interestMax)),
+                StatisticsSource.NATIVE)));
+  }
+
+  private static NodeTableStatistics nodeStatistics(long table, long cardinality) {
+    return new NodeTableStatistics(
+        table,
+        cardinality,
+        Map.of(),
+        Map.of(),
+        PrimaryKeyIndex.of(IndexAccessMode.NATIVE),
+        StatisticsSource.NATIVE);
+  }
+
+  /**
+   * Persons, tags, friendships and interests that give ten join orders of {@link #Q9}: with the
+   * mark join on top of the inner joins (six orders, which native's shape match declines) and under
+   * an inner join on {@code p3} (four).
+   */
+  private static final long[][] JOIN_ORDER_STATISTICS = {
+    {1000, 1, 10000, 1},
+    {10, 100, 10000, 1000},
+    {1000, 100000, 10, 1},
+    {10, 1, 10000, 1000},
+    {1000, 1, 10, 10000000},
+    {10, 1, 10000, 1},
+    {1000, 1, 10, 1000},
+    {10, 1, 10, 1000},
+    {10, 1, 10, 1},
+    {1000, 1, 10000, 10000000}
+  };
+
+  @Test
+  void anAntiEdgeChainIsRewrittenInEveryJoinOrder() {
+    Set<String> orders = new HashSet<>();
+    int markOnTop = 0;
+    try (InMemoryTables antiTables = antiTables(KNOWS, INTERESTS, 5)) {
+      InMemoryStorage antiStorage = InMemoryStorage.of(antiTables);
+      long reference =
+          count(
+              antiStorage,
+              optimize(
+                      antiStorage,
+                      InMemoryStatistics.of(antiStorage),
+                      Q9 + " RETURN count(*)",
+                      false)
+                  .plan(),
+              1);
+      assertEquals(5, reference);
+      for (long[] sizes : JOIN_ORDER_STATISTICS) {
+        PlannerStatistics statistics =
+            antiStatistics(antiStorage, sizes[0], sizes[1], sizes[2], sizes[3]);
+        LogicalPlan plain =
+            optimize(antiStorage, statistics, Q9 + " RETURN count(*)", false).plan();
+        orders.add(plain.encodeJoin());
+        if (plain.encodeJoin().startsWith("Filter()Filter()HJ(p1._ID,p3._ID)")) {
+          markOnTop++;
+        }
+        OptimizedPlan rewritten = optimize(antiStorage, statistics, Q9 + " RETURN count(*)", true);
+        assertEquals(
+            LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN,
+            countInput(rewritten.plan()).type(),
+            plain.encodeJoin() + "\n" + rewritten.trace().render());
+        for (int threads : new int[] {1, 3}) {
+          assertEquals(
+              reference, count(antiStorage, rewritten.plan(), threads), plain.encodeJoin());
+        }
+      }
+    }
+    assertEquals(JOIN_ORDER_STATISTICS.length, orders.size(), orders.toString());
+    assertEquals(6, markOnTop, orders.toString());
+  }
+
+  @Test
+  void anAntiEdgeChainDeclinesInEveryJoinOrder() {
+    List<String> declined =
+        List.of(
+            // A property filter.
+            Q9 + " AND t.id > 0 RETURN count(*)",
+            // A second mark.
+            Q9 + " AND NOT (p3)-[:K]->(p1) RETURN count(*)",
+            // An extension outside the chain.
+            "MATCH (p1:P)-[:K]->(p2:P)-[:K]->(p3:P)-[:I]->(t:T), (p2)-[:I]->(u:T)"
+                + " WHERE NOT (p1)-[:K]->(p3) AND id(p1) <> id(p3) RETURN count(*)");
+    try (InMemoryTables antiTables = antiTables(KNOWS, INTERESTS, 5)) {
+      InMemoryStorage antiStorage = InMemoryStorage.of(antiTables);
+      for (long[] sizes : JOIN_ORDER_STATISTICS) {
+        PlannerStatistics statistics =
+            antiStatistics(antiStorage, sizes[0], sizes[1], sizes[2], sizes[3]);
+        for (String cypher : declined) {
+          OptimizedPlan optimized = optimize(antiStorage, statistics, cypher, true);
+          assertNotEquals(
+              LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN,
+              countInput(optimized.plan()).type(),
+              cypher + "\n" + optimized.trace().render());
+          assertEquals(
+              count(antiStorage, optimize(antiStorage, statistics, cypher, false).plan(), 1),
+              count(antiStorage, optimized.plan(), 1),
+              cypher);
+        }
+      }
+    }
   }
 
   @Test

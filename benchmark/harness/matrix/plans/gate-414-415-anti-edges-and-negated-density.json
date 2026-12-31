@@ -1,0 +1,95 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-414-415-anti-edges-and-negated-density",
+ "description": "Changes 414 and 415 on the only LSQB queries with a negated pattern: q9 under DegreeMomentEstimates, whose join order the anti-edge count rewrite now matches in any shape (414), against the default, whose plan is the same rewrite; q8 under DegreeMomentEstimates with and without NegatedEdgeDensity (415), the only plan the rule changes in the repository's workloads (with the rule alone q8 keeps the default plan). 1 and 8 workers, adaptive, a noise twin of the default at 8 workers, 4 rounds interleaved.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "40s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "40s",
+  "forkTimeout": "900s"
+ },
+ "jvmArgs": [
+  "--add-opens=java.base/java.nio=ALL-UNNAMED"
+ ],
+ "workloads": {
+  "lsqb": {
+   "dataset": "hf-lsqb-sf1",
+   "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json",
+   "select": [
+    "lsqb-q8",
+    "lsqb-q9"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "moments",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "moments-density",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates,NegatedEdgeDensity"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "noise"
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments-density",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates,NegatedEdgeDensity"
+   }
+  }
+ ]
+}
