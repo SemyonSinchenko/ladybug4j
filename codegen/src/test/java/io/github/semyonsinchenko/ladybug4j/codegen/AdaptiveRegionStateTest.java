@@ -186,6 +186,53 @@ class AdaptiveRegionStateTest {
     }
   }
 
+  /** The warm-up runs of four one-batch morsels over a cold stage whose key spent one second. */
+  private static long warmUpRunsOfFourMorsels(CodegenOptions options) {
+    ExpressionStageRegion region = passingFilter();
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      adaptive.finished(outcome(compiled), 0, StageCache.Status.MISS);
+      // Earlier executions' interpreted time: a warm-up share of 250 s. The harness measures with
+      // the system clock, so the share is far more than the quanta need: under the share rule the
+      // boundary stops because the class is warm, however slow a loaded machine runs them.
+      adaptive.demand().addNanos(1_000_000_000_000L);
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state =
+          stage.createLocalState(bench.worker(), passingMorsels(bench, 4, pull -> {}));
+      try {
+        int produced = 0;
+        while (state.getNextTuple()) {
+          produced++;
+        }
+        assertEquals(4, produced);
+        return bench.worker().profile().get(QueryProfile.Metric.WARMUP_RUNS, 1);
+      } finally {
+        state.close();
+      }
+    }
+  }
+
+  /**
+   * One quantum per boundary under the runs rule; under the share rule, the default, a boundary
+   * spends the share that earlier executions' interpreted time bought.
+   */
+  @Test
+  void theShareRuleSpendsTheCarriedShareAtOneBoundary() {
+    assertEquals(CodegenOptions.WarmUp.SHARE, CodegenOptions.defaults().warmUp());
+    long runs = warmUpRunsOfFourMorsels(adaptive().withWarmUp(CodegenOptions.WarmUp.RUNS));
+    assertTrue(runs > 0 && runs <= 4 * 64, "one quantum per boundary: " + runs);
+    long share = warmUpRunsOfFourMorsels(adaptive());
+    assertTrue(share > 4 * 64, "quanta until warm or the share is spent: " + share);
+  }
+
   /** A warm stage that measures slower than the interpreter hands the next morsel back. */
   @Test
   void aSlowerGeneratedPathSwitchesBackAtTheNextMorsel() {

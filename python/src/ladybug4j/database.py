@@ -95,10 +95,10 @@ class Database:
     queries slightly slower. ``["ToOneExtensionCosts"]``, used with it, also lets the query start
     from the other end of such a step; it pays on some queries and makes others several times
     slower, so it is experimental.
-    ``spill_dir`` is a directory for temporary files that queries may write when they need
-    more memory than allowed; it is created if missing, and without it such a query fails.
-    ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,
-    and needs ``spill_dir``. Invalid values raise ``LBJ-python-invalid-argument`` before
+    ``work_dir`` is a directory for temporary files that queries may write when they need
+    more memory than allowed; it is created if missing. Without it such a query fails.
+    ``max_spill`` limits the disk space of the temporary files, as bytes or a size such as
+    ``"4G"``, and needs ``work_dir``. Invalid values raise ``LBJ-python-invalid-argument`` before
     anything opens. The database's memory budget is the data budget of the process
     memory limit (see :func:`ladybug4j.start`), and all databases of the process share it:
     together they never use more. ``memory_status`` shows how much of it is in use.
@@ -117,7 +117,7 @@ class Database:
         codegen: str | None = None,
         optimizer_rules: list[str] | None = None,
         disabled_optimizer_rules: list[str] | None = None,
-        spill_dir: str | os.PathLike[str] | None = None,
+        work_dir: str | os.PathLike[str] | None = None,
         max_spill: int | str | None = None,
     ) -> None:
         if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1):
@@ -137,7 +137,7 @@ class Database:
                     "LBJ-python-invalid-argument",
                     f"optimizer rule {name!r} is both in optimizer_rules and disabled_optimizer_rules",
                 )
-        spill_path, spill_quota = _spill_options(spill_dir, max_spill)
+        work_path, spill_quota = _work_options(work_dir, max_spill)
         self._path = os.fspath(path)
         self._lock = threading.Lock()
         self._connections: weakref.WeakSet[object] = weakref.WeakSet()
@@ -156,7 +156,7 @@ class Database:
             codegen.upper() if codegen is not None else _bridge.default_codegen_mode(),
             rules,
             disabled,
-            spill_path,
+            work_path,
             spill_quota,
         )
         _jvm.register_database(self)
@@ -187,7 +187,7 @@ class Database:
         ``shared``, the memory all databases of the process share, ``POOL``
         rows each memory pool, such as ``CLIENT_RESULTS`` for results not yet released,
         ``HOLDER`` rows what holds memory in a pool, ``SPILL`` rows the temporary files of
-        queries that needed more memory than allowed (named ``off`` without ``spill_dir``),
+        queries that needed more memory than allowed (named ``off`` without ``work_dir``),
         and ``QUERY`` rows the memory of each running query. The table stays valid after the database
         is closed. Raises ``LBJ-python-database-closed`` on a closed database.
         """
@@ -259,25 +259,26 @@ class Database:
         return f"Database({self._path!r}, {state})"
 
 
-def _spill_options(
-    spill_dir: str | os.PathLike[str] | None, max_spill: int | str | None
+def _work_options(
+    work_dir: str | os.PathLike[str] | None, max_spill: int | str | None
 ) -> tuple[str, int]:
-    """The absolute spill directory (empty for none) and the quota in bytes (0 for none)."""
-    if max_spill is not None and spill_dir is None:
+    """The absolute work directory (empty for none) and the spill quota in bytes (0 for none)."""
+    if max_spill is not None and work_dir is None:
         raise Ladybug4jError(
-            "LBJ-python-invalid-argument", "max_spill needs spill_dir: it limits that directory"
+            "LBJ-python-invalid-argument",
+            "max_spill needs work_dir: it limits the temporary files written there",
         )
-    if spill_dir is None:
+    if work_dir is None:
         return "", 0
     try:
-        path = os.path.abspath(os.fspath(spill_dir))
+        path = os.path.abspath(os.fspath(work_dir))
     except TypeError:
         raise Ladybug4jError(
-            "LBJ-python-invalid-argument", f"spill_dir must be a path, got {spill_dir!r}"
+            "LBJ-python-invalid-argument", f"work_dir must be a path, got {work_dir!r}"
         ) from None
     if os.path.exists(path) and not os.path.isdir(path):
         raise Ladybug4jError(
-            "LBJ-python-invalid-argument", f"spill_dir {path} exists and is not a directory"
+            "LBJ-python-invalid-argument", f"work_dir {path} exists and is not a directory"
         )
     if max_spill is None:
         return path, 0

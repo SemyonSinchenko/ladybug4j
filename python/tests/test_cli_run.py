@@ -118,11 +118,12 @@ def test_an_option_error_starts_no_jvm(tmp_path):
     assert not (tmp_path / "logs").exists()
 
 
-def test_spill_options_reach_the_database_and_leave_no_file(tmp_path):
-    spill = tmp_path / "spill" / "created"
-    out = succeeded(ladybug4j_command(tmp_path, "-c", SMOKE_QUERY, "--spill-dir", str(spill), "--max-spill", "1G"))
+def test_work_dir_options_reach_the_database_and_leave_no_spill_file(tmp_path):
+    work = tmp_path / "work" / "created"
+    spill = work / "spill"
+    out = succeeded(ladybug4j_command(tmp_path, "-c", SMOKE_QUERY, "--work-dir", str(work), "--max-spill", "1G"))
     assert out.decode("utf-8") == SMOKE_TABLE
-    # The engine created the directory when the database opened and removed its files at close.
+    # The engine created the spill directory when the database opened and removed its files at close.
     assert spill.is_dir() and list(spill.iterdir()) == []
     [log] = (tmp_path / "logs").glob("*/python.log")
     assert "no effect" not in log.read_text(encoding="utf-8")

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
+import java.nio.file.Path;
 
 /**
  * The optional {@code codegen} module ({@link OptionalModule#CODEGEN}): {@code main} reaches it
@@ -21,8 +22,11 @@ final class CodegenSupport {
     return AVAILABLE ? CodegenOptions.defaults() : null;
   }
 
-  /** The stage backend of {@code options}; the interpreter for {@code null}. */
-  static StageBackend backend(CodegenOptions options) {
-    return options == null ? StageBackend.INTERPRETER : new CodegenBackend(options);
+  /**
+   * The stage backend of {@code options}, keeping its stage profile under {@code profiles} ({@code
+   * null}: in memory only); the interpreter for {@code null} options.
+   */
+  static StageBackend backend(CodegenOptions options, Path profiles) {
+    return options == null ? StageBackend.INTERPRETER : new CodegenBackend(options, profiles);
   }
 }

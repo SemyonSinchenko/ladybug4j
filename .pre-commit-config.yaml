@@ -34,3 +34,14 @@ repos:
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: [--fix=no]
+
+  # Every binary file in the index is pinned in binary-files.sha256: a new or changed binary
+  # fails the commit until the list is updated (`make binary-files`), so it shows in the diff.
+  - repo: local
+    hooks:
+      - id: binary-files
+        name: binary files match binary-files.sha256
+        entry: python3 tools/check_binary_files.py
+        language: system
+        pass_filenames: false
+        always_run: true

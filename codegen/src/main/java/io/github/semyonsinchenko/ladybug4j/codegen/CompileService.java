@@ -58,6 +58,7 @@ final class CompileService {
   private final StageCache cache;
   private final CodegenOptions options;
   private final ThreadPoolExecutor executor;
+  private final Runnable afterCompile;
   private final Object lock = new Object();
   private final Map<StageCacheKey, Request> requests = new HashMap<>();
   private volatile boolean closed;
@@ -66,8 +67,17 @@ final class CompileService {
   private volatile java.util.function.LongSupplier clock = System::nanoTime;
 
   CompileService(StageCache cache, CodegenOptions options) {
+    this(cache, options, () -> {});
+  }
+
+  /**
+   * A service whose compile threads run {@code afterCompile} after each compilation; the backend
+   * writes its stage profile there when a write is due, never on a query worker.
+   */
+  CompileService(StageCache cache, CodegenOptions options, Runnable afterCompile) {
     this.cache = cache;
     this.options = options;
+    this.afterCompile = afterCompile;
     this.executor =
         new ThreadPoolExecutor(
             options.compileThreads(),
@@ -382,6 +392,7 @@ final class CompileService {
           event.commit();
         }
       }
+      afterCompile.run();
     }
   }
 

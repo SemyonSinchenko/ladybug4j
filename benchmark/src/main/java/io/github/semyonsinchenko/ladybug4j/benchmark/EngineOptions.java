@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
-import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyOptions;
+import io.github.semyonsinchenko.ladybug4j.main.WorkDirectory;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.nio.file.Path;
@@ -34,12 +34,15 @@ final class EngineOptions {
           "aggregate.directorySlots",
           "codegen.tieredThreshold",
           "codegen.adaptiveTimeBudgetMillis",
+          "codegen.warmUp",
+          "codegen.stageSeed",
           "codegen.vectorFlavors",
           "scheduler.rowsPerWorker",
           "scheduler.splitEveryNodeTable",
           "execution.vectorCapacity",
           "database.exclusiveReads",
-          "spill.directory",
+          "work.directory",
+          "work.stageProfiles",
           "adjacency.temporal",
           "graph.timeRespecting.sourceBatch",
           "graph.timeRespecting.resultForms",
@@ -82,6 +85,11 @@ final class EngineOptions {
         throw new IllegalArgumentException(
             "--engine-option " + name + "=" + value + " is invalid: " + invalid.getMessage());
       }
+    }
+    // Stage profiles live in the work directory.
+    if (booleanValue(options.getOrDefault("work.stageProfiles", "false"))
+        && !options.containsKey("work.directory")) {
+      throw new IllegalArgumentException("--engine-option work.stageProfiles needs work.directory");
     }
     return options;
   }
@@ -127,6 +135,8 @@ final class EngineOptions {
                             .SCALAR_FLAVORS);
         case "codegen.adaptiveTimeBudgetMillis" ->
             codegen = codegen.withAdaptiveTimeBudget(java.time.Duration.ofMillis(longValue(value)));
+        case "codegen.stageSeed" -> codegen = codegen.withStageSeed(booleanValue(value));
+        case "codegen.warmUp" -> codegen = codegen.withWarmUp(warmUp(value));
         case "scheduler.rowsPerWorker" -> execution = execution.withRowsPerWorker(intValue(value));
         case "scheduler.splitEveryNodeTable" ->
             execution = execution.withSplitEveryNodeTable(booleanValue(value));
@@ -134,7 +144,8 @@ final class EngineOptions {
             execution = execution.withVectorCapacity(intValue(value));
         // Applied after the loop: database options, not execution options.
         case "database.exclusiveReads" -> booleanValue(value);
-        case "spill.directory" -> spillDirectory(value);
+        case "work.directory" -> workDirectory(value);
+        case "work.stageProfiles" -> booleanValue(value);
         case "adjacency.temporal" -> temporalAdjacency(value);
         // Collected first and checked together after the loop, so their order does not matter.
         case "graph.timeRespecting.sourceBatch" ->
@@ -163,10 +174,13 @@ final class EngineOptions {
         .withExecution(execution.withTimeRespecting(timeRespecting))
         .withCodegen(codegen)
         .withExclusiveReads(exclusiveReads(set))
-        .withSpill(
-            set.containsKey("spill.directory")
-                ? new SpillOptions(spillDirectory(set.get("spill.directory")), 0)
-                : options.spill())
+        .withWork(
+            set.containsKey("work.directory")
+                ? new WorkDirectory(
+                    workDirectory(set.get("work.directory")),
+                    0,
+                    booleanValue(set.getOrDefault("work.stageProfiles", "false")))
+                : options.work())
         .withOptimizerRules(
             set.containsKey("optimizer.rules") || set.containsKey("optimizer.disabledRules")
                 ? optimizerRules(
@@ -235,19 +249,22 @@ final class EngineOptions {
         dominance == null ? dominanceDefault : booleanValue(dominance));
   }
 
-  /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */
   /**
-   * The spill directory of {@code spill.directory}: an absolute path, with no quota beyond the file
-   * system's space. The database creates and cleans its own subdirectory there at open.
+   * The work directory of {@code work.directory}: an absolute path, with no spill quota beyond the
+   * file system's space. The database spills under its {@code spill/} subdirectory, creating and
+   * cleaning its own directory there at open; with {@code work.stageProfiles=true} it also keeps
+   * stage profiles under {@code stage-profiles/}, shared by every fork that names the same
+   * directory.
    */
-  private static Path spillDirectory(String value) {
+  private static Path workDirectory(String value) {
     Path directory = Path.of(value);
     if (!directory.isAbsolute()) {
-      throw new IllegalArgumentException("the spill directory must be an absolute path: " + value);
+      throw new IllegalArgumentException("the work directory must be an absolute path: " + value);
     }
     return directory;
   }
 
+  /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */
   private static boolean exclusiveReads(Map<String, String> values) {
     String value = values.get("database.exclusiveReads");
     return value != null && booleanValue(value);
@@ -306,7 +323,9 @@ final class EngineOptions {
         codegen.fault(),
         codegen.adaptiveTimeBudget(),
         codegen.compileThreads(),
-        codegen.compileQueueCapacity());
+        codegen.compileQueueCapacity(),
+        codegen.warmUp(),
+        codegen.stageSeed());
   }
 
   private static long longValue(String value) {
@@ -330,6 +349,14 @@ final class EngineOptions {
       case "true" -> true;
       case "false" -> false;
       default -> throw new IllegalArgumentException("'" + value + "' is not true or false");
+    };
+  }
+
+  private static CodegenOptions.WarmUp warmUp(String value) {
+    return switch (value.toLowerCase(Locale.ROOT)) {
+      case "runs" -> CodegenOptions.WarmUp.RUNS;
+      case "share" -> CodegenOptions.WarmUp.SHARE;
+      default -> throw new IllegalArgumentException("'" + value + "' is not runs or share");
     };
   }
 }

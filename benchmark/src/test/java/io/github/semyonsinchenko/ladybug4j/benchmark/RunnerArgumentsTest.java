@@ -412,12 +412,15 @@ class RunnerArgumentsTest {
           Map.entry("aggregate.directorySlots", List.of("1024", "1000")),
           Map.entry("codegen.tieredThreshold", List.of("10", "-1")),
           Map.entry("codegen.adaptiveTimeBudgetMillis", List.of("500", "-1")),
+          Map.entry("codegen.warmUp", List.of("runs", "work")),
+          Map.entry("codegen.stageSeed", List.of("false", "never")),
           Map.entry("codegen.vectorFlavors", List.of("false", "maybe")),
           Map.entry("scheduler.rowsPerWorker", List.of("8", "0")),
           Map.entry("scheduler.splitEveryNodeTable", List.of("true", "maybe")),
           Map.entry("execution.vectorCapacity", List.of("16384", "3000")),
           Map.entry("database.exclusiveReads", List.of("true", "yes")),
-          Map.entry("spill.directory", List.of("/tmp/ladybug4j-spill", "relative/spill")),
+          Map.entry("work.directory", List.of("/tmp/ladybug4j-work", "relative/work")),
+          Map.entry("work.stageProfiles", List.of("true", "maybe")),
           Map.entry("adjacency.temporal", List.of("eager:knows.ts,knows.since", "on")),
           Map.entry("graph.timeRespecting.sourceBatch", List.of("1", "-1")),
           Map.entry("graph.timeRespecting.resultForms", List.of("false", "maybe")),
@@ -438,6 +441,26 @@ class RunnerArgumentsTest {
     RunnerOptions options = RunnerOptions.parse(args.toArray(String[]::new), directory, "stamp");
     assertEquals(EngineOptions.NAMES, List.copyOf(options.engineOptions().keySet()));
     assertEquals("1048576", options.engineOptions().get("region.chunkBytes"));
+  }
+
+  @Test
+  void stageProfilesWithoutAWorkDirectoryAreRejected() throws IOException {
+    IllegalArgumentException failure =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunnerOptions.parse(
+                    new String[] {
+                      "--db",
+                      db(),
+                      "--queries",
+                      validQueries().toString(),
+                      "--engine-option",
+                      "work.stageProfiles=true"
+                    },
+                    directory,
+                    "stamp"));
+    assertTrue(failure.getMessage().contains("needs work.directory"), failure.getMessage());
   }
 
   @Test

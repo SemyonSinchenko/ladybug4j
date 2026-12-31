@@ -46,9 +46,10 @@ import java.util.Map;
  *       <td>none</td></tr>
  *   <tr><td>{@code disabled_optimizer_rules}</td><td>comma-separated rules to switch off</td>
  *       <td>none</td></tr>
- *   <tr><td>{@code spill_directory}</td><td>where large queries may write temporary files</td>
- *       <td>no spilling</td></tr>
- *   <tr><td>{@code max_spill_bytes}</td><td>disk quota for temporary files; {@code 0} for none</td>
+ *   <tr><td>{@code work_dir}</td><td>a directory for temporary files of large queries</td>
+ *       <td>none: no temporary files</td></tr>
+ *   <tr><td>{@code max_spill_bytes}</td><td>disk quota for temporary files; {@code 0} for none; needs
+ *       {@code work_dir}</td>
  *       <td>{@code 0}</td></tr>
  *   <tr><td>{@code exclusive_reads}</td><td>{@code true} when no other process changes the files
  *       while the database is open</td><td>{@code false}</td></tr>
@@ -79,7 +80,7 @@ public final class DatabaseOptions {
     CODEGEN(Kind.TEXT),
     OPTIMIZER_RULES(Kind.TEXT),
     DISABLED_OPTIMIZER_RULES(Kind.TEXT),
-    SPILL_DIRECTORY(Kind.TEXT),
+    WORK_DIR(Kind.TEXT),
     MAX_SPILL_BYTES(Kind.LONG),
     EXCLUSIVE_READS(Kind.BOOLEAN),
     DISCOVER_PLUGINS(Kind.BOOLEAN),
@@ -349,12 +350,15 @@ public final class DatabaseOptions {
     return with(Key.THREADS.text(), Integer.toString(threads));
   }
 
-  /** A copy that lets large queries write temporary files to {@code directory}. */
-  public DatabaseOptions withSpillDirectory(Path directory) {
+  /**
+   * A copy that lets large queries write temporary files to {@code directory} and keeps query
+   * statistics there between runs.
+   */
+  public DatabaseOptions withWorkDirectory(Path directory) {
     if (directory == null) {
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "spill directory is null");
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "work directory is null");
     }
-    return with(Key.SPILL_DIRECTORY.text(), directory.toString());
+    return with(Key.WORK_DIR.text(), directory.toString());
   }
 
   /** The settings given so far, by key, in the order they were first set. */
@@ -409,7 +413,7 @@ public final class DatabaseOptions {
             settings.getOrDefault(Key.CODEGEN.text(), OpenOptions.defaultCodegenMode()),
             names(Key.OPTIMIZER_RULES),
             names(Key.DISABLED_OPTIMIZER_RULES),
-            settings.getOrDefault(Key.SPILL_DIRECTORY.text(), ""),
+            settings.getOrDefault(Key.WORK_DIR.text(), ""),
             longOr(Key.MAX_SPILL_BYTES, 0));
     try {
       if (settings.containsKey(Key.QUERY_MEMORY_LIMIT_BYTES.text())) {

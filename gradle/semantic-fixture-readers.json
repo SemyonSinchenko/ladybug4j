@@ -355,6 +355,21 @@
       "reason": "Database code generation hooks, PreparedStatement status and report, the compile cache across connections, interrupt and memory status (reclassified from D8 migrate during apply)"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.StageSeedGenerator",
+      "storage": "api-over-file",
+      "reason": "Writes the stage seed: prepares the LDBC queries and shapes over the benchmark-small fixture database, whose plans decide the stage keys"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.StageSeedTest",
+      "storage": "api-over-file",
+      "reason": "Checks the committed stage seed against the workload over the benchmark-small fixture database, and a seeded key's first execution"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.StageProfileDatabaseTest",
+      "storage": "api-over-file",
+      "reason": "Stage profiles across database processes: a work directory reopened by a second Database over the same file database, with CodegenModesTest's measured statement"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.CodegenParametersTest",
       "storage": "api-over-file",
       "reason": "Connection parameters under database code generation options"

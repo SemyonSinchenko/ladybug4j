@@ -4223,7 +4223,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-python-cli",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; --spill-dir and --max-spill set the database's spill directory and quota"
+      "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; --work-dir and --max-spill set the database's work directory and spill quota"
     },
     {
       "area": "python",

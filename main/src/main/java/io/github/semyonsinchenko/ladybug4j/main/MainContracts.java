@@ -522,7 +522,7 @@ public final class MainContracts {
               + " in the native one-line form in table and csv, as objects in json), minimal REPL,"
               + " --tui with"
               + " --max-rows, and the ladybug4j-tui console script with the same options;"
-              + " --spill-dir and --max-spill set the database's spill directory and quota");
+              + " --work-dir and --max-spill set the database's work directory and spill quota");
 
   /** The Textual terminal interface of the Python package, built on its public API only. */
   public static final SupportEntry PYTHON_TUI =

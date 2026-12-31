@@ -71,22 +71,22 @@ def _one_of(flag: str, choices: Sequence[str]) -> Callable[[str], str]:
     return parse
 
 
-def _spill_directory(text: str) -> Path:
+def _work_directory(text: str) -> Path:
     """An existing writable directory, or a missing one whose nearest existing ancestor is a
     writable directory; nothing is created."""
     path = Path(text).absolute()
     if path.exists():
         if not path.is_dir():
-            raise _invalid(f"--spill-dir {path} exists and is not a directory")
+            raise _invalid(f"--work-dir {path} exists and is not a directory")
         if not os.access(path, os.W_OK | os.X_OK):
-            raise _invalid(f"--spill-dir {path} is not a writable directory")
+            raise _invalid(f"--work-dir {path} is not a writable directory")
         return path
     ancestor = path.parent
     while not ancestor.exists():
         ancestor = ancestor.parent
     if not ancestor.is_dir() or not os.access(ancestor, os.W_OK | os.X_OK):
         raise _invalid(
-            f"--spill-dir {path} does not exist and cannot be created: its nearest existing "
+            f"--work-dir {path} does not exist and cannot be created: its nearest existing "
             f"ancestor {ancestor} is not a writable directory"
         )
     return path
@@ -143,20 +143,20 @@ OPTIONS: tuple[CliOption, ...] = (
         _one_of("--codegen", CODEGEN_MODES),
     ),
     CliOption(
-        "--spill-dir",
+        "--work-dir",
         "DIR",
         "directory for temporary files when a query needs more memory than allowed; without it"
         " such a query fails",
         None,
-        "DatabaseOptions.spill directory (SpillOptions)",
-        _spill_directory,
+        "DatabaseOptions.work directory (WorkDirectory: spill/; stage profiles stay off)",
+        _work_directory,
     ),
     CliOption(
         "--max-spill",
         "SIZE",
-        "most disk space those temporary files may use; needs --spill-dir",
+        "most disk space those temporary files may use; needs --work-dir",
         None,
-        "DatabaseOptions.spill quota (SpillOptions)",
+        "DatabaseOptions.work spill quota (WorkDirectory)",
         _size("--max-spill"),
     ),
     CliOption(
@@ -228,7 +228,7 @@ class CliConfig:
     threads: int | None
     codegen: str | None
     output: str
-    spill_dir: Path | None
+    work_dir: Path | None
     max_spill: int | None
     query: str | None
     file: str | None
@@ -314,8 +314,8 @@ def parse_args(argv: Sequence[str], stdout: TextIO, tui_command: bool = False) -
         raise _invalid("--output does not apply to --tui; the terminal interface shows rows in its own grid")
     if not tui and values["max_rows"] is not None:
         raise _invalid("--max-rows applies only to --tui")
-    if values["max_spill"] is not None and values["spill_dir"] is None:
-        raise _invalid("--max-spill needs --spill-dir: it limits the disk space of that directory")
+    if values["max_spill"] is not None and values["work_dir"] is None:
+        raise _invalid("--max-spill needs --work-dir: it limits the temporary files written there")
     start = _jvm.StartConfiguration.of(
         values["log_dir"], values["log_level"] or "INFO", values["jvm_arg"], values["max_memory"]
     )
@@ -334,7 +334,7 @@ def parse_args(argv: Sequence[str], stdout: TextIO, tui_command: bool = False) -
         threads=values["threads"],
         codegen=values["codegen"],
         output=output,
-        spill_dir=values["spill_dir"],
+        work_dir=values["work_dir"],
         max_spill=values["max_spill"],
         query=query,
         file=file,
@@ -445,7 +445,7 @@ def main(argv: Sequence[str] | None = None, tui_command: bool = False) -> int:
             config.database,
             threads=config.threads,
             codegen=config.codegen,
-            spill_dir=config.spill_dir,
+            work_dir=config.work_dir,
             max_spill=config.max_spill,
         ) as database:
             if config.tui:

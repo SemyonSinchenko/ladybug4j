@@ -183,13 +183,13 @@ def open_session(
     codegen: str,
     optimizer_rules: list[str],
     disabled_optimizer_rules: list[str] | None = None,
-    spill_dir: str = "",
+    work_dir: str = "",
     max_spill: int = 0,
     share_process_budget: bool = True,
 ) -> Session:
     """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
     default), a Java codegen mode name such as ``ADAPTIVE``, the built-in optimizer rule names to
-    switch on and to switch off, the spill directory (empty for spilling off), and the spill quota in bytes (0
+    switch on and to switch off, the work directory (empty for none), and the spill quota in bytes (0
     for none). With ``share_process_budget`` the database also draws from the one budget all
     such databases of the process share, sized by the first of them."""
     import jpype
@@ -205,7 +205,7 @@ def open_session(
                 codegen,
                 rules,
                 disabled,
-                spill_dir,
+                work_dir,
                 jpype.JLong(max_spill),
                 share_process_budget,
             )

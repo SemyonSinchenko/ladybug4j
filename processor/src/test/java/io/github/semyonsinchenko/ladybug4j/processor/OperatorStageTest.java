@@ -52,6 +52,7 @@ class OperatorStageTest {
     final WorkerContext worker;
     final FakeBinding binding;
     boolean closed;
+    boolean called;
 
     ReferenceHash(WorkerContext worker, FakeBinding binding) {
       this.worker = worker;
@@ -68,6 +69,10 @@ class OperatorStageTest {
       }
       binding.clock.get()[0] +=
           binding.warm() ? binding.generatedExtraTicks : binding.coldExtraTicks;
+      if (!called) {
+        called = true;
+        binding.clock.get()[0] += binding.firstCallExtraTicks;
+      }
       for (int t = 0; t < count; t++) {
         int tuple = tuples[t];
         long hash = 0;
@@ -134,6 +139,8 @@ class OperatorStageTest {
     // reported extra time passes a quarter of the reported interpreted time.
     long warmAfterCalls;
     long coldExtraTicks;
+    // The first call of every stage instance costs this many ticks more (its warm-in).
+    long firstCallExtraTicks;
     // The stage throws on its `failAfterCalls`-th call; zero never.
     long failAfterCalls;
     final AtomicLong calls = new AtomicLong();
@@ -309,9 +316,10 @@ class OperatorStageTest {
   }
 
   /**
-   * A generated path slower beyond the margin runs on the first morsel (it starts preferred and has
-   * no sample), then only every 32nd morsel; the interpreted path is preferred for every worker
-   * from the flush that measured both. Each morsel is one batch.
+   * A generated path slower beyond the margin runs on the first two morsels (it starts preferred
+   * and has no sample until its warm-in batch is past), then only every 32nd morsel; the
+   * interpreted path is preferred for every worker from the flush that measured both. Each morsel
+   * is one batch.
    */
   @ParameterizedTest
   @ValueSource(ints = {1, 4})
@@ -328,17 +336,18 @@ class OperatorStageTest {
     assertEquals(1, profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK));
     long exploring = BATCHES / PathChoice.EXPLORE_EVERY;
     if (threads == 1) {
-      assertEquals(1 + exploring, generated);
+      assertEquals(2 + exploring, generated);
     } else {
-      // Workers that start before the first flush may each run their first morsel generated.
-      assertTrue(generated >= 1 + exploring && generated <= threads + exploring, "" + generated);
+      // Workers that start before the first counted sample may each run two morsels generated.
+      assertTrue(
+          generated >= 2 + exploring && generated <= 2 * threads + exploring, "" + generated);
     }
   }
 
   /**
    * Within the margin the preferred path keeps running: an exploring morsel never changes it, so
-   * exactly the explored morsels run interpreted (plus the first interpreted sample). The rule this
-   * replaces kept a worker on the explored path until its next exploration.
+   * exactly the explored morsels run interpreted (plus the interpreted warm-in and first sample).
+   * The rule this replaces kept a worker on the explored path until its next exploration.
    */
   @ParameterizedTest
   @ValueSource(ints = {1, 4})
@@ -356,12 +365,37 @@ class OperatorStageTest {
     assertEquals(0, profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK));
     assertEquals(interpretedBatches, profile.get(QueryProfile.Metric.EXPLORED_MORSELS, SINK));
     if (threads == 1) {
-      assertEquals(1 + exploring, interpretedBatches);
+      assertEquals(2 + exploring, interpretedBatches);
     } else {
       assertTrue(
-          interpretedBatches >= 1 + exploring && interpretedBatches <= threads + exploring,
+          interpretedBatches >= 2 + exploring && interpretedBatches <= 2 * threads + exploring,
           "" + interpretedBatches);
     }
+  }
+
+  /**
+   * A faster stage whose first call per instance is ten times slower is never judged by that call:
+   * each worker's tap creates its own instance, and the first timed batch of each path in a tap is
+   * a warm-in that reaches the demand but not the path choice. Each morsel is one batch.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void theFirstCallOfANewStageIsNotGivenToThePathChoice(int threads) {
+    Outcome interpreted = run(threads, StageBindings.NONE);
+    // Generated 90 ticks per batch against interpreted 100, and 1,000 on each instance's first
+    // call.
+    FakeBinding binding = measured(-10);
+    binding.firstCallExtraTicks = 900;
+    Outcome adaptive = run(threads, bound(binding));
+
+    assertEquals(interpreted.rows(), adaptive.rows());
+    QueryProfile profile = adaptive.profile();
+    assertTrue(binding.choice.preferred(PathChoice.GENERATED));
+    assertEquals(0, profile.get(QueryProfile.Metric.SWITCHED_BACK, SINK));
+    assertEquals(90.0, binding.choice.average(PathChoice.GENERATED), 1e-9);
+    assertEquals(100.0, binding.choice.average(PathChoice.INTERPRETED), 1e-9);
+    long generated = profile.get(QueryProfile.Metric.GENERATED_BATCHES, SINK);
+    assertTrue(generated > BATCHES / 2, "" + generated);
   }
 
   /** A measured binding whose stage costs {@code coldExtra} ticks more until it is warm. */

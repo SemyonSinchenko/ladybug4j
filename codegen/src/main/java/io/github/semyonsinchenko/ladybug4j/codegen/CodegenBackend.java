@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
 import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashSchema;
 import io.github.semyonsinchenko.ladybug4j.processor.scan.PredicateScan;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,15 +33,33 @@ public final class CodegenBackend implements StageBackend {
   private final CompileService compileService;
   private final StageDemand demand;
 
-  /** A backend over {@code options}. */
+  /** A backend over {@code options} whose stage profile stays in memory. */
   public CodegenBackend(CodegenOptions options) {
+    this(options, null);
+  }
+
+  /**
+   * A backend over {@code options} that reads and writes its stage profile under {@code profiles},
+   * a work directory's {@code stage-profiles} directory; {@code null} keeps it in memory. In
+   * adaptive mode the profile is read now and written after compilations at most once a minute and
+   * when the backend closes.
+   */
+  public CodegenBackend(CodegenOptions options, Path profiles) {
     this.options = options;
     this.cache = new StageCache(options.cacheCapacity());
+    boolean adaptive = options.mode() == CodegenOptions.Mode.ADAPTIVE;
+    StageProfileStore store =
+        adaptive
+            ? StageProfileStore.open(profiles, java.time.Clock.systemUTC())
+            : StageProfileStore.IN_MEMORY;
     // Demand records are a few longs each; keep four per cached class, so a key's demand survives
     // its class's eviction and a burst of new keys.
-    this.demand = new StageDemand(4 * options.cacheCapacity());
-    this.compileService =
-        options.mode() == CodegenOptions.Mode.ADAPTIVE ? new CompileService(cache, options) : null;
+    this.demand =
+        new StageDemand(
+            4 * options.cacheCapacity(),
+            store,
+            adaptive && options.stageSeed() ? options.adaptiveTimeBudget().toNanos() : -1);
+    this.compileService = adaptive ? new CompileService(cache, options, demand::saveIfDue) : null;
   }
 
   /** The backend's options. */
@@ -132,6 +151,14 @@ public final class CodegenBackend implements StageBackend {
   }
 
   /**
+   * The digests of every stage key this database prepared, sorted ascending; the stage seed
+   * generator writes them. The demand is bounded, so a workload larger than it loses its oldest.
+   */
+  public java.util.List<String> stageDigests() {
+    return demand.digests();
+  }
+
+  /**
    * Test seam: delays every adaptive compile by {@code millis}, so a test can publish a stage while
    * a long execution still has morsels. Production leaves it 0.
    */
@@ -179,6 +206,8 @@ public final class CodegenBackend implements StageBackend {
     if (compileService == null) {
       return true;
     }
-    return compileService.close(timeout);
+    boolean stopped = compileService.close(timeout);
+    demand.save();
+    return stopped;
   }
 }

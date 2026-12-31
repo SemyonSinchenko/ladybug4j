@@ -23,7 +23,7 @@ LOAD_WARMUP = $(if $(WARMUP),$(WARMUP),5)
 
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test server-dist server-run server-load allocation-test gc-test capacity-test integration-test check slow-check format check-format \
-	compatibility-fixtures differential-test dist fat-jar publish-local inspect inspect-usage support-matrix build-manifest \
+	compatibility-fixtures differential-test dist fat-jar publish-local inspect inspect-usage support-matrix stage-seed binary-files check-binary-files build-manifest \
 	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
 	types-dataset types-queries fanout-dataset fanout-queries scenario-dataset scenario-queries \
@@ -57,6 +57,9 @@ help:
 	@echo "                          queries per second and latency of many clients against a running server"
 	@echo "  inspect DB=<file>       offline format and catalog report of a database file"
 	@echo "  support-matrix          regenerate support-matrix.json"
+	@echo "  stage-seed              regenerate the code generator's stage seed"
+	@echo "  binary-files            list the checksums of staged binary files"
+	@echo "  check-binary-files      check staged binary files against that list"
 	@echo "  build-manifest          regenerate build-manifest.json"
 	@echo "Python"
 	@echo "  python-test             pytest suite of the python/ package, slow tests included"
@@ -180,6 +183,15 @@ inspect-usage:
 
 support-matrix: check-jdk
 	$(TIMEOUT) 900s $(GRADLE) :main:writeSupportMatrix
+
+binary-files:
+	$(TIMEOUT) 300s python3 tools/check_binary_files.py --update
+
+check-binary-files:
+	$(TIMEOUT) 300s python3 tools/check_binary_files.py
+
+stage-seed: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) :main:writeStageSeed
 
 build-manifest: check-jdk
 	$(TIMEOUT) 900s $(GRADLE) generateBuildManifest

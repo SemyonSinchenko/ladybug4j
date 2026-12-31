@@ -49,6 +49,7 @@ final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
     this.compilation = compilation;
     this.options = options;
     this.demand = demand;
+    this.choice = demand.newChoice();
   }
 
   /** The stage cache key of the region; computed at prepare. */
@@ -102,7 +103,7 @@ final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
   static final int GENERATED = PathChoice.GENERATED;
 
   // Measured in nanoseconds per input row, shared by every worker and execution of the region.
-  private final PathChoice choice = new PathChoice();
+  private final PathChoice choice;
 
   /** The region's measured path choice. */
   PathChoice choice() {

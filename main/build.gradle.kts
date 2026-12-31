@@ -62,6 +62,15 @@ val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
     args(layout.projectDirectory.file("../support-matrix.json").asFile.absolutePath)
 }
 
+tasks.register<JavaExec>("writeStageSeed") {
+    group = "build"
+    description = "Writes the committed stage seed from the training workload (StageSeedGenerator)."
+    classpath(sourceSets.named("test").get().runtimeClasspath)
+    mainClass = "io.github.semyonsinchenko.ladybug4j.main.StageSeedGenerator"
+    workingDir = layout.projectDirectory.asFile
+    jvmArgs("--add-modules", "jdk.incubator.vector", "--enable-native-access=ALL-UNNAMED")
+}
+
 // NativeProcessGateTest scans the compiled main, test, test-fixture, and smoke classes of every Java
 // subproject. Resolved lazily so every project is configured; only source sets with Java
 // sources are listed, so a listed directory that is missing at test time is a real gap.
