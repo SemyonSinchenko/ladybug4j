@@ -60,10 +60,10 @@ def mapping(tmp_path: Path) -> dict[str, tuple[list[str], Callable]]:
         "--max-memory": (["--max-memory", "1GiB"], lambda c: start(c, max_memory=GIB)),
         "--threads": (["--threads", "3"], lambda c: dataclasses.replace(c, threads=3)),
         "--codegen": (["--codegen", "interpreted"], lambda c: dataclasses.replace(c, codegen="interpreted")),
-        "--spill-dir": (["--spill-dir", str(tmp_path)], lambda c: dataclasses.replace(c, spill_dir=tmp_path)),
+        "--work-dir": (["--work-dir", str(tmp_path)], lambda c: dataclasses.replace(c, work_dir=tmp_path)),
         "--max-spill": (
-            ["--spill-dir", str(tmp_path), "--max-spill", "1G"],
-            lambda c: dataclasses.replace(c, spill_dir=tmp_path, max_spill=GIB),
+            ["--work-dir", str(tmp_path), "--max-spill", "1G"],
+            lambda c: dataclasses.replace(c, work_dir=tmp_path, max_spill=GIB),
         ),
         "--log-dir": (
             ["--log-dir", str(tmp_path / "logs")],
@@ -110,7 +110,7 @@ def test_the_options_are_the_specified_set():
         "--max-memory",
         "--threads",
         "--codegen",
-        "--spill-dir",
+        "--work-dir",
         "--max-spill",
         "--log-dir",
         "--log-level",
@@ -167,26 +167,26 @@ def test_a_managed_jvm_argument_is_rejected(capsys, argument):
     assert repr(argument) in invalid(capsys, "--jvm-arg", argument)
 
 
-def test_a_spill_directory_that_is_a_file(capsys, tmp_path):
+def test_a_work_directory_that_is_a_file(capsys, tmp_path):
     regular = tmp_path / "file"
     regular.write_text("x")
-    assert "--spill-dir" in invalid(capsys, "--spill-dir", str(regular))
-    assert "--spill-dir" in invalid(capsys, "--spill-dir", str(regular / "below"))
+    assert "--work-dir" in invalid(capsys, "--work-dir", str(regular))
+    assert "--work-dir" in invalid(capsys, "--work-dir", str(regular / "below"))
 
 
-def test_a_missing_spill_directory_is_accepted_and_not_created(tmp_path):
+def test_a_missing_work_directory_is_accepted_and_not_created(tmp_path):
     missing = tmp_path / "a" / "b"
-    assert parse("--spill-dir", str(missing)).spill_dir == missing
+    assert parse("--work-dir", str(missing)).work_dir == missing
     assert not (tmp_path / "a").exists()
 
 
 def test_an_invalid_spill_quota(capsys, tmp_path):
-    assert "--max-spill" in invalid(capsys, "--spill-dir", str(tmp_path), "--max-spill", "lots")
+    assert "--max-spill" in invalid(capsys, "--work-dir", str(tmp_path), "--max-spill", "lots")
 
 
-def test_a_spill_quota_needs_a_spill_directory(capsys):
+def test_a_spill_quota_needs_a_work_directory(capsys):
     message = invalid(capsys, "--max-spill", "1G")
-    assert "--max-spill" in message and "--spill-dir" in message
+    assert "--max-spill" in message and "--work-dir" in message
 
 
 def test_arrow_output_to_a_terminal():
@@ -216,9 +216,9 @@ def test_help_lists_every_option_with_its_people_text_and_default(capsys):
         assert entry in text, entry
         assert option.target not in text, option.target
     assert "-XX:" not in text and "→" not in text
-    spill = [option for option in cli.OPTIONS if option.flag in ("--spill-dir", "--max-spill")]
+    spill = [option for option in cli.OPTIONS if option.flag in ("--work-dir", "--max-spill")]
     assert len(spill) == 2 and not any("not used yet" in option.help for option in spill)
-    assert "--spill-dir" in spill[1].help
+    assert "--work-dir" in spill[1].help
     assert "examples:" in text
 
 

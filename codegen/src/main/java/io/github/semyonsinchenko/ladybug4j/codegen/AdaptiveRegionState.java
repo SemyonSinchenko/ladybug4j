@@ -20,9 +20,12 @@ import java.util.List;
  * minus the time the tap spent pulling the input, and the input rows of the batches it pulled. The
  * time per input row comes from the timed calls; in the path's total time every untimed call is
  * priced at the worker's average timed call. Untimed calls read no clock and count no rows. The
- * worker adds its unreported deltas to the region's shared totals at a morsel boundary or once per
- * 1 024 batches, so no shared write happens per batch. The interpreted time is the compile demand
- * of the region's key; once it reaches the adaptive time budget, compilation is requested once.
+ * first timed call of each path is a warm-in (the first call over this worker state's buffers): its
+ * time counts for the compile demand and the profile but not for the path choice, so the second
+ * call of each path is timed as well. The worker adds its unreported deltas to the region's shared
+ * totals at a morsel boundary or once per 1 024 batches, so no shared write happens per batch. The
+ * interpreted time is the compile demand of the region's key; once it reaches the adaptive time
+ * budget, compilation is requested once.
  *
  * <p>A published stage starts cold. While its key's class is not warm, the worker stays interpreted
  * and, at a morsel boundary, evaluates the boundary batch on a dry generated state a few times,
@@ -40,7 +43,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
   private static final int FLUSH_BATCHES = 1_024;
 
   /**
-   * One call of this many per path is timed (the first always is): batches of a few rows would
+   * One call of this many per path is timed (the first two always are): batches of a few rows would
    * otherwise pay several clock reads each. Time per row comes from the timed calls; a path's total
    * time prices every untimed call at the worker's average timed call.
    */
@@ -86,9 +89,13 @@ final class AdaptiveRegionState implements OperatorLocalState {
   private long reportedBatches;
   private long localNanos;
   private long reportedNanos;
-  // Per path, since the last flush: time and input rows of the timed calls, all calls, timed calls.
+  // Per path, since the last flush: time of the timed calls; time and input rows of the timed calls
+  // the path choice sees (all but the path's warm-in); all calls, timed calls.
   private final long[] pathNanos = new long[2];
+  private final long[] choiceNanos = new long[2];
   private final long[] pathRows = new long[2];
+  // Whether the running call is timed for the path choice, which then counts its input rows.
+  private boolean choiceCall;
   private final long[] windowCalls = new long[2];
   private final long[] windowTimed = new long[2];
   // Per path, every call so far: the sampling schedule; every timed call and its time, the average
@@ -163,7 +170,9 @@ final class AdaptiveRegionState implements OperatorLocalState {
     while (true) {
       boolean produced;
       int running = path;
-      boolean timed = (pathCalls[running]++ & (TIME_EVERY - 1)) == 0;
+      long call = pathCalls[running]++;
+      boolean timed = call == 1 || (call & (TIME_EVERY - 1)) == 0;
+      choiceCall = timed && call > 0;
       windowCalls[running]++;
       tap.timed(timed);
       try {
@@ -176,6 +185,9 @@ final class AdaptiveRegionState implements OperatorLocalState {
           if (own > 0) {
             pathNanos[running] += own;
             totalNanos[running] += own;
+            if (choiceCall) {
+              choiceNanos[running] += own;
+            }
           }
         } else {
           produced = current.getNextTuple();
@@ -203,7 +215,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
         continue;
       }
       // The last morsel's delta has no following boundary: add it once as the region ends.
-      flush();
+      flush(true);
       return false;
     }
   }
@@ -213,7 +225,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
    * returns the path the next morsel should run.
    */
   int morselBoundary() {
-    flush();
+    flush(true);
     return choose();
   }
 
@@ -258,6 +270,21 @@ final class AdaptiveRegionState implements OperatorLocalState {
     if (warmer == null) {
       warmer = new GeneratedRegionState(published, worker, null, false);
     }
+    boolean more = warmUpQuantum(demand, rows);
+    // Under the share rule the boundary keeps warming while the key's share allows: interpreted
+    // time of earlier executions buys warm-up quanta now.
+    while (more
+        && options.warmUp().spendsShare()
+        && demand.warmNanos() <= WARM_SHARE * demand.nanos()) {
+      more = warmUpQuantum(demand, rows);
+    }
+  }
+
+  /**
+   * One warm-up quantum on the pulled batch; returns whether another may follow (the class is not
+   * warm and the batch did not fail).
+   */
+  private boolean warmUpQuantum(StageDemand.Record demand, long rows) {
     int runs = 0;
     long start = clock.getAsLong();
     long elapsed = 0;
@@ -276,7 +303,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
     }
     profile.add(QueryProfile.Metric.WARMUP_RUNS, firstOperator, runs);
     profile.add(QueryProfile.Metric.WARMUP_NANOS, firstOperator, elapsed);
-    demand.recordWarmUp(runs, rows, elapsed, failed, clock.getAsLong());
+    return !demand.recordWarmUp(runs, rows, elapsed, failed, clock.getAsLong()) && !failed;
   }
 
   /** The input rows of the batch the tap just pulled, over the region's row domains. */
@@ -295,23 +322,24 @@ final class AdaptiveRegionState implements OperatorLocalState {
   /** One batch was evaluated by the scalar operator chain, in a timed call when {@code timed}. */
   void interpretedBatch(boolean timed) {
     localBatches++;
-    if (timed) {
+    if (timed && choiceCall) {
       pathRows[AdaptiveRegion.INTERPRETED] += inputRows();
     }
     profile.add(QueryProfile.Metric.INTERPRETED_BATCHES, firstOperator, 1);
     if (localBatches - reportedBatches >= FLUSH_BATCHES) {
-      flush();
+      flush(false);
     }
   }
 
   /** One batch was evaluated by the generated stage, in a timed call when {@code timed}. */
   void generatedBatch(boolean timed) {
-    if (timed) {
+    if (timed && choiceCall) {
       pathRows[AdaptiveRegion.GENERATED] += inputRows();
     }
   }
 
-  private void flush() {
+  /** Reports the deltas since the last flush; {@code endsMorsel} when a morsel ends with it. */
+  private void flush(boolean endsMorsel) {
     for (int p = 0; p < 2; p++) {
       if (windowCalls[p] == 0 || totalTimed[p] == 0) {
         continue;
@@ -319,7 +347,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
       long untimed = windowCalls[p] - windowTimed[p];
       long scaled = pathNanos[p] + untimed * totalNanos[p] / totalTimed[p];
       if (pathRows[p] > 0
-          && region.choice().add(p, pathNanos[p], pathRows[p])
+          && region.choice().add(p, choiceNanos[p], pathRows[p])
           && region.choice().preferred(AdaptiveRegion.INTERPRETED)) {
         profile.add(QueryProfile.Metric.SWITCHED_BACK, firstOperator, 1);
       }
@@ -329,9 +357,14 @@ final class AdaptiveRegionState implements OperatorLocalState {
         localNanos += scaled;
       }
       pathNanos[p] = 0;
+      choiceNanos[p] = 0;
       pathRows[p] = 0;
       windowCalls[p] = 0;
       windowTimed[p] = 0;
+    }
+    // Also when the periodic flush already emptied the window at the morsel's last batch.
+    if (endsMorsel) {
+      region.choice().endMorsel();
     }
     long delta = localBatches - reportedBatches;
     if (delta <= 0) {
@@ -479,7 +512,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
       return;
     }
     closed = true;
-    flush();
+    flush(true);
     RuntimeException failure = null;
     failure = close(generated, failure);
     if (dry != generated) {

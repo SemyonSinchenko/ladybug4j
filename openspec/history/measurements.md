@@ -3140,6 +3140,30 @@ First level-4 compile of a stage method: median 1.6 s after the first region com
 | q22 | 0.32 | 0.33 | 0.32 | 0.32 |
 | q27 | 0.755 | 0.82 | 0.80 | 0.76 |
 
+### 411-18, 411-11, 478 — stacked codegen gate, sessions B and B2 (2026-12-31)
+
+AWS c7i.4xlarge host C, cpuidle C1E/C6 off; base = `ee405bb9` (411-17, 444). Cold cells: 4 forks x (cold execution + 20 runs; LDBC 10 runs), 1 worker; ratio = geomean over queries of the per-query geomean over forks. Warm cells: matrix kit, 10 s warm-up, 3 s measure.
+
+| Cold, vs head adaptive with `runs` | temporal first / sum20 | compute first / sum20 / last5 |
+|---|---|---|
+| twin (noise) | 0.989 / 1.013 | 1.020 / 1.026 / 1.034 |
+| `share` (478 default) | 1.004 / 0.924 | 1.010 / 0.908 / 0.791 |
+| `work` (removed) | 1.011 / 1.011 | 1.019 / 1.000 / 0.992 |
+| eager | 0.906 / 0.857 | 0.883 / 0.732 / 0.646 |
+| interpreted | 0.909 / 0.987 | 0.964 / 0.922 / 1.004 |
+
+| Cold, 411-11 (vs share) | temporal first / sum20 | compute first / sum20 | LDBC SF1 first / sum10 |
+|---|---|---|---|
+| seed | 1.016 / 0.975 | 1.014 / 1.032 | 1.057 / 1.237 |
+| profile | 1.044 / 0.982 | 1.025 / 1.024 | 1.071 / 1.193 |
+
+| Warm, 411-18 (session B2, boundary decay) | head | base |
+|---|---|---|
+| LSQB SF1 q2, 1 worker, / interpreted | 1.017 | 1.085 |
+| types i8 / u8 filter-10, 8 workers, / eager | 1.337 / 1.248 | 1.320 / 1.355 |
+| LSQB SF1, head / base (twin) | 0.999 (0.987) | |
+| LDBC SF1, head / base, 1 round | 1.004 | |
+
 ### 409 — masked correlated domains (2026-12-31)
 
 Not a gate. These are the only timings behind turning the rule on by default; neither the 405 corpus nor AWS was run.
@@ -3160,6 +3184,31 @@ Scope: maintainer laptop, dev container, JDK 25, LDBC SNB SF0.1 built locally fr
 | ic3, ic9, friends-of-friends tags | plan unchanged | plan unchanged |
 
 Plan cache on; noise cell 0.92-1.07. With the plan cache off, after the trial enumeration is reused (noise 0.95-1.07): ic5 without filter 1.50 / 1.45 uncapped, 1.005 / 1.014 masked; is2 0.50 / 0.49 and 0.50 / 0.52; key two-hop 1.33 / 1.52 and 1.005 / 1.06; friends' likers 0.92 / 1.28 and 0.95 / 1.06; friends' forums 0.70 / 0.87 and 1.05 / 0.86; top posts' tags 0.20 and 0.22.
+
+### 410 — join-robustness audit: intersections and a heavy/light split (2026-12-31)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, eu-west-1), C1E and C6 idle states disabled by the matrix
+harness, JDK 25.0.4.1, interpreted mode, cpus 2,3 (1 worker) and 2-9 (8 workers), 4 rounds of one
+fork each, warm median of the per-round medians (ms). "No intersections" is a scratch tree whose
+join-order step plans no worst-case optimal join. Rows and unordered checksums are equal in every
+cell. Native was not run in this session.
+
+| Query | workers | head | head noise twin | no intersections |
+|---|---|---|---|---|
+| lsqb-q2 (LSQB SF1) | 1 / 8 | 2,137 / 335 | 2,106 / 329 | 2,001 / 269 |
+| lsqb-q3 (LSQB SF1) | 1 / 8 | 2,366 / 361 | 2,365 / 356 | 8,449 / 1,076 |
+| lsqb-q8 (LSQB SF1, no intersection) | 1 / 8 | 8,757 / 1,324 | 8,749 / 1,314 | 8,699 / 1,320 |
+| q30 (LDBC SF1) | 1 / 8 | 165 / 24.2 | 161 / 24.5 | 518 / 76.5 |
+
+| Hand-written heavy/light split of lsqb-q8 (head tree) | 1 worker | 8 workers |
+|---|---|---|
+| heavy half (`tag1` in the 1,179 tags above SJ's threshold K = 1,180) | 12,383 | 2,313 |
+| light half (`NOT IN`) | 7,317 | 1,249 |
+| sum against whole q8 | 19,700 / 8,757 | 3,561 / 1,324 |
+
+Average intersect build list lengths (one profiled run, 16 workers): lsqb-q2 knows 42.5 and
+`Message_hasCreator_Person` forward 1.0 (3,809,607 entries, 299 MB, unmasked; the binary plan builds
+1,260,767 masked edges); lsqb-q3 8.2 / 42.5 / 57.8; LDBC q30 at SF10 260.6 / 5.2.
 
 ### 414, 415 — anti-edge counts in any join order, negated edge density (2026-12-31)
 

@@ -57,7 +57,7 @@
     "--memory-budget=4g"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -72,7 +72,7 @@
     "--no-execution-region"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -97,7 +97,7 @@
     "--memory-budget=1g"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -112,7 +112,7 @@
     "--no-execution-region"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -145,7 +145,7 @@
     "--memory-budget=4g"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -160,7 +160,7 @@
     "--no-execution-region"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -185,7 +185,7 @@
     "--memory-budget=1g"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {
@@ -200,7 +200,7 @@
     "--no-execution-region"
    ],
    "engineOptions": {
-    "spill.directory": "/tmp/l4j-spill-011"
+    "work.directory": "/tmp/l4j-work-011"
    }
   },
   {

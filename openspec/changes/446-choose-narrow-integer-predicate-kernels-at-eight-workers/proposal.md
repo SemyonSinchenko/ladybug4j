@@ -41,6 +41,20 @@ the same session (0.82 adaptive, 0.80 eager against 0.76); check it under the sa
 3. A focused gate: types-medium `*-filter-10` at 1 and 8 workers, against interpreted and the
    411-17 tree.
 
+
+## Evidence after 411-18 (2026-12-31)
+
+411-18 excluded each path's first timed batch per worker execution and made both paths decay at
+every morsel end; neither moved these cells. AWS c7i host C, cpuidle C1E/C6 off, types-medium,
+8 workers, 3 rounds (session B2): adaptive / eager i8 `filter-10` 1.337, u8 1.248 (the tree before
+411-18: 1.320 / 1.355). In both trees the scan predicate explores the generated path on 2 morsels
+(128 batches) per measured run at about 5.0 us per timed batch against 4.1 us interpreted and stays
+interpreted, while eager (generated throughout) spends 26 ms of worker CPU against 33 ms
+interpreted. So the explore samples undervalue the generated kernel at 8 workers; the decay and the
+warm-in batch are ruled out as the cause. Next suspects: explore morsels run on cold caches or a
+not-yet-C2 kernel (the explore is the only time the generated path runs), and the per-batch clock
+pair at 64-batch morsels.
+
 ## Scope
 
 Scan-predicate path choice (`MeasuredStageTap`, `PathChoice`, `ScanPredicateFilter`); no change to the

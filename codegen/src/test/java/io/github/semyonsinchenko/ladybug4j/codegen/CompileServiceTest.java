@@ -35,7 +35,9 @@ class CompileServiceTest {
         CodegenOptions.Fault.NONE,
         java.time.Duration.ZERO,
         threads,
-        queue);
+        queue,
+        CodegenOptions.WarmUp.RUNS,
+        false);
   }
 
   /** An adaptive region with an explicit cache key, so tests control deduplication. */

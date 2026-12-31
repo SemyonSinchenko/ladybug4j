@@ -189,9 +189,10 @@ def test_invalid_optimizer_rules_open_nothing(jvm, rules):
     assert len(_jvm._open_databases) == opened
 
 
-def test_spill_options(jvm, tmp_path):
-    spill = tmp_path / "spill"
-    with ladybug4j.Database(BENCHMARK_DB, spill_dir=spill, max_spill="1G") as database:
+def test_work_dir_options(jvm, tmp_path):
+    work = tmp_path / "work"
+    spill = work / "spill"
+    with ladybug4j.Database(BENCHMARK_DB, work_dir=work, max_spill="1G") as database:
         rows = [row for row in database.memory_status().to_pylist() if row["section"] == "SPILL"]
         by_metric = {row["metric"]: row for row in rows}
         assert by_metric["quota_bytes"]["value"] == 1 << 30
@@ -204,13 +205,13 @@ def test_spill_options(jvm, tmp_path):
         assert {row["name"] for row in rows} == {"off"}
 
 
-def test_invalid_spill_options_open_nothing(jvm, tmp_path):
+def test_invalid_work_dir_options_open_nothing(jvm, tmp_path):
     regular = tmp_path / "file"
     regular.write_text("x")
     opened = len(_jvm._open_databases)
-    for options in ({"max_spill": "1G"}, {"spill_dir": regular}, {"spill_dir": tmp_path, "max_spill": -1}):
+    for options in ({"max_spill": "1G"}, {"work_dir": regular}, {"work_dir": tmp_path, "max_spill": -1}):
         with pytest.raises(ladybug4j.Ladybug4jError) as raised:
             ladybug4j.Database(BENCHMARK_DB, **options)
         assert raised.value.code == "LBJ-python-invalid-argument"
-        assert "spill" in raised.value.message
+        assert "spill" in raised.value.message or "work_dir" in raised.value.message
     assert len(_jvm._open_databases) == opened

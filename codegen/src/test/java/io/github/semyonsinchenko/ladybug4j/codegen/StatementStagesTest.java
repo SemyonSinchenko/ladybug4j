@@ -212,7 +212,9 @@ class StatementStagesTest {
             CodegenOptions.Fault.NONE,
             CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET,
             1,
-            16);
+            16,
+            CodegenOptions.WarmUp.RUNS,
+            false);
     StatementStages stages = prepare(options, INT64_FILTER);
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);

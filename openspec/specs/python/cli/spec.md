@@ -26,7 +26,7 @@ The package SHALL install a console command `ladybug4j` with the form `ladybug4j
 - **THEN** the command exits with status 2 and a usage message, and no JVM starts
 
 ### Requirement: One option table
-Every option SHALL be defined in one table in code that names its engine or JVM target and its help text for people, and `--help` SHALL be generated from that table. `--help` is written for people: it SHALL show what each option does, its accepted values, and its default where one applies, and SHALL NOT show engine or JVM targets. The options SHALL be `--max-memory`, `--threads`, `--codegen`, `--spill-dir`, `--max-spill`, `--log-dir`, `--log-level`, `--jvm-arg`, `--output`, and `--max-rows`.
+Every option SHALL be defined in one table in code that names its engine or JVM target and its help text for people, and `--help` SHALL be generated from that table. `--help` is written for people: it SHALL show what each option does, its accepted values, and its default where one applies, and SHALL NOT show engine or JVM targets. The options SHALL be `--max-memory`, `--threads`, `--codegen`, `--work-dir`, `--max-spill`, `--log-dir`, `--log-level`, `--jvm-arg`, `--output`, and `--max-rows`.
 
 #### Scenario: Help is written for people
 - **WHEN** `ladybug4j --help` is run
@@ -166,17 +166,17 @@ A `make python-tui` target SHALL build a one-file executable `ladybug4j-tui`, pa
 - **WHEN** the built executable is run with `--help`
 - **THEN** it prints the TUI's options with their help text and exits with status 0 without starting a JVM
 
-### Requirement: Spill options
-`--spill-dir` SHALL set the database's spill directory and so turn spilling on; without it spilling SHALL be off. The directory SHALL be an existing writable directory or creatable, and the engine SHALL create it when the database opens. `--max-spill` SHALL set the spill quota and SHALL be accepted only with `--spill-dir`. Engine semantics of both are those of `common/memory` and `common/spill`. `--help` SHALL describe both in words for people.
+### Requirement: Work directory options
+`--work-dir` SHALL set the database's work directory: spilling is on, with spill files under its `spill` subdirectory; without it spilling SHALL be off. The command SHALL NOT switch stage profiles on, so no stage profile is read or written. The directory SHALL be an existing writable directory or creatable, and the engine SHALL create it when the database opens. `--max-spill` SHALL set the spill quota and SHALL be accepted only with `--work-dir`. Engine semantics are those of `common/memory` and `common/spill`. `--help` SHALL describe both options in words for people.
 
-#### Scenario: Spill help text
+#### Scenario: Work directory help text
 - **WHEN** `ladybug4j --help` is run
-- **THEN** it says that `--spill-dir` holds temporary files used when a query needs more memory than allowed and that spilling is off without it, and that `--max-spill` limits the disk space those files may use
+- **THEN** it says that `--work-dir` holds temporary files used when a query needs more memory than allowed and that without it such a query fails, and that `--max-spill` limits the disk space of the temporary files
 
-#### Scenario: Spill options reach the database
-- **WHEN** the command runs a query with `--spill-dir` naming a writable directory and `--max-spill 1G`
-- **THEN** the database opens with that spill directory and a quota of 1,073,741,824 bytes, and the directory holds no spill file after the command exits
+#### Scenario: Work directory options reach the database
+- **WHEN** the command runs a query with `--work-dir` naming a directory that does not exist yet and `--max-spill 1G`
+- **THEN** the database opens with that work directory and a quota of 1,073,741,824 bytes, and its `spill` subdirectory exists and holds no spill file after the command exits
 
-#### Scenario: Invalid spill options
-- **WHEN** `--spill-dir` names an existing regular file, or `--max-spill 1G` is given without `--spill-dir`
-- **THEN** the command exits with status 2 naming `--spill-dir`, or both options, and no JVM starts
+#### Scenario: Invalid work directory options
+- **WHEN** `--work-dir` names an existing regular file, or `--max-spill 1G` is given without `--work-dir`
+- **THEN** the command exits with status 2 naming `--work-dir`, or both options, and no JVM starts

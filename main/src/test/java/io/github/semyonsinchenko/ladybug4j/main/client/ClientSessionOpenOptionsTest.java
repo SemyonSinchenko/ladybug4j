@@ -487,10 +487,11 @@ class ClientSessionOpenOptionsTest {
     assertFalse(Files.exists(missing));
   }
 
-  /** Client-session "Spill options are applied" and "Invalid spill options". */
+  /** Client-session "Work directory options are applied" and "Invalid work directory options". */
   @Test
-  void spillOptionsAreApplied(@TempDir Path temp) {
-    Path spill = temp.resolve("spill");
+  void workDirectoryOptionsAreApplied(@TempDir Path temp) {
+    Path work = temp.resolve("work");
+    Path spill = work.resolve("spill");
     try (ClientSession session =
         ClientSession.open(
             benchmark(),
@@ -499,7 +500,7 @@ class ClientSessionOpenOptionsTest {
             "INTERPRETED",
             new String[0],
             new String[0],
-            spill.toString(),
+            work.toString(),
             1L << 30,
             false)) {
       MemoryStatus.SpillStatus status = session.database().memoryStatus().spill();
@@ -523,7 +524,7 @@ class ClientSessionOpenOptionsTest {
   }
 
   @Test
-  void invalidSpillOptionsOpenNothing(@TempDir Path temp) throws IOException {
+  void invalidWorkDirectoryOptionsOpenNothing(@TempDir Path temp) throws IOException {
     Path file = Files.writeString(temp.resolve("file"), "x");
     assertTrue(
         fails(
@@ -539,7 +540,7 @@ class ClientSessionOpenOptionsTest {
                         0L,
                         false))
             .getMessage()
-            .contains("spill directory"));
+            .contains("work directory"));
     assertTrue(
         fails(
                 () ->

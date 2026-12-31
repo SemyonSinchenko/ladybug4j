@@ -21,6 +21,12 @@ import java.time.Duration;
  *     compilation; zero requests it after the first flushed batch
  * @param compileThreads the background compile workers of adaptive mode
  * @param compileQueueCapacity the bound of the background compile queue of adaptive mode
+ * @param warmUp how a region spends its warm-up share: {@link WarmUp#SHARE} by default, which
+ *     measured 0.91-0.92 of {@link WarmUp#RUNS} on cold 20-run totals (temporal and compute suites,
+ *     AWS c7i, 1 worker) and neutral on cold LDBC
+ * @param stageSeed whether adaptive mode treats the stage keys of the shipped seed (the keys a
+ *     committed training workload prepares) as having reached the budget, so they compile at their
+ *     first flush; off by default until measured
  */
 public record CodegenOptions(
     Mode mode,
@@ -32,7 +38,9 @@ public record CodegenOptions(
     Fault fault,
     Duration adaptiveTimeBudget,
     int compileThreads,
-    int compileQueueCapacity) {
+    int compileQueueCapacity,
+    WarmUp warmUp,
+    boolean stageSeed) {
 
   /**
    * The default bytecode budget: C2's {@code HugeMethodLimit}, above which it does not compile a
@@ -78,10 +86,37 @@ public record CodegenOptions(
     SCALAR_FLAVORS
   }
 
+  /**
+   * How a region spends the warm-up of a newly defined class. A class is warm after at least {@code
+   * StageDemand.WARM_RUNS} warm-up evaluations, C2's thresholds passed, the compile time after them
+   * and a settled time per row (or a bounded number of quanta).
+   */
+  public enum WarmUp {
+    /** One warm-up quantum per region boundary; the measurement control. */
+    RUNS,
+    /**
+     * A region's boundary runs quanta until the class is warm, a quantum fails, or the key's
+     * warm-up share is spent, so interpreted time of earlier executions buys warm-up now.
+     */
+    SHARE;
+
+    /** Whether a region's boundary spends the whole remaining warm-up share. */
+    public boolean spendsShare() {
+      return switch (this) {
+        case RUNS -> false;
+        case SHARE -> true;
+      };
+    }
+  }
+
   public CodegenOptions {
-    if (mode == null || compileTimeout == null || fault == null || adaptiveTimeBudget == null) {
+    if (mode == null
+        || compileTimeout == null
+        || fault == null
+        || adaptiveTimeBudget == null
+        || warmUp == null) {
       throw new IllegalArgumentException(
-          "mode, compile timeout, fault, and adaptive time budget are required");
+          "mode, compile timeout, fault, adaptive time budget, and warm-up are required");
     }
     if (tieredThreshold < 0 || cacheCapacity < 1 || maxMethodBytes < 1) {
       throw new IllegalArgumentException(
@@ -126,7 +161,9 @@ public record CodegenOptions(
         Fault.NONE,
         DEFAULT_ADAPTIVE_TIME_BUDGET,
         DEFAULT_COMPILE_THREADS,
-        DEFAULT_COMPILE_QUEUE_CAPACITY);
+        DEFAULT_COMPILE_QUEUE_CAPACITY,
+        WarmUp.SHARE,
+        false);
   }
 
   /**
@@ -153,7 +190,9 @@ public record CodegenOptions(
         fault,
         adaptiveTimeBudget,
         compileThreads,
-        compileQueueCapacity);
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
   }
 
   /** These options with verification on or off. */
@@ -168,7 +207,9 @@ public record CodegenOptions(
         fault,
         adaptiveTimeBudget,
         compileThreads,
-        compileQueueCapacity);
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
   }
 
   /** These options with {@code fault} injected. */
@@ -183,7 +224,9 @@ public record CodegenOptions(
         fault,
         adaptiveTimeBudget,
         compileThreads,
-        compileQueueCapacity);
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
   }
 
   /** These options with the adaptive time budget {@code adaptiveTimeBudget}. */
@@ -198,7 +241,9 @@ public record CodegenOptions(
         fault,
         adaptiveTimeBudget,
         compileThreads,
-        compileQueueCapacity);
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
   }
 
   /** These options with {@code compileThreads} background compile workers. */
@@ -213,7 +258,9 @@ public record CodegenOptions(
         fault,
         adaptiveTimeBudget,
         compileThreads,
-        compileQueueCapacity);
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
   }
 
   /** These options with a bounded compile queue of {@code compileQueueCapacity} requests. */
@@ -228,6 +275,42 @@ public record CodegenOptions(
         fault,
         adaptiveTimeBudget,
         compileThreads,
-        compileQueueCapacity);
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
+  }
+
+  /** These options with the warm rule {@code warmUp}. */
+  public CodegenOptions withWarmUp(WarmUp warmUp) {
+    return new CodegenOptions(
+        mode,
+        tieredThreshold,
+        cacheCapacity,
+        maxMethodBytes,
+        compileTimeout,
+        verify,
+        fault,
+        adaptiveTimeBudget,
+        compileThreads,
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
+  }
+
+  /** These options with the shipped stage seed read or ignored. */
+  public CodegenOptions withStageSeed(boolean stageSeed) {
+    return new CodegenOptions(
+        mode,
+        tieredThreshold,
+        cacheCapacity,
+        maxMethodBytes,
+        compileTimeout,
+        verify,
+        fault,
+        adaptiveTimeBudget,
+        compileThreads,
+        compileQueueCapacity,
+        warmUp,
+        stageSeed);
   }
 }

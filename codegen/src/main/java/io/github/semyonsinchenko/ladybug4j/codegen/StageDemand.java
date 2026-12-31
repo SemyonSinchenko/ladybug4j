@@ -1,8 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.processor.PathChoice;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -15,6 +19,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * the key, not to a compiled class. The map is bounded with least-recently-used eviction, and it is
  * read only when a statement is prepared, never per batch.
  *
+ * <p>Earlier processes' measurements come from the database's {@link StageProfileStore}: a key's
+ * record starts with the interpreted time its profile still carries, so a key that reached the
+ * compile budget in an earlier process requests its compilation at its first flush, and with the
+ * path its earlier morsels preferred more often. {@link #save} and {@link #saveIfDue} write the
+ * records this process used back to the store.
+ *
  * <p>Lifetime: one database ({@code EXECUTION_GLOBAL}); thread-safe.
  */
 final class StageDemand {
@@ -22,18 +32,44 @@ final class StageDemand {
   /** The accumulated interpreted demand of one stage key; shared by its regions. */
   static final class Record {
     private final StageDemand owner;
+    private final String digest;
+    private final int startPath;
 
     Record() {
-      this(null);
+      this(null, null, null, 0);
     }
 
-    Record(StageDemand owner) {
+    Record(StageDemand owner, String digest, StageProfile.Entry prior, long priorNanos) {
       this.owner = owner;
+      this.digest = digest;
       this.warm = owner != null && owner.forceGenerated;
+      this.nanos.set(priorNanos);
+      this.startPath =
+          prior != null && prior.interpretedWins() > prior.generatedWins()
+              ? PathChoice.INTERPRETED
+              : PathChoice.GENERATED;
     }
 
     private final AtomicLong batches = new AtomicLong();
     private final AtomicLong nanos = new AtomicLong();
+    // Morsel ends that preferred each path since the last write of the profile.
+    private final AtomicInteger generatedWins = new AtomicInteger();
+    private final AtomicInteger interpretedWins = new AtomicInteger();
+
+    /** The path a new choice over this key starts preferring: its profile's more frequent one. */
+    int startPath() {
+      return startPath;
+    }
+
+    /** Counts a morsel end that left {@code path} preferred; a {@link PathChoice} listener. */
+    void settled(int path) {
+      (path == PathChoice.GENERATED ? generatedWins : interpretedWins).incrementAndGet();
+    }
+
+    /** A new path choice over this key, starting at its prior and counting its morsel ends. */
+    PathChoice newChoice() {
+      return new PathChoice(startPath, this::settled);
+    }
 
     long batches() {
       return batches.get();
@@ -170,7 +206,26 @@ final class StageDemand {
 
   private final Map<StageCacheKey, Record> records;
 
+  private final StageProfileStore store;
+
+  // The prior of a seeded key without a profile record (the compile budget), or -1.
+  private final long seedNanos;
+
   StageDemand(int capacity) {
+    this(capacity, StageProfileStore.IN_MEMORY);
+  }
+
+  StageDemand(int capacity, StageProfileStore store) {
+    this(capacity, store, -1);
+  }
+
+  /**
+   * A demand reading priors from {@code store}; {@code seedNanos} is the prior of a key the shipped
+   * {@link StageSeed} holds and the profile does not, or -1 to ignore the seed.
+   */
+  StageDemand(int capacity, StageProfileStore store, long seedNanos) {
+    this.store = store;
+    this.seedNanos = seedNanos;
     if (capacity < 1) {
       throw new IllegalArgumentException("the demand capacity must be positive: " + capacity);
     }
@@ -183,9 +238,65 @@ final class StageDemand {
         };
   }
 
-  /** The record of {@code key}, created empty on first use. */
+  /** The record of {@code key}, created on first use from its profile prior, if any. */
   synchronized Record of(StageCacheKey key) {
-    return records.computeIfAbsent(key, ignored -> new Record(this));
+    Record record = records.get(key);
+    if (record == null) {
+      String digest = key.digest();
+      StageProfile.Entry prior = store.prior(digest);
+      long priorNanos =
+          prior != null
+              ? store.decayedNanos(prior)
+              : seedNanos >= 0 && StageSeed.contains(digest) ? seedNanos : 0;
+      record = new Record(this, digest, prior, priorNanos);
+      records.put(key, record);
+    }
+    return record;
+  }
+
+  /**
+   * Writes the records of this process's keys to the store when a write is due; called from the
+   * compile thread after each compilation.
+   */
+  void saveIfDue() {
+    if (store.due()) {
+      save();
+    }
+  }
+
+  /** Writes the records of this process's keys to the store; called once the database closes. */
+  void save() {
+    store.save(used());
+  }
+
+  /** The profile records of the keys this process holds, their wins since the last write taken. */
+  private synchronized List<StageProfile.Entry> used() {
+    List<StageProfile.Entry> used = new ArrayList<>(records.size());
+    for (Record record : records.values()) {
+      used.add(
+          new StageProfile.Entry(
+              record.digest,
+              Math.max(0, record.nanos()),
+              record.generatedWins.getAndSet(0),
+              record.interpretedWins.getAndSet(0),
+              0));
+    }
+    return used;
+  }
+
+  /** The digests of every key with a record, sorted; the stage seed generator reads them. */
+  synchronized List<String> digests() {
+    List<String> digests = new ArrayList<>(records.size());
+    for (Record record : records.values()) {
+      digests.add(record.digest);
+    }
+    digests.sort(null);
+    return digests;
+  }
+
+  /** The store this demand reads its priors from and writes to. */
+  StageProfileStore store() {
+    return store;
   }
 
   private volatile boolean forceGenerated;

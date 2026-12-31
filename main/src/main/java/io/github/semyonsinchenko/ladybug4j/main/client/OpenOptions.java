@@ -6,7 +6,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.spi.TableFunction;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.spill.InvalidSpillOptionsException;
-import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.function.spi.FunctionLibrary;
 import io.github.semyonsinchenko.ladybug4j.main.ByteSources;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -14,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.FunctionLibraries;
 import io.github.semyonsinchenko.ladybug4j.main.ResultFormats;
 import io.github.semyonsinchenko.ladybug4j.main.StorageProviders;
+import io.github.semyonsinchenko.ladybug4j.main.WorkDirectory;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
@@ -48,7 +48,7 @@ public final class OpenOptions {
       String codegenMode,
       String[] optimizerRules,
       String[] disabledOptimizerRules,
-      String spillDirectory,
+      String workDirectory,
       long maxSpillBytes) {
     if (memoryBudgetBytes < Limits.MIN_MEMORY_BUDGET_BYTES) {
       throw new ClientException(
@@ -73,7 +73,7 @@ public final class OpenOptions {
         .withExecution(execution)
         .withCodegen(codegen)
         .withOptimizerRules(rules)
-        .withSpill(spillOptions(spillDirectory, maxSpillBytes));
+        .withWork(workDirectory(workDirectory, maxSpillBytes));
   }
 
   /**
@@ -81,7 +81,7 @@ public final class OpenOptions {
    * {@code scheme://rest} served by a registered byte source.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a location whose scheme
-   *     no byte source serves, or a spill directory that is a file or cannot be created; {@link
+   *     no byte source serves, or a work directory that is a file or cannot be created; {@link
    *     ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or an unsupported or malformed
    *     file; any other failure as {@link ClientErrors#map} maps it. Nothing stays open
    */
@@ -93,9 +93,9 @@ public final class OpenOptions {
     }
     try {
       return Database.open(location, options);
-    } catch (InvalidSpillOptionsException invalidSpill) {
-      // The spill directory is checked before any database file is opened.
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalidSpill.getMessage());
+    } catch (InvalidSpillOptionsException | WorkDirectory.InvalidWorkDirectoryException invalid) {
+      // The work directory and its spill directory are checked before any database file opens.
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     } catch (Throwable failure) {
       throw ClientErrors.mapOpen(failure);
     }
@@ -130,13 +130,13 @@ public final class OpenOptions {
     };
   }
 
-  private static SpillOptions spillOptions(String spillDirectory, long maxSpillBytes) {
-    if (spillDirectory == null) {
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "spill directory is null");
+  private static WorkDirectory workDirectory(String workDirectory, long maxSpillBytes) {
+    if (workDirectory == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "work directory is null");
     }
     try {
-      return new SpillOptions(
-          spillDirectory.isEmpty() ? null : Path.of(spillDirectory), maxSpillBytes);
+      return new WorkDirectory(
+          workDirectory.isEmpty() ? null : Path.of(workDirectory), maxSpillBytes);
     } catch (IllegalArgumentException invalid) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }

@@ -300,7 +300,7 @@ In adaptive mode a region or operator stage SHALL start interpreted and request 
 - **THEN** no compilation is requested for the probe's stage, and the profile shows only the probe's own measured time
 
 ### Requirement: Measured time without per-row cost
-The measured time SHALL be sampled: one region call or operator batch in a fixed number per path (16, the first always) is timed with one clock read pair around the running path and one per input pull, with its input rows (a region over flat values only counts one row per batch); untimed calls read no clock and count no rows. Samples accumulate in worker-local primitives per path and are added to the shared averages at most once per morsel or per flush interval (default 1,024 batches). The interpreted time, with every untimed call priced at the worker's average timed call, SHALL also feed the compile trigger. The profile SHALL report each adaptive region's interpreted and generated measured time and its switches back.
+The measured time SHALL be sampled: one region call or operator batch in a fixed number per path (16, and the first two of each path in a worker's execution) is timed with one clock read pair around the running path and one per input pull, with its input rows (a region over flat values only counts one row per batch); untimed calls read no clock and count no rows. Samples accumulate in worker-local primitives per path and are added to the shared averages at most once per morsel or per flush interval (default 1,024 batches). The first timed call of each path in a worker's execution is a warm-in: its time counts for the compile trigger and the profile but SHALL NOT reach the path choice's averages. The interpreted time, with every untimed call priced at the worker's average timed call, SHALL also feed the compile trigger. The profile SHALL report each adaptive region's interpreted and generated measured time and its switches back.
 
 #### Scenario: Measured time in the profile
 - **WHEN** an adaptive region runs interpreted batches under a test clock
@@ -309,6 +309,10 @@ The measured time SHALL be sampled: one region call or operator batch in a fixed
 #### Scenario: Steady-state allocation
 - **WHEN** a warmed adaptive region evaluates further interpreted batches
 - **THEN** the batches allocate no heap beyond the allocation tolerance
+
+#### Scenario: Warm-in call not judged
+- **WHEN** an adaptive operator stage measures 90 ticks per batch against 100 interpreted under a test clock, and the first call of every stage instance costs 1,000 ticks, with 1 and 4 workers
+- **THEN** the generated path stays preferred with no switch back, and the averages are exactly 90 and 100 per batch
 
 ### Requirement: One stable stage binding per execution
 In interpreted, eager and tiered modes one execution SHALL use one fixed choice of compiled or scalar stage per region for all workers and batches, and a compilation completing during an execution MUST NOT affect it. In adaptive mode the choice SHALL be fixed per worker and morsel. A fused aggregate argument region and its aggregate stage SHALL be compiled, bound and switched as one unit; a region that falls back makes the unit interpreted.
@@ -326,7 +330,7 @@ In interpreted, eager and tiered modes one execution SHALL use one fixed choice 
 - **THEN** the region and the aggregate both run interpreted, and the report shows the region's fallback reason on both lines
 
 ### Requirement: Morsel-boundary switch
-When a region's warm compiled stage is published, or an operator's compiled stage is published and warm, during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement, becomes the preferred path only by a relative margin of 3 % over the preferred path, which every worker of the prepared statement shares and which an exploring morsel does not change; every 32nd morsel of the region or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. The profile SHALL count exploring morsels apart from changes of the preferred path. Every batch of a morsel SHALL run on one path; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
+When a region's warm compiled stage is published, or an operator's compiled stage is published and warm, during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement and decayed on both paths at every morsel a worker ends, whichever path it ran and whether or not its last flush carried samples (never per flush inside a morsel), becomes the preferred path only by a relative margin of 3 % over the preferred path, which every worker of the prepared statement shares and which an exploring morsel does not change; every 32nd morsel of the region or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. The profile SHALL count exploring morsels apart from changes of the preferred path. Every batch of a morsel SHALL run on one path; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
 
 #### Scenario: Switch in multi-worker execution
 - **WHEN** a long adaptive query with an eligible filter and projection region, or an aggregate sink, runs with 4 workers with the generated path forced, and the compiled stage is published while the scan has morsels left
@@ -352,6 +356,10 @@ When a region's warm compiled stage is published, or an operator's compiled stag
 - **WHEN** a statement whose pipeline has fewer than 32 morsels is executed repeatedly after its stage was published and warmed
 - **THEN** some later execution runs a morsel on the path the averages do not prefer
 
+#### Scenario: Cold interpreted samples fade
+- **WHEN** a choice holds a first morsel of interpreted samples at 735 per unit, then generated morsels at 330 per unit whose last flush carries no sample, and every 32nd morsel explores the interpreted path at 250 per unit
+- **THEN** the first such explore makes the interpreted path preferred
+
 #### Scenario: A slower generated path switches back
 - **WHEN** a worker runs a morsel generated and the region's averages then show the generated path slower per input row than the interpreted one beyond the margin
 - **THEN** the worker runs its next morsel interpreted, the sink of a fused region updates itself again, the profile counts one switch back, and the result equals the interpreted result
@@ -367,6 +375,10 @@ When a region's warm compiled stage is published, or an operator's compiled stag
 #### Scenario: An operator stage is judged warm
 - **WHEN** an operator stage is published cold and becomes warm during an execution
 - **THEN** the path choice holds no generated sample from the cold morsels, and its first generated sample comes from the first warm morsel
+
+#### Scenario: A morsel of many flushes does not outweigh earlier morsels
+- **WHEN** the averages hold ten morsels of a hundred flushes each, interpreted at 90 and generated at 100 per unit, and one more generated morsel adds a hundred flushes at 50 per unit
+- **THEN** the interpreted path stays preferred through every flush of that morsel
 
 ### Requirement: Background compile service
 Each database SHALL own one compile service with a bounded worker pool separate from query workers, a bounded request queue and a finite per-compile timeout. Requests for one cache key SHALL share one compilation. A queued request SHALL be cancelled when every execution waiting for it was cancelled, and every request when the database closes. A full queue, timeout or failure MUST leave the region interpreted and MUST NOT fail the query.
@@ -539,7 +551,7 @@ Lowering SHALL lower `LIST_CONTAINS(LIST_CREATION(c1, ..., cn), x)`, with 1 to 1
 - **THEN** the root stays the unsupported `LIST_CONTAINS` node with its reason
 
 ### Requirement: Warm-up of a published stage
-In adaptive mode a newly compiled region class SHALL start cold, and no morsel SHALL run on it until it is warm; an operator stage's class warms as the requirement "Warm-up of a published operator stage" states, by the same warm rule. While a published class is cold, a worker running the region interpreted SHALL, at a morsel boundary, evaluate the boundary batch a bounded number of times on a dry generated state whose results are discarded, as long as the key's foreground warm-up time stays within a fixed share of the interpreted time its regions spent. The class SHALL become warm once enough evaluations ran, C2's compile thresholds were passed (counting evaluations and, for batches of few rows, their rows), enough wall time passed after them for the compile to finish, and either the time per input row of the last evaluations is within a fixed factor of the best seen for batches of similar size or a bounded number of further quanta ran; an evaluation that failed SHALL NOT count as a warm-up sample, though its time counts against the share; a class already warm when a statement is prepared (a stage-cache hit) SHALL stay warm. The profile SHALL report each region's warm-up evaluations and time.
+In adaptive mode a newly compiled region class SHALL start cold, and no morsel SHALL run on it until it is warm; an operator stage's class warms as the requirement "Warm-up of a published operator stage" states, by the same warm rule. While a published class is cold, a worker running the region interpreted SHALL, at a morsel boundary, evaluate the boundary batch a bounded number of times on a dry generated state whose results are discarded, as long as the key's foreground warm-up time stays within a fixed share of the interpreted time its regions spent: a boundary SHALL run further quanta while the class is cold, no quantum failed and the key's warm-up time stays within its share, so interpreted time of earlier executions buys warm-up at once. One quantum per boundary (the runs rule) SHALL stay selectable as a measurement control. The class SHALL become warm once enough evaluations ran, C2's compile thresholds were passed (counting evaluations and, for batches of few rows, their rows), enough wall time passed after them for the compile to finish, and either the time per input row of the last evaluations is within a fixed factor of the best seen for batches of similar size or a bounded number of further quanta ran; an evaluation that failed SHALL NOT count as a warm-up sample, though its time counts against the share; a class already warm when a statement is prepared (a stage-cache hit) SHALL stay warm. The profile SHALL report each region's warm-up evaluations and time.
 
 #### Scenario: A cold class runs no morsel
 - **WHEN** a region's class is published cold and the region's input has several morsels
@@ -568,6 +580,10 @@ In adaptive mode a newly compiled region class SHALL start cold, and no morsel S
 #### Scenario: One-row batches wait for C2
 - **WHEN** a class is warmed only on batches of one row
 - **THEN** it is not warm before 5,000 evaluations ran and the compile margin passed after them
+
+#### Scenario: The share rule
+- **WHEN** a cold class's key already spent one second interpreted and a region runs four one-batch morsels
+- **THEN** under the runs rule at most one quantum of 64 evaluations runs per boundary, and by default (the share rule) more evaluations run
 
 ### Requirement: Code generation modes
 The database SHALL support interpreted, eager, tiered and adaptive compilation modes for regions and operator stages, adaptive being the default. Interpreted mode SHALL never compile. Eager mode SHALL compile at prepare. Tiered mode SHALL run scalar until a prepared statement reaches an execution-count threshold, then compile. Adaptive mode SHALL compile in the background on its trigger and choose each morsel's path by measured time. Interpreted and adaptive modes SHALL be selectable by clients by name; eager, tiered and verification modes SHALL be execution options of tests and benchmarks only, which client option names do not reach.
@@ -629,3 +645,37 @@ In adaptive mode each eligible predicate stage of a node scan or of an extend SH
 #### Scenario: Compiled on its trigger, not at prepare
 - **WHEN** a statement whose node scan takes a predicate stage is prepared in adaptive mode with a zero budget and executed
 - **THEN** no kernel is bound at prepare, the execution requests the stage's compilation, a later execution binds the published kernel and reports the scan as generated, and both count the reference rows
+
+### Requirement: Stage profiles across processes
+In adaptive mode a database with a work directory and stage profiles switched on (off by default, and only with a work directory) SHALL keep a stage profile under the directory's `stage-profiles/<scope>/profile`: per stage key, the SHA-256 digest of its canonical text, its interpreted time, how often a morsel ended with each path preferred, and its last-use day. The scope SHALL be named by the emitter versions, the kernel-body fingerprint, the JDK feature release, the CPU architecture and whether the Vector API is present; another scope's profile SHALL NOT be read, and at most 8 scopes SHALL be kept. The profile SHALL be read when the database opens: a key's demand starts at its recorded interpreted time, halved per day since its last use, so a key that reached the compile budget in an earlier process requests its compilation at the first flush of its first execution, and its path choice starts preferring the path its earlier morsels preferred more often. It SHALL be written at close and at most once a minute from a compile thread, never from a query worker, by merging with the file on disk (the larger time and the added wins per key, the 4,096 most recently used keys), writing a temporary file and renaming it over the profile. A file with a wrong magic, version, count, size, duplicate key or checksum SHALL be ignored whole; a write failure SHALL turn writing off for the database. The profile SHALL hold no literal, parameter value, table or property name, and SHALL change only when a stage compiles and which path runs first, never a result. Without a work directory, or with stage profiles off, nothing SHALL be read or written.
+
+#### Scenario: Stage profiles are opt-in
+- **WHEN** a database with stage profiles on leaves a profile, and a database over the same work directory with stage profiles off runs the same statement under a budget the profile would reach at its first execution, and another over a fresh work directory with stage profiles off runs it
+- **THEN** the profile-off databases do not request the compilation at the first execution, leave the existing profile unchanged and write none, and asking for stage profiles without a work directory fails
+
+#### Scenario: A profile from an earlier process
+- **WHEN** a database with a work directory runs a statement three times under a budget it never reaches and closes, and a second database over the same work directory runs it once under a budget of two of those executions' measured time
+- **THEN** the first leaves one valid profile, the second's first execution requests the compilation, the same first execution over a fresh work directory does not, and every result equals the interpreted result
+
+#### Scenario: Invalid profiles and foreign scopes
+- **WHEN** the profile is truncated at every length, has any one bit flipped, carries another version, more than 4,096 records or a duplicate key, or lies under another scope
+- **THEN** it is ignored and, for the profile of this scope, counted as rejected, and the next write replaces it with a valid profile
+
+#### Scenario: Concurrent writers
+- **WHEN** two stores over one work directory write in a loop while readers open it
+- **THEN** every reader finds a valid profile and no temporary file is left
+
+#### Scenario: Merge and decay
+- **WHEN** two stores write the same key, with times 300 and 200 and wins 2 and 3, and the profile is read a day after a key's last use
+- **THEN** the key keeps time 300 and 5 wins, and a key written with time 800 three days earlier carries 100
+
+### Requirement: Shipped stage seed
+The `codegen` module SHALL ship a stage seed: the sorted lowercase hex SHA-256 digests of the stage keys that a committed training workload (every LDBC benchmark query and LDBC shape, the shapes with their SF0.1 parameters) prepares in adaptive mode over the committed benchmark-small fixture database, as a text resource with comment lines. It SHALL be regenerated only by `make stage-seed`, and a test SHALL fail when the committed seed differs from what the workload prepares on the build. With the seed on (a measurement option, off by default until its gate decides), a key the seed holds and the profile does not SHALL start at the compile budget, so it requests its compilation at its first flush. A malformed, unsorted or oversized seed is a build defect and SHALL fail loading.
+
+#### Scenario: The committed seed matches the workload
+- **WHEN** the training workload is prepared on the build
+- **THEN** its sorted digests equal the committed seed
+
+#### Scenario: A seeded key at its first execution
+- **WHEN** a database runs each LDBC benchmark query once under a budget none reaches, with the seed on and with it off
+- **THEN** with the seed some execution requests a compilation, and without it none does
