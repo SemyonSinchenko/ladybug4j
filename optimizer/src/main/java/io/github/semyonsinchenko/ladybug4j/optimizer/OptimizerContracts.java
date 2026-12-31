@@ -505,6 +505,20 @@ public final class OptimizerContracts {
                 + " native estimate; preserves results"),
         implemented(
             "optimizer",
+            "MaskedCorrelatedDomains",
+            "LBJ-optimizer-rule-masked-correlated-domains",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before JoinOrder: join order keeps"
+                + " native's cap on the"
+                + " domains of the nodes a match clause shares with the plan before it when the"
+                + " clause's capped plan joins the plan before with probe-to-build SIP, which"
+                + " masks the clause's scans; when only its uncapped plan is masked the cap goes"
+                + " only if the plan before times SIP_RATIO is below the smallest correlated"
+                + " domain; a clause masked neither way keeps its nodes' table domains;"
+                + " a correlated optional leg stays capped; UncappedCorrelatedDomains, switched on,"
+                + " takes precedence; preserves results"),
+        implemented(
+            "optimizer",
             "MaskedClosingBuilds",
             "LBJ-optimizer-rule-masked-closing-builds",
             Set.of(),

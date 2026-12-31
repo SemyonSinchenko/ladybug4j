@@ -423,6 +423,16 @@ public final class CardinalityEstimator {
     return domain(nodeId);
   }
 
+  /**
+   * The node domain of the query-graph node whose internal ID is named {@code nodeIdUniqueName},
+   * rectified for correlated clauses; empty for a name that names no query-graph node of the
+   * statement.
+   */
+  public OptionalLong nodeDomain(String nodeIdUniqueName) {
+    Long domain = nodeDomains.get(nodeIdUniqueName);
+    return domain == null ? OptionalLong.empty() : OptionalLong.of(domain);
+  }
+
   private CardinalityEstimator rowsEstimator() {
     if (rowsTwin) {
       return this;

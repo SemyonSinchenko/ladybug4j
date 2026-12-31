@@ -467,7 +467,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedCorrelatedDomains`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -498,7 +498,7 @@ The database options SHALL run the built-in rules that are on by default unless 
 
 #### Scenario: Rules on by default switch off by name
 - **WHEN** a database is opened with default options, one with `TopKBoundaryFlatten` switched off, and one with every rule on by default switched off
-- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds`, the second's `WeightedRecursiveWalks;MaskedClosingBuilds`, and the third's pass list equals the default sequence
+- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts`, the second's the same without `TopKBoundaryFlatten`, and the third's pass list equals the default sequence
 
 #### Scenario: A rule switched on and off
 - **WHEN** a database is opened with `TopKBoundaryFlatten` both switched on and switched off, or with an unknown name switched off
@@ -956,6 +956,37 @@ The built-in opt-in rule `UncappedCorrelatedDomains`, placed before `JoinOrder` 
 
 #### Scenario: Same rows with and without the rule
 - **WHEN** correlated match clauses after `WITH DISTINCT`, after a recursive pattern, after a plain `WITH` into an `OPTIONAL MATCH`, and after a second `MATCH` run over an in-memory graph with and without the rule
+- **THEN** the rows are equal and not empty
+
+### Requirement: Masked correlated domains rule
+The built-in rule `MaskedCorrelatedDomains`, placed before `JoinOrder`, on by default and switched off by name, SHALL change no plan itself and SHALL make the join-order step keep native's cap on the domains of the nodes a match clause after the first shares with the plan before it only where the plan before masks the clause. For each such clause the step SHALL plan the clause with capped domains on a copy of its estimator and run `PlannerSipProhibitions`, `RemoveFactorizationRewriter` and `HashJoinSipOptimizer` on a copy of the plan through the clause; the cap SHALL stay when the clause's join with the plan before takes probe-to-build SIP. Otherwise the step SHALL plan the clause uncapped in the same way, and drop the cap when that join takes no probe-to-build SIP either; when it takes probe-to-build SIP for the uncapped plan alone, the cap SHALL go only when the plan before's cardinality times `SIP_RATIO` is below the smallest domain of the clause's correlated nodes. A correlated optional leg SHALL keep the cap. The step SHALL take the clause's candidates from the trial whose domains it keeps instead of enumerating the clause again. The trace SHALL say, per clause, which of these held. `UncappedCorrelatedDomains`, switched on, SHALL take precedence over the rule. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
+
+#### Scenario: A clause the plan before masks keeps native's cap
+- **WHEN** a person found by key, then two hops of `knows` from that person, is optimized with LDBC SNB SF0.1 table sizes under the rule, under `UncappedCorrelatedDomains` and with the rule switched off
+- **THEN** the rule's plan equals the plan with the rule switched off and differs from the uncapped one, and the trace says the plan before masks clause 1's capped plan
+
+#### Scenario: A clause the plan before masks neither way drops the cap
+- **WHEN** the same query is optimized with few friendships, and the query of filtered persons' friends followed by a clause that filters their tags is optimized with SF0.1 sizes
+- **THEN** each rule plan equals the uncapped plan and differs from the plan with the rule switched off, and for the two-hop query the trace says the plan before masks neither clause 1's capped nor its uncapped plan
+
+#### Scenario: A mask of the uncapped plan alone decides by its selectivity
+- **WHEN** the tags of the 50 latest posts and the persons interested in them are optimized with SF0.1 sizes, and the forums of a person's friends of friends with few friendships
+- **THEN** the first plan equals the uncapped plan, its trace naming 50 of a domain of 135701 and domains not capped, and the second equals the plan with the rule switched off, its trace naming 392 of a domain of 1528 and domains capped
+
+#### Scenario: A correlated leg keeps its cap
+- **WHEN** an optional match continuing from filtered persons is optimized under the rule
+- **THEN** the plan equals the plan with the rule switched off and the trace says the correlated leg's domains stay capped
+
+#### Scenario: The rule is on by default
+- **WHEN** the two-hop query is optimized with SF0.1 sizes and default options
+- **THEN** the trace says the plan before masks clause 1's capped plan
+
+#### Scenario: Uncapped domains switched on take precedence
+- **WHEN** the two-hop query is optimized with SF0.1 sizes with `UncappedCorrelatedDomains` switched on and the rule left on
+- **THEN** the plan equals the plan under `UncappedCorrelatedDomains` with the rule switched off
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** correlated match clauses after `WITH DISTINCT`, after a recursive pattern from a key lookup, after a key lookup into two hops, after a plain `WITH` into an `OPTIONAL MATCH`, and after a second `MATCH` run over an in-memory graph with and without the rule, with 1 and 4 workers
 - **THEN** the rows are equal and not empty
 
 ### Requirement: Aggregate key dependency
