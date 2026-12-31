@@ -574,12 +574,12 @@ class WithBindingTest {
     assertEquals(2, nodes.size());
     assertEquals(nodes.get(0).uniqueName(), nodes.get(1).uniqueName());
     assertEquals(List.of("k", "j"), nodes.stream().map(BoundExpression::alias).toList());
-    // A property column renders the pattern variable, as native does for one alias.
+    // A property column renders the name the query wrote; native renders the pattern variable.
     assertEquals(
-        List.of("a.name:STRING", "a.name:STRING"),
+        List.of("k.name:STRING", "j.name:STRING"),
         columns("MATCH (a:Organisation) WITH a AS k, a AS j RETURN k.name, j.name"));
     assertEquals(
-        List.of("a.name:STRING"),
+        List.of("k.name:STRING"),
         columns(
             "MATCH (a:Organisation) WITH a AS k, a AS j WHERE k = j RETURN k.name ORDER BY"
                 + " j.name"));

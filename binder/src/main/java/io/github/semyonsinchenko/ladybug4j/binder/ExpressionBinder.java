@@ -407,10 +407,8 @@ final class ExpressionBinder {
       case NOT -> bindNot(children.get(0), parsed.span());
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
-      case IS_NOT_NULL ->
-          bindNullTest(ExpressionType.IS_NOT_NULL, nullnessOf(children.get(0)), parsed.span());
-      case IS_NULL ->
-          bindNullTest(ExpressionType.IS_NULL, nullnessOf(children.get(0)), parsed.span());
+      case IS_NOT_NULL -> bindPatternNullTest(ExpressionType.IS_NOT_NULL, children.get(0), parsed);
+      case IS_NULL -> bindPatternNullTest(ExpressionType.IS_NULL, children.get(0), parsed);
       case PROPERTY,
           LITERAL,
           STAR,
@@ -818,6 +816,30 @@ final class ExpressionBinder {
       }
     }
     return value;
+  }
+
+  /**
+   * A null test of {@code value} as written: when {@link #nullnessOf} reads another operand, the
+   * test still renders over {@code value}, as native names it ({@code IS_NULL(path)}), so two tests
+   * over a path and its relationship keep distinct column names.
+   */
+  private BoundExpression bindPatternNullTest(
+      ExpressionType type, BoundExpression value, ParsedExpression parsed) {
+    BoundExpression operand = nullnessOf(value);
+    BoundExpression test = bindNullTest(type, operand, parsed.span());
+    if (operand == value || !(test instanceof ScalarFunctionExpression function)) {
+      return test;
+    }
+    return new ScalarFunctionExpression(
+        function.expressionType(),
+        function.overload(),
+        function.children(),
+        function.type(),
+        function.nullable(),
+        function.alias(),
+        function.span(),
+        null,
+        type.name() + "(" + value.render() + ")");
   }
 
   /**
@@ -2302,7 +2324,10 @@ final class ExpressionBinder {
               + " is reserved for system usage. External access is not allowed.",
           parsed.span());
     }
-    return nodeOrRelProperty(child, parsed.propertyName(), parsed.span());
+    PropertyExpression property = nodeOrRelProperty(child, parsed.propertyName(), parsed.span());
+    return parsed.child() instanceof ParsedVariableExpression variable
+        ? property.writtenAs(variable.variableName())
+        : property;
   }
 
   /** Native {@code bindNodeOrRelPropertyExpression}: a copy of the pattern's property. */
@@ -2766,6 +2791,14 @@ final class ExpressionBinder {
     if (canCastStatically(expression)) {
       return castStatically(expression, target);
     }
+    if (ListFunctionBinder.isConstantStruct(expression)
+        && ListFunctionBinder.compatible(expression, target)) {
+      BoundExpression retyped = ListFunctionBinder.retype(expression, target);
+      if (retyped != null) {
+        // Named as native names its run-time cast of the literal, which gives the same value.
+        return retyped.withAlias("CAST(" + expression.render() + ", " + target + ")");
+      }
+    }
     if (CastRules.nativeTypeEquals(expression.type(), target)) {
       // Native type equality ignores struct field names, so native passes the value on under the
       // target's names; Ladybug4j keeps one complete type per value and does not relabel.
@@ -2782,6 +2815,10 @@ final class ExpressionBinder {
     if (CastRules.hasImplicitCast(expression.type(), target)) {
       return forceCast(expression, target);
     }
+    BoundExpression elementwise = castStringListElements(expression, target);
+    if (elementwise != null) {
+      return elementwise;
+    }
     throw new BinderException(
         BINDER
             + "Expression "
@@ -2792,6 +2829,43 @@ final class ExpressionBinder {
             + target
             + ". Implicit cast is not supported.",
         expression.span());
+  }
+
+  /**
+   * A list literal of string constants cast element by element to the list type {@code target},
+   * when each string combines to its scalar element type, as one string literal casts in a
+   * comparison: {@code u IN ['<uuid text>']} over a {@code UUID} casts each string to {@code UUID}.
+   * Native casts the whole list instead; Ladybug4j has no list-to-list runtime cast. Else {@code
+   * null}.
+   */
+  private BoundExpression castStringListElements(BoundExpression expression, LogicalType target) {
+    if (target.id() != LogicalTypeId.LIST
+        || !(expression instanceof ScalarFunctionExpression creation)
+        || creation.overload().scalarImplementation() != ScalarImplementation.LIST_CREATION
+        || !ListFunctionBinder.isConstantList(creation)) {
+      return null;
+    }
+    LogicalType element = CastRules.elementType(target);
+    List<BoundExpression> children = new ArrayList<>();
+    for (BoundExpression child : creation.children()) {
+      if (isNullLiteral(child)) {
+        children.add(implicitCast(child, element));
+      } else if (child.type().id() == LogicalTypeId.STRING
+          && element.extraTypeInfo() == LogicalType.None.NONE
+          && element.equals(CastRules.tryGetMaxLogicalType(child.type(), element))) {
+        children.add(forceCast(child, element));
+      } else {
+        return null;
+      }
+    }
+    return new ScalarFunctionExpression(
+        creation.expressionType(),
+        creation.overload(),
+        children,
+        target,
+        creation.nullable(),
+        creation.alias(),
+        creation.span());
   }
 
   /**

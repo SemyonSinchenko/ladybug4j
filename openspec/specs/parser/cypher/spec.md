@@ -132,7 +132,7 @@ The parser SHALL transform property access, variables, literals, function calls,
 - **THEN** the projection is the property lookup `x` on the literal `5`, and binding fails with a binder error naming `5`, its type `INT64` and the expected node, relationship, struct or any type
 
 ### Requirement: List, lambda and quantifier transformation
-List literals, extraction, slices, `IN` and lambdas SHALL transform as the pinned transformer does, keeping child order, raw names and spans: `IN` lowers to `LIST_CONTAINS(list, element)`, extraction to `LIST_EXTRACT`, slices to `LIST_SLICE` with defaults 1 and -1, and a missing list entry to a null argument. `ALL`/`ANY`/`NONE`/`SINGLE (x IN list WHERE p)` SHALL become a call of that name over the list and a lambda `x -> p`. Comprehensions and a quantifier without `WHERE` SHALL fail.
+List literals, extraction, slices, `IN` and lambdas SHALL transform as the pinned transformer does, keeping child order, raw names and spans: `IN` lowers to `LIST_CONTAINS(list, element)`, extraction to `LIST_EXTRACT`, slices to `LIST_SLICE` with defaults 1 and -1, and a missing list entry to a null argument. Postfix extraction and slicing SHALL bind tighter than `IN`, as in openCypher: the operators that follow an `IN` apply to its list (`x IN l[2..2]` is `LIST_CONTAINS(LIST_SLICE(l, 2, 2), x)`), while native `v0.22.1` applies them to the result of `IN`. `ALL`/`ANY`/`NONE`/`SINGLE (x IN list WHERE p)` SHALL become a call of that name over the list and a lambda `x -> p`. Comprehensions and a quantifier without `WHERE` SHALL fail.
 
 #### Scenario: List literal holes
 - **WHEN** `RETURN [1,,3]` or `RETURN []` is parsed
@@ -141,6 +141,10 @@ List literals, extraction, slices, `IN` and lambdas SHALL transform as the pinne
 #### Scenario: Operator lowering
 - **WHEN** `RETURN 2 IN [1,2], [1,2][-1], [1,2][:]` is parsed
 - **THEN** the expressions lower to LIST_CONTAINS(list, element), LIST_EXTRACT(list, index) and LIST_SLICE(list, 1, -1)
+
+#### Scenario: Indexing and slicing bind tighter than IN
+- **WHEN** `RETURN 2 IN [1,2][1..2]` and `RETURN 2 IN [[1],[2]][2] IN [true]` are parsed
+- **THEN** the first is `LIST_CONTAINS(LIST_SLICE(LIST_CREATION(1,2), 1, 2), 2)` with raw name and span `2 IN [1,2][1..2]`, and in the second the inner `IN` takes `LIST_EXTRACT` of the nested list and is the element of the outer one
 
 #### Scenario: Lambda syntax
 - **WHEN** `RETURN list_transform([1,2], x -> x), list_filter([1,2], x -> x > 1)` is parsed

@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpr
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.catalog.internal.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
@@ -322,13 +323,15 @@ final class ProjectionBinder {
         state.scope.clear();
         addOrderByNamesToScope(list, projection);
         state.bindOrderByAfterAggregate = true;
-        bindOrderBy(body.orderBy(), orderBy, ascending);
+        bindOrderBy(body.orderBy(), list, projection, orderBy, ascending);
         state.bindOrderByAfterAggregate = false;
       } else {
         for (int i = 0; i < projection.size(); i++) {
-          state.scope.add(aliases.get(i), projection.get(i));
+          if (!aliases.get(i).isEmpty()) {
+            state.scope.shadow(aliases.get(i), projection.get(i));
+          }
         }
-        bindOrderBy(body.orderBy(), orderBy, ascending);
+        bindOrderBy(body.orderBy(), list, projection, orderBy, ascending);
       }
     }
     Optional<RowCount> skip = body.skip().map(this::bindRowCount);
@@ -368,7 +371,7 @@ final class ProjectionBinder {
         String alias = list.aliases().get(i);
         state.scope.add(alias.isEmpty() ? projection.get(i).render() : alias, projection.get(i));
       } else if (item.alias().isPresent()) {
-        state.scope.add(item.alias().get(), projection.get(i));
+        state.scope.shadow(item.alias().get(), projection.get(i));
         projectionAliases.add(item.alias().get());
       } else {
         state.scope.add(item.requireExpression().rawName(), projection.get(i));
@@ -392,6 +395,25 @@ final class ProjectionBinder {
     }
   }
 
+  /** The index of the projection item {@code key} names, or -1; see {@code bindOrderBy}. */
+  private static int projectedItem(ParsedExpression key, ProjectionList list) {
+    if (key instanceof ParsedVariableExpression variable) {
+      for (int i = list.aliases().size() - 1; i >= 0; i--) {
+        if (!list.aliases().get(i).isEmpty()
+            && CatalogNames.equal(list.aliases().get(i), variable.variableName())) {
+          return i;
+        }
+      }
+    }
+    for (int i = 0; i < list.parsedItems().size(); i++) {
+      ProjectionItem item = list.parsedItems().get(i);
+      if (item != null && item.requireExpression().rawName().equals(key.rawName())) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   private static void collectVariableNames(ParsedExpression expression, Set<String> names) {
     if (expression instanceof ParsedVariableExpression variable) {
       names.add(variable.variableName());
@@ -401,13 +423,27 @@ final class ProjectionBinder {
     }
   }
 
+  /**
+   * Binds each {@code ORDER BY} key, a key naming a projection item first: a bare name that is an
+   * item's alias, then a key written as an item's expression, is that item, as openCypher resolves
+   * it ({@code RETURN c + 1 AS k, count(*) AS c ORDER BY c + 1} orders by {@code k}). Native binds
+   * the key in its scope instead, where the first binding of a name wins, so it ordered such keys
+   * by the replaced variable. Any other key binds in the scope the caller prepared.
+   */
   private void bindOrderBy(
-      List<SortItem> items, List<BoundExpression> orderBy, List<Boolean> ascending) {
+      List<SortItem> items,
+      ProjectionList list,
+      List<BoundExpression> projection,
+      List<BoundExpression> orderBy,
+      List<Boolean> ascending) {
     for (SortItem item : items) {
+      int projected = projectedItem(item.expression(), list);
       // A projected column resolves from the scope; any other subquery key is excluded.
       BoundExpression expression =
-          expressions.bindExcludingSubqueries(
-              item.expression(), "an ORDER BY key that is not a projected column");
+          projected >= 0
+              ? projection.get(projected)
+              : expressions.bindExcludingSubqueries(
+                  item.expression(), "an ORDER BY key that is not a projected column");
       if (UNORDERABLE.contains(expression.type().id())) {
         throw new BinderException(
             BINDER
