@@ -3185,3 +3185,40 @@ cell. Native was not run in this session.
 Average intersect build list lengths (one profiled run, 16 workers): lsqb-q2 knows 42.5 and
 `Message_hasCreator_Person` forward 1.0 (3,809,607 entries, 299 MB, unmasked; the binary plan builds
 1,260,767 masked edges); lsqb-q3 8.2 / 42.5 / 57.8; LDBC q30 at SF10 260.6 / 5.2.
+
+### 433 — aggregating optional matches before their left join (2026-12-31)
+
+Laptop smoke, not a gate: the maintainer's laptop dev container (shared with other containers),
+JDK 25, LDBC SNB SF0.1 built from the repository's dataset pin, 4 workers, interpreted, warm median
+of each fork (ms), two forks per cell, interleaved default, rule and noise cells. pl1, pl2 and j2 are
+the spill-suite queries of the ladybug4j-benchmark repository with labels translated to the
+repository's LDBC schema; q7 is LSQB q7 written over the same schema. Rows and unordered checksums are
+equal in every cell.
+
+| Query | default | noise | `AggregateOptionalMatches` | execution pool high water default / rule |
+|---|---|---|---|---|
+| pl1 | 113.8 / 113.5 | 110.7 / 112.6 | 9.3 / 8.6 | 546 / 6 MB |
+| pl2 | 38.0 / 33.4 | 33.7 / 47.2 | 13.0 / 12.9 | 110 / 6 MB |
+| j2 (rule does not fire) | 125.2 / 134.4 | 138.0 / 160.0 | 132.0 / 141.9 | 301 / 301 MB |
+| q7 (second session) | 159.4 / 153.6 | 173.0 / 334.7 | 163.4 / 175.2 | about 214 MB either way |
+
+### 489 — AggregateOptionalMatches gate (2026-12-31)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, eu-west-1), C1E and C6 idle states disabled by the matrix
+harness, JDK 25.0.4.1, interpreted, cpus 2,3 (1 worker) and 2-9 (8 workers), 4 rounds of one fork
+each, warm median of the per-round medians (ms); matrix plan `gate-489-aggregate-optional-matches`,
+tree of change 433 (rule opt-in, not yet narrowed). pl1 and pl2 are the spill-suite queries of the
+ladybug4j-benchmark repository over the repository's LDBC schema on `ldbc-snb-sf1`; "2 GiB" cells
+pass `--memory-budget 2g`; LSQB q7 runs on `hf-lsqb-sf1`. Rows and unordered checksums equal native's
+in every cell that ran.
+
+| Query | workers | default | noise | rule | native | execution pool default / rule |
+|---|---|---|---|---|---|---|
+| pl1 | 1 / 8 | 9,829 / 1,884 | 9,791 / 1,889 | 210 / 38.0 | 7,858 / 1,670 | 14.6 GB / 13-27 MB |
+| pl1, 2 GiB | 1 / 8 | fails (memory limit) | fails | 210 / 38.3 | | |
+| pl2 | 1 / 8 | 2,158 / 316 | 2,152 / 340 | 332 / 55.6 | 1,610 / 351 | 2.1-2.6 GB / 12-26 MB |
+| pl2, 2 GiB | 1 / 8 | 2,175 / 498 | 2,086 / 506 | 331 / 55.6 | | |
+| lsqb-q7 | 1 / 8 | 7,183 / 1,260 | 7,155 / 1,260 | 7,783 / 1,285 | 5,609 / 890 | 2.5-2.8 GB / 2.4-2.7 GB |
+
+The narrowing that followed (no rewrite when every aggregate is `COUNT(*)`) leaves q7's plan equal
+to the default one; it was not re-measured.

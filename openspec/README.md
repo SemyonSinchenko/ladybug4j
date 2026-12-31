@@ -144,7 +144,7 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (489 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
+Changes run strictly one at a time, in the order of this table. The table is the execution order; ids are stable identifiers. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (490 or higher) and are inserted by the maintainer. Implemented changes are not listed here: archiving writes their row to `openspec/history/changes.md` and their decisions to `openspec/history/decisions.md`, then deletes the change directory.
 
 Ordered on 2026-12-26 (maintainer) around this sequence: A finish the modular core (public SPIs that the built-ins use); B remote storage (byte sources for S3, HDFS and Ozone, with the local source on the same SPI); C a Bolt result sink beside the Arrow one; D a small Bolt server (core plus the Bolt plugin) and multi-client performance and memory budgeting; E the benchmark as a separate project with standard and own workloads, a newer native release, and the gaps they find; F a competitor matrix at SF 0.1, 1 and 10; G further formats (Parquet, GraphAr, icebug-disk, Lance) and types.
 
@@ -209,7 +209,7 @@ The batch does not change `codegen` stage selection, the `benchmark` module or t
 - From change 429 (2026-12-28): `430-re-plan-on-observed-cardinalities` (adaptive query execution beyond one-row results; bi17).
 - From the audit of the closed change 411-4 (2026-12-29): `431-estimate-inequalities-and-decimal-ranges-in-scan-order`.
 - From the maintainer's benchmark run of 2026-12-29: `432-price-masked-closings-against-intersections` (custom/cycles under change 428's credit).
-- From the spill-suite analysis against DuckDB (2026-12-29): `433-aggregate-before-joins-that-only-count`, `434-keep-vectors-into-cross-group-aggregates-and-sorts`, `435-partition-hash-aggregates-by-key-hash`, `436-spill-large-top-k-as-a-full-sort`.
+- From the spill-suite analysis against DuckDB (2026-12-29): `434-keep-vectors-into-cross-group-aggregates-and-sorts`, `435-partition-hash-aggregates-by-key-hash`, `436-spill-large-top-k-as-a-full-sort`.
 - From the review of the SystemML fusion-plan paper (2026-12-29): `437-evaluate-string-projections-and-group-keys-on-dictionaries`.
 - From change 438 (2026-12-30): `474-scatter-variable-width-to-one-properties` (variable-width properties, pushed predicates and OPTIONAL in to-one extensions).
 - From change 439 (2026-12-30): `475-unroll-short-ranged-walks-as-unions-of-chains` (custom/temporal c04-c09 ctl).

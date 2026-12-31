@@ -89,6 +89,7 @@ def test_opt_in_optimizer_rules(jvm):
         "TimeRespectingOrderedSteps",
         "GeneratedTopK",
         "AggregateKeysByNodeId",
+        "AggregateOptionalMatches",
         "CountExtendTrees",
         "AdaptiveConjunctOrder",
         "BatchFlatMatches",
@@ -129,6 +130,7 @@ WALK_COUNT = "MATCH (a:person)-[:knows*1..2]->(b:person) RETURN count(*)"
 
 def test_default_optimizer_rules_switch_off_by_name(jvm):
     assert _bridge.default_optimizer_rules() == (
+        "AggregateOptionalMatches",
         "WeightedRecursiveWalks",
         "TopKBoundaryFlatten",
         "MaskedCorrelatedDomains",

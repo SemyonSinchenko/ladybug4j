@@ -25,6 +25,7 @@ public final class OptimizerRules {
           new TimeRespectingOrderedSteps(),
           new GeneratedTopK(),
           new AggregateKeysByNodeId(),
+          new AggregateOptionalMatches(),
           new CountExtendTrees(),
           new AdaptiveConjunctOrder(),
           new BatchFlatMatches(),
@@ -52,6 +53,7 @@ public final class OptimizerRules {
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
       Set.of(
+          "AggregateOptionalMatches",
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
           "MaskedCorrelatedDomains",
