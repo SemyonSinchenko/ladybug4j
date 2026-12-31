@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.main.planner.CsrDeletesInMemory;
@@ -30,7 +29,7 @@ import org.junit.jupiter.api.Timeout;
  * (beyond the pinned {@code v0.22.1} {@code execQuantifierFunc}, which counts them as false), a
  * null list gives null, an empty list compares a zero count with a zero size, each parent uses its
  * own elements and captured threshold across child batches, and a predicate without its variable is
- * unsupported.
+ * evaluated per element.
  */
 @Timeout(120)
 class QuantifierQueriesTest {
@@ -97,15 +96,18 @@ class QuantifierQueriesTest {
             .columnNames());
   }
 
+  /**
+   * A predicate that does not read its variable is evaluated for every element like any other;
+   * native evaluates it once, from its first row, and counts it for the whole batch.
+   */
   @Test
-  void aPredicateWithoutItsVariableIsUnsupported() {
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () ->
-                InMemoryQueries.execute(
-                    STORAGE, STATISTICS, "RETURN all(x IN [1, 2] WHERE 1 = 1)"));
-    assertEquals("LBJ-binder-unsupported-expressions", failure.diagnosticId());
+  void aPredicateWithoutItsVariableIsEvaluatedPerElement() {
+    assertEquals(
+        List.of(true, false, false, true, false),
+        row(
+            "RETURN all(x IN [1, 2] WHERE 1 = 1), any(x IN [] WHERE true),"
+                + " single(x IN [1, 2] WHERE true), single(x IN [1] WHERE true),"
+                + " none(x IN [1] WHERE 2 > 1)"));
   }
 
   // ---------------------------------------------------------------------------------------------

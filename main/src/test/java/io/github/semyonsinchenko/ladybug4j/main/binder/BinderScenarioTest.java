@@ -293,7 +293,7 @@ class BinderScenarioTest {
         UnsupportedFeatureException.class,
         () ->
             bind(
-                "MATCH (p:Person)-[:knows]->(f:Person) WHERE all(x IN [1] WHERE f.ID = 1)"
+                "MATCH (p:Person)-[:knows]->(f:Person) WHERE size([{a: f.ID}, {b: 2}]) > 0"
                     + " RETURN p.ID"));
     assertEquals(expected, BoundStatementRenderer.render(bind(valid)));
   }

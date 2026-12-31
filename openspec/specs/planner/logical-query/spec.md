@@ -411,11 +411,15 @@ The plan SHALL support `COUNT_REL_TABLE` as a leaf holding the relationship tabl
 - **THEN** construction fails with a planner invariant error
 
 ### Requirement: Named validation checkpoints
-Plan validation SHALL run at named checkpoints (planner output, flatten-free, after factorization reconstruction, before physical mapping), each checking scope, required flatness (not at flatten-free), arity, coverage, conjunct placement and result columns over every part: each part's predicate applied once above its body, carried properties read only from their projection. A violation MUST throw a planner invariant error naming the checkpoint and operator ID.
+Plan validation SHALL run at named checkpoints (planner output, flatten-free, after factorization reconstruction, before physical mapping), each checking scope, required flatness (not at flatten-free), arity, coverage, conjunct placement and result columns over every part: each part's predicate applied once above its body, carried properties read only from their projection. A parameter SHALL be in scope everywhere, a lambda body included, and a `WITH` predicate SHALL count as applied above its body when only subquery joins (with their accumulates) and flattens lie between it and the projection. A violation MUST throw a planner invariant error naming the checkpoint and operator ID.
 
 #### Scenario: Planner output is checked
 - **WHEN** any golden query is planned
 - **THEN** the returned plan has passed the planner-output checkpoint
+
+#### Scenario: Parameters in lambdas and subqueries under a WITH predicate
+- **WHEN** `RETURN list_filter([1, 2], x -> x = $n)` with `n = 2`, and `MATCH (a:A) WITH a WHERE COUNT { MATCH (a)-[:E]->(b:A) WHERE b.flag = 20 } > 0 RETURN a.id` are planned and run
+- **THEN** both pass every checkpoint, and return `[2]` and the nodes with an `E` edge to a node of flag 20
 
 #### Scenario: Invalid rewrite caught at a checkpoint
 - **WHEN** a test removes the flatten below a plan's distinct and validates the result at the after-factorization checkpoint
@@ -692,7 +696,7 @@ An unnested optional leg or subquery SHALL be planned in a new context with the 
 - **THEN** a `MARK` join keyed on `a._ID` and `b._ID` has the outer plan as probe and, as build, an ID-only scan of one endpoint extended to the other
 
 ### Requirement: Expressions-scan legs and subqueries
-An expressions-scan leg or subquery SHALL wrap the outer plan in a `REGULAR` accumulate of the correlated expressions. Its build side SHALL be planned in a new context with all its predicates, correlated nodes not scanned but taken from an expressions scan of the correlated expressions, filtered by the predicates over only them, then a distinct. The join (`LEFT` for a leg) SHALL be keyed on each correlated expression with itself.
+An expressions-scan leg or subquery SHALL wrap the outer plan in a `REGULAR` accumulate of the correlated expressions. Its build side SHALL be planned in a new context with all its predicates, correlated nodes not scanned but taken from an expressions scan of the correlated expressions, filtered by the predicates over only them, then a distinct. A predicate conjunct that reads a correlated computed value (not a node's internal ID) and no node the build side scans SHALL be applied directly above that expressions scan, never inside a graph that has no such column. The join (`LEFT` for a leg) SHALL be keyed on each correlated expression with itself.
 
 #### Scenario: Expressions-scan build side
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID` is planned
@@ -701,6 +705,10 @@ An expressions-scan leg or subquery SHALL wrap the outer plan in a `REGULAR` acc
 #### Scenario: WHERE stays in the leg
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 RETURN a.ID, b.ID` is planned
 - **THEN** the filter on `b.ID` lies in the build side, and no filter above the left join references `b`
+
+#### Scenario: Correlated computed value
+- **WHEN** `UNWIND [1, 3] AS x MATCH (a:A) WHERE a.id = x RETURN a.id, COUNT { MATCH (a)-[:S]->(b:A) WHERE b.id = x + 1 }` and `UNWIND [10, 12] AS x RETURN sum(COUNT { MATCH (b:B) WHERE b.id = coalesce(x, 11) })` run
+- **THEN** each conjunct over `x` is evaluated where `x` is in scope, and the results are each `a` with its matching `S` edges counted, and the number of `B` nodes whose id equals some `x`
 
 #### Scenario: Non-equality correlation keys on a property
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.birthday > a.birthday RETURN b.ID` and `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > a.ID } RETURN a.ID` are planned

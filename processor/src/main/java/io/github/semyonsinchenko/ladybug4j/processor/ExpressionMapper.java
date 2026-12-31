@@ -77,7 +77,7 @@ public final class ExpressionMapper {
       case ParameterExpression parameter -> parameter(parameter, parameter.type());
       case ScalarFunctionExpression function ->
           function.overload().scalarImplementation().isListLambda()
-              ? listLambda(function, inputs)
+              ? listLambda(function, inputs, ExpressionMapper::map)
               : function(function, inputs);
       case BoundExpression.VariableExpression variable ->
           new ExpressionDescription.LambdaVariable(
@@ -224,7 +224,9 @@ public final class ExpressionMapper {
       case LiteralExpression literal -> literal(literal, literal.type());
       case ParameterExpression parameter -> parameter(parameter, parameter.type());
       case ScalarFunctionExpression function ->
-          function(function, inputs, ExpressionMapper::mapEdgePredicate);
+          function.overload().scalarImplementation().isListLambda()
+              ? listLambda(function, inputs, ExpressionMapper::mapEdgePredicate)
+              : function(function, inputs, ExpressionMapper::mapEdgePredicate);
       case PropertyExpression property ->
           new ExpressionDescription.Literal(property.type(), null, sourceOf(property));
       case BoundExpression.VariableExpression variable ->
@@ -390,7 +392,11 @@ public final class ExpressionMapper {
    * body over its variables, which become lambda-variable descriptions.
    */
   private static ExpressionDescription listLambda(
-      ScalarFunctionExpression function, Function<String, Optional<DataPos>> inputs) {
+      ScalarFunctionExpression function,
+      Function<String, Optional<DataPos>> inputs,
+      java.util.function.BiFunction<
+              BoundExpression, Function<String, Optional<DataPos>>, ExpressionDescription>
+          mapper) {
     FunctionOverload overload = function.overload();
     BoundExpression.LambdaExpression lambda =
         (BoundExpression.LambdaExpression) function.children().get(1);
@@ -405,9 +411,9 @@ public final class ExpressionMapper {
     return new ExpressionDescription.ListLambda(
         overload,
         kernel,
-        map(function.children().get(0), inputs),
+        mapper.apply(function.children().get(0), inputs),
         variables,
-        map(lambda.body(), inputs),
+        mapper.apply(lambda.body(), inputs),
         function.type(),
         sourceOf(function));
   }

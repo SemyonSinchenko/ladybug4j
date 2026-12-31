@@ -177,7 +177,7 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
    * afterwards.
    */
   static void allocateDomain(
-      Parts parts, List<LogicalType> captureTypes, MemoryGovernor governor, MemoryScope scope) {
+      Parts parts, List<VectorLayout> captureLayouts, MemoryGovernor governor, MemoryScope scope) {
     LogicalType element = CastRules.elementType(parts.description.list().logicalType());
     parts.metrics = governor.metrics();
     parts.domain = DataChunk.create(CHILD_BATCH, governor, scope);
@@ -187,10 +187,10 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
         ValueVector.allocate(elementLayout, CHILD_BATCH, parts.domain.state(), governor, scope);
     parts.domain.setVector(0, parts.parameter);
     parts.parameterWriter = new ValueWriter(elementLayout, CHILD_BATCH, governor);
-    parts.captures = new ValueVector[captureTypes.size()];
-    parts.captureWriters = new ValueWriter[captureTypes.size()];
-    for (int i = 0; i < captureTypes.size(); i++) {
-      VectorLayout layout = NestedVectors.layoutOf(captureTypes.get(i));
+    parts.captures = new ValueVector[captureLayouts.size()];
+    parts.captureWriters = new ValueWriter[captureLayouts.size()];
+    for (int i = 0; i < captureLayouts.size(); i++) {
+      VectorLayout layout = captureLayouts.get(i);
       parts.captures[i] =
           ValueVector.allocate(layout, CHILD_BATCH, parts.domain.state(), governor, scope);
       parts.domain.setVector(i + 1, parts.captures[i]);

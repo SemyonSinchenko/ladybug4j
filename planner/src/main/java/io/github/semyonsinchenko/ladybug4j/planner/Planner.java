@@ -1110,14 +1110,6 @@ public final class Planner {
         continue;
       }
       QueryGraph graph = graphs.get(g);
-      List<BoundExpression> assigned = new ArrayList<>();
-      for (int i = 0; i < conjuncts.size(); i++) {
-        Set<String> variables = PlanBuilder.variables(conjuncts.get(i));
-        if (!evaluated[i] && !variables.isEmpty() && belongsTo(graph, variables)) {
-          evaluated[i] = true;
-          assigned.add(conjuncts.get(i));
-        }
-      }
       Set<String> idOnly = new HashSet<>();
       Set<String> scanned = new HashSet<>();
       for (NodeExpression node : graph.nodes()) {
@@ -1128,6 +1120,24 @@ public final class Planner {
           scanned.add(node.uniqueName());
         } else if (!hasConstantPredicate(node, conjuncts)) {
           idOnly.add(node.uniqueName());
+        }
+      }
+      List<BoundExpression> assigned = new ArrayList<>();
+      for (int i = 0; i < conjuncts.size(); i++) {
+        Set<String> variables = PlanBuilder.variables(conjuncts.get(i));
+        // A correlated value that is no node of the graph, such as an UNWIND alias, is in scope
+        // only where the graph's plan starts from the expressions scan; elsewhere the conjunct
+        // waits for the filter above the expressions scan's cross product.
+        boolean readsOuterValue =
+            correlatedExpressions != null
+                && scanned.isEmpty()
+                && PlanBuilder.readsAny(conjuncts.get(i), correlatedExpressions);
+        if (!evaluated[i]
+            && !variables.isEmpty()
+            && !readsOuterValue
+            && belongsTo(graph, variables)) {
+          evaluated[i] = true;
+          assigned.add(conjuncts.get(i));
         }
       }
       // A node the expressions scan binds is never trivial: as in native, a complete plan of a

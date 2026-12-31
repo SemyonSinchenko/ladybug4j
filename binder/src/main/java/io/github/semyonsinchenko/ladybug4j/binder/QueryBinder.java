@@ -120,6 +120,9 @@ final class QueryBinder {
         }
       }
     }
+    if (singleQueries.size() > 1) {
+      distinctUnionColumns(columns);
+    }
     for (int i = 1; i < query.isUnionAll().size(); i++) {
       if (query.isUnionAll().get(i) != query.isUnionAll().getFirst()) {
         throw new BinderException(
@@ -134,6 +137,33 @@ final class QueryBinder {
         ParameterSignature.of(state.parameterNames, state.parameters),
         state.valueDependent,
         !query.isUnionAll().isEmpty() && query.isUnionAll().getFirst());
+  }
+
+  /**
+   * A union's columns line up by position, so each is its own expression: a column whose expression
+   * an earlier column already projects (`RETURN m.score AS c0, m.score AS c1`) becomes a fresh
+   * variable of its type under its name. Native maps the arms by expression and repeats the first
+   * column's value of every arm.
+   */
+  private void distinctUnionColumns(List<BoundStatementResult.Column> columns) {
+    java.util.Set<String> seen = new java.util.HashSet<>();
+    for (int c = 0; c < columns.size(); c++) {
+      BoundStatementResult.Column column = columns.get(c);
+      if (seen.add(column.expression().uniqueName())) {
+        continue;
+      }
+      BoundExpression fresh =
+          new BoundExpression.VariableExpression(
+              state.uniqueName(column.name()),
+              column.name(),
+              column.type(),
+              column.name(),
+              column.expression().span());
+      columns.set(
+          c,
+          new BoundStatementResult.Column(column.name(), column.type(), column.nullable(), fresh));
+      seen.add(fresh.uniqueName());
+    }
   }
 
   /** Native {@code saveScope}: an independent copy of the current variable scope. */

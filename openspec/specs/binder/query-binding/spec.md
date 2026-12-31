@@ -128,7 +128,7 @@ A node variable reused across pattern parts SHALL bind to the same node expressi
 - **THEN** the first collection holds one connected query graph with three nodes and two relationships, and the second two query graphs in pattern order
 
 ### Requirement: Property binding and inline maps
-Property access on a pattern variable SHALL resolve case-insensitively against every table bound to it, giving the catalog spelling, per-table property identities and logical type. A property missing from all tables MUST fail with a binder error naming property and variable; one missing from some tables reads null there. Inline map values SHALL bind against the property type (forced cast for nodes, implicit for relationships) and become `EQUALS` predicates under "Match normalization".
+Property access on a pattern variable SHALL resolve case-insensitively against every table bound to it, giving the catalog spelling, per-table property identities and logical type. A property missing from all tables MUST fail with a binder error naming property and variable; one missing from some tables reads null there. Inline map values SHALL bind against the property type (forced cast for nodes, implicit for relationships) and become `EQUALS` predicates under "Match normalization". An inline map SHALL belong to the clause that writes it: a later clause naming the same variable without a map, after a `WITH` that carries it, MUST NOT apply it again (native fails such a query with "Cannot evaluate expression with type VARIABLE"; `upstream-defects.md`).
 
 #### Scenario: Catalog spelling
 - **WHEN** `RETURN p.firstname` binds against `Person.firstName`
@@ -141,6 +141,10 @@ Property access on a pattern variable SHALL resolve case-insensitively against e
 #### Scenario: Inline map becomes predicate
 - **WHEN** `(post:Post {ID: 962077547172})` is bound, and then a pattern with an inline map and a `WHERE`
 - **THEN** the match predicate contains `EQUALS(post.ID, 962077547172)` typed `BOOLEAN` with an `INT64` constant, and the second is the `AND` of the inline equality, as left operand, and the `WHERE`
+
+#### Scenario: Inline map stays in its clause
+- **WHEN** `UNWIND [20, 30] AS v MATCH (a:A {flag: v}) WITH a MATCH (a)-[:S]->(b) RETURN a.id, b.id` runs, `v` out of scope after the `WITH`
+- **THEN** it binds, the second match carries no equality on `a.flag`, and the rows are each `S` edge from an `a` whose flag is 20 or 30
 
 ### Requirement: Variable scope
 Variables SHALL resolve through a case-insensitive scope in insertion order. An unbound variable MUST fail with a binder error naming it, with its span. The binder SHALL save and restore scopes: a restored scope holds exactly the saved variables in order, and variables added after the save MUST NOT resolve. Scoping after `RETURN` or `WITH` follows "Projection, ordering, and limit" and "WITH scope".
@@ -348,8 +352,8 @@ A binding failure (a binder error) SHALL raise a `BinderException` (client code 
 An unsupported construct SHALL bind its children first (their errors take precedence), then fail with a stable category: `LBJ-binder-unsupported-expressions`, `LBJ-binder-unsupported-casts` (runtime casts other than those of function/numeric, function/temporal and "BLOB, UUID and JSON binding"), `LBJ-binder-unsupported-types` (see function/nested and function/graph-values) or `LBJ-binder-unsupported-patterns`. The scenarios below and the function capabilities name the current constructs.
 
 #### Scenario: Unsupported expressions
-- **WHEN** a `NULL` row count, a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, or a quantifier whose predicate does not use its variable, is bound
-- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
+- **WHEN** a `NULL` row count, a subquery in an `OPTIONAL_MATCH` WHERE, a lambda or quantifier body, or an `ORDER BY` key that is not a projected column, is bound
+- **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, a quantifier whose predicate does not use its variable (evaluated per element, as any predicate; native evaluates it from its first row only), and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
 
 #### Scenario: Unsupported casts
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` or `RETURN CAST('1.5' AS DECIMAL(4, 1))` is bound
@@ -474,11 +478,15 @@ A recursive relationship SHALL bind its tables as a non-recursive one does, its 
 - **THEN** each fails with a binder error, the first two naming `e` and, respectively, the lower bound above the upper and the maximum `30`
 
 ### Requirement: Recursive comprehension predicates
-The comprehension `(r, n | WHERE …)` SHALL bind with only `r` and `n` in scope, splitting its conjuncts into a relationship predicate over `r` and a node predicate over `n`; inline properties `{k: v}` join the relationship predicate as equalities. A conjunct using both or neither variable MUST fail with a binder error naming the conjunct and both variables; a Boolean literal conjunct is allowed. Projection lists restrict the values' properties.
+The comprehension `(r, n | WHERE …)` SHALL bind with only `r` and `n` in scope, splitting its conjuncts into a relationship predicate over `r` and a node predicate over `n`; inline properties `{k: v}` join the relationship predicate as equalities. A conjunct using both or neither variable MUST fail with a binder error naming the conjunct and both variables; a Boolean literal conjunct is allowed. A conjunct MAY hold a list lambda over `r` or `n`, and a null test of `r` or `n` itself SHALL test the step's internal ID, which a recursive step always binds. Projection lists restrict the values' properties.
 
 #### Scenario: Split by variable
 - **WHEN** `-[:R*1..2 (r, n | WHERE r.w > 1 AND n.x = 2)]->` is bound
 - **THEN** the relationship predicate is `r.w > 1` and the node predicate is `n.x = 2`
+
+#### Scenario: Lambdas and null tests in the step predicate
+- **WHEN** `-[e:E*1..2 (r, n | WHERE any(x IN [20] WHERE x = n.flag))]->` and `-[e:E*1..2 (r, n | WHERE r IS NOT NULL AND n IS NOT NULL)]->` run in every execution mode with 1 and 4 workers
+- **THEN** the first keeps the walks whose intermediate node has flag 20, and the second every walk
 
 #### Scenario: Conjunct over both variables
 - **WHEN** a comprehension `WHERE` conjunct compares `r.x` with `n.y`
@@ -748,7 +756,7 @@ Every bound expression SHALL carry its unique name, logical type, nullability an
 - **THEN** they compare equal and hash equally
 
 ### Requirement: UNWIND and UNION binding
-`UNWIND` SHALL cast an `ARRAY` to its list, unwind a null literal as a `STRING` list, purge `ANY` element types to `STRING`, and bind its alias as a new variable of the element type; another non-list, or an alias in scope, MUST fail with a binder error naming it. A list of nodes that a `WITH` alias of `collect(n)` holds SHALL bind its `UNWIND` alias as a replacement node over the label entries of `n` (native memorizes them the same way), so the alias reads properties, groups and appears in later patterns like a pattern node; a later pattern ignores labels written on it, as native does. A list of recursive relationships MUST fail with `LBJ-binder-unsupported-types`. Each `UNION` arm SHALL bind with a cleared scope; arms MUST match the first arm's column count and types and MUST NOT mix `UNION` and `UNION ALL`. Columns are the first arm's, nullable if nullable in any.
+`UNWIND` SHALL cast an `ARRAY` to its list, unwind a null literal as a `STRING` list, purge `ANY` element types to `STRING`, and bind its alias as a new variable of the element type; another non-list, or an alias in scope, MUST fail with a binder error naming it. A list of nodes that a `WITH` alias of `collect(n)` holds SHALL bind its `UNWIND` alias as a replacement node over the label entries of `n` (native memorizes them the same way), so the alias reads properties, groups and appears in later patterns like a pattern node; a later pattern ignores labels written on it, as native does. A list of recursive relationships MUST fail with `LBJ-binder-unsupported-types`. Each `UNION` arm SHALL bind with a cleared scope; arms MUST match the first arm's column count and types and MUST NOT mix `UNION` and `UNION ALL`. Columns are the first arm's, nullable if nullable in any. Arms SHALL line up by column position: two columns of one arm that hold the same expression stay two columns, each lined up with its own position in the other arms (native lines them up by expression and repeats the first column; `upstream-defects.md`).
 
 #### Scenario: Not a list
 - **WHEN** `UNWIND 1 AS a RETURN a` is bound
@@ -765,6 +773,10 @@ Every bound expression SHALL carry its unique name, logical type, nullability an
 #### Scenario: Empty list parameter
 - **WHEN** `UNWIND $p AS x RETURN x` runs with `p` an empty list
 - **THEN** it binds as a list of `STRING` and returns no rows
+
+#### Scenario: Repeated expression in a union arm
+- **WHEN** `MATCH (n:Team)-[:R1]->(m:Node) RETURN m.score AS c0, m.score AS c1 UNION ALL RETURN 0 AS c0, 50 AS c1` runs over an empty `R1`
+- **THEN** the one row is `(0, 50)`
 
 #### Scenario: Union errors
 - **WHEN** unions with a different column count, a column of another type, and mixed `UNION` and `UNION ALL` are bound

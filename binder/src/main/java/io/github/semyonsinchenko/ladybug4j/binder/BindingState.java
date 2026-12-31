@@ -80,6 +80,13 @@ final class BindingState {
   boolean bindingProjectionList;
 
   /**
+   * The unique names of the node and relationship of the recursive pattern whose predicate is being
+   * bound, else empty: a null test of either reads its internal ID, the only field a recursive step
+   * always carries.
+   */
+  java.util.Set<String> recursiveStepVariables = java.util.Set.of();
+
+  /**
    * Native {@code ExpressionBinderConfig::projectionAggregateNames}: the fresh unique name given to
    * each structural aggregate name that collides with the scope, per projection list.
    */

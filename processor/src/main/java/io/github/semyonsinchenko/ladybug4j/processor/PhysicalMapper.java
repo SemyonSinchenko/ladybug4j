@@ -767,16 +767,39 @@ public final class PhysicalMapper {
   /**
    * A full scan reads as null only a property the catalog does not give a scanned table (native
    * {@code INVALID_COLUMN_ID}); a property the catalog declares and the table source lacks is a
-   * storage the scan cannot read.
+   * storage the scan cannot read. The scanned tables decode a property into one vector and cast
+   * none, so they must decode it to one layout: an INT32 and an INT64 {@code id} cannot share it
+   * (native casts each table's column to the combined type).
    */
   private void requireDeclaredProperties(LogicalOperator.ScanNodeTable scan) {
     for (PropertyExpression property : scan.properties()) {
+      VectorLayout shared = null;
+      String sharedTable = null;
       for (long tableId : scan.tableIds()) {
         NodeTableSource table = storage.nodeTable(tableId);
-        if (property.existsIn(tableId) && nodeColumn(table, property) < 0) {
+        int column = nodeColumn(table, property);
+        if (property.existsIn(tableId) && column < 0) {
           throw Placeholder.fail(
               ProcessorContracts.SCAN_NODE_TABLE,
               "property " + property.render() + " is absent from table " + table.tableName());
+        }
+        if (column < 0) {
+          continue;
+        }
+        VectorLayout own = table.scanVectorLayouts(new int[] {column}).getFirst();
+        if (shared == null) {
+          shared = own;
+          sharedTable = table.tableName();
+        } else if (!shared.equals(own)) {
+          throw Placeholder.fail(
+              ProcessorContracts.SCAN_NODE_TABLE,
+              "property "
+                  + property.render()
+                  + " is stored with another physical type in table "
+                  + table.tableName()
+                  + " than in table "
+                  + sharedTable
+                  + "; a scan over both would need a cast");
         }
       }
     }
@@ -2860,7 +2883,9 @@ public final class PhysicalMapper {
     Set<String> computedNames = new HashSet<>();
     for (BoundExpression expression : projection.expressions()) {
       names.add(expression.render());
-      if (input.groupPos(expression) >= 0 || !computedNames.add(expression.uniqueName())) {
+      if (input.groupPos(expression) >= 0
+          || materializedBelow(input, expression)
+          || !computedNames.add(expression.uniqueName())) {
         continue;
       }
       ExpressionDescription description = ExpressionMapper.map(expression, layout.inputs(input));
@@ -2882,6 +2907,23 @@ public final class PhysicalMapper {
                 PipelineLayout.groupsInScope(output)));
     inputFlatChunks.put(mapped, flatChunks);
     return mapped;
+  }
+
+  /**
+   * Whether an operator below already wrote {@code expression} into a chunk of {@code input}, out
+   * of scope since: an ORDER BY key the next projection dropped (`WITH x ORDER BY x + x RETURN x +
+   * x`). Its vector holds the value for the chunk's current rows, so the projection reads it rather
+   * than writing the same slot again.
+   */
+  private static boolean materializedBelow(Schema input, BoundExpression expression) {
+    for (int group : input.groupsInScope()) {
+      for (BoundExpression existing : input.group(group).expressions()) {
+        if (existing.uniqueName().equals(expression.uniqueName())) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**

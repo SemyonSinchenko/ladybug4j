@@ -133,7 +133,16 @@ public final class Schema {
    * of evaluable children.
    */
   public boolean evaluable(BoundExpression expression) {
-    return evaluable(expression, List.of());
+    return evaluable(expression, List.of(), false);
+  }
+
+  /**
+   * {@link #evaluable(BoundExpression)} where a query parameter, which reads no input, is also
+   * evaluable, inside list lambdas too. Placement decisions keep native's rule, under which a
+   * parameter is not evaluable; plan validation uses this one.
+   */
+  public boolean evaluableWithParameters(BoundExpression expression) {
+    return evaluable(expression, List.of(), true);
   }
 
   /**
@@ -141,8 +150,11 @@ public final class Schema {
    * variable is evaluable only in scope: an UNWIND or WITH alias that a later operator produces is
    * not evaluable below it.
    */
-  private boolean evaluable(BoundExpression expression, List<String> lambdaVariables) {
-    if (expression instanceof BoundExpression.LiteralExpression || inScope(expression)) {
+  private boolean evaluable(
+      BoundExpression expression, List<String> lambdaVariables, boolean parameters) {
+    if (expression instanceof BoundExpression.LiteralExpression
+        || inScope(expression)
+        || (parameters && expression instanceof BoundExpression.ParameterExpression)) {
       return true;
     }
     if (expression instanceof BoundExpression.VariableExpression variable) {
@@ -178,7 +190,7 @@ public final class Schema {
       return false;
     }
     for (BoundExpression child : expression.children()) {
-      if (!evaluable(child, lambdaVariables)) {
+      if (!evaluable(child, lambdaVariables, parameters)) {
         return false;
       }
     }

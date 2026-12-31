@@ -326,9 +326,9 @@ class PathValueBinderTest {
             "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE any(r IN rels(p) WHERE r.w > 3)"
                 + " RETURN b.id");
     assertEquals(LogicalType.INT64, filtered.statementResult().columns().get(0).type());
-    unsupported(
-        "MATCH (n:P) RETURN all(x IN n.tags WHERE n.age > 1)",
-        "LBJ-binder-unsupported-expressions");
+    // A predicate that does not read its variable binds like any other.
+    assertEquals(
+        LogicalType.BOOL, column("MATCH (n:P) RETURN all(x IN n.tags WHERE n.age > 1)", 0));
   }
 
   @Test

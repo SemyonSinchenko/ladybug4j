@@ -1543,9 +1543,8 @@
   intent: bound
   query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WHERE any(n IN nodes(p) WHERE n.name = 'x') RETURN b.name"
 - id: quantifier-without-variable
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person) RETURN all(x IN [1] WHERE a.ID > 1)"
-  feature: LBJ-binder-unsupported-expressions
 
 # Review round 1: the neither-conjunct precedence and the native bound-check order.
 - id: var-length-bounds-inverted-above-max

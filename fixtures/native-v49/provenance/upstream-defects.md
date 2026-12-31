@@ -62,6 +62,12 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | `size`, `substring`, `left`, `right` and `reverse` count CR LF as two characters in an ASCII string and one otherwise (`size('\r\nab')` and `size('\r\nab成')` are both 4) | #1444 | One unit, the grapheme cluster: CR LF is one character (change 453) |
 | String extraction clamps an index past either end: `'hello'[-9]` is `h`, `array_extract('hello', 9)` is `o`, `'成績'[3]` is `績` | #1441 | Empty string (change 453) |
 | A regex pattern's backslash pairs are halved once more at compile, except for a non-literal `regexp_replace` pattern, so a literal and a row pattern of one text differ and `'a\\b' =~ 'a\\\\b'` is false | #1248 | One unescape (the string-literal rule) for every pattern (change 453) |
+| A quantifier predicate that does not read its variable is evaluated once, from the batch's first row (`execQuantifierFunc`), so `any(x IN [1] WHERE p IS NOT NULL)` depends on batch layout | #619 | Evaluated per element like any predicate (change 450) |
+| An inline property map is applied again by a later clause that reuses the variable: `UNWIND [20, 30] AS v MATCH (a:A {flag: v}) WITH a MATCH (a)-[:S]->(b)` re-applies `a.flag = v` after the WITH, where `v` is out of scope, and fails with `Cannot evaluate expression with type VARIABLE` | #2005 | The map belongs to the clause that wrote it (change 450) |
+| A correlated subquery reading a computed outer value inside an aggregate fails: `UNWIND [10, NULL] AS x RETURN sum(COUNT { MATCH (b:B) WHERE b.id = coalesce(x, 11) })` gives `Cannot evaluate expression with type VARIABLE`; the row form counts 0 for `x` NULL | #1943 | Plans; a null outer value still never correlates (0, as native), draft 483 (change 450) |
+| A UNION ALL arm that repeats a column (`RETURN m.score AS c0, m.score AS c1 UNION ALL RETURN 0 AS c0, 50 AS c1`) maps the arms by expression: native returns 50, 50 | #1989 | Columns line up by position: 0, 50 (change 450) |
+| A `WITH` predicate `NOT EXISTS { MATCH (b) }` over an optional node that is null returns no rows: `MATCH (a:A) OPTIONAL MATCH (a)-[:S]->(b) WITH a, b WHERE NOT EXISTS { MATCH (b) } RETURN a.id` is empty where `a` 2 and 4 have no `S` edge | #1942 | The nodes without an edge (change 450) |
+| A null test of the step relationship in a recursive predicate, `-[e:S*1..2 (r, n \| WHERE r IS NOT NULL)]->`, crashes the process with a segmentation fault | #1956 | Tests the step's internal ID: every walk (change 450) |
 
 ## Performance and robustness (no divergence needed)
 

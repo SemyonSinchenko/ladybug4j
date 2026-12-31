@@ -221,11 +221,15 @@ The predicate filter and the node-label filter SHALL restore the selection of th
 - **THEN** each output selection equals the refinement of the full input selection for that tuple, in the input's form, and the input selection is intact before each pull
 
 ### Requirement: Projection items sharing a unique name are computed once
-A projection SHALL compute each unique name of its items once, and every item with that unique name SHALL read the one result vector without a copy. This SHALL hold for repeated nodes, relationships, computed values, grouping keys, and `DISTINCT` items.
+A projection SHALL compute each unique name of its items once, and every item with that unique name SHALL read the one result vector without a copy. This SHALL hold for repeated nodes, relationships, computed values, grouping keys, and `DISTINCT` items. An item whose unique name a group below the projection already holds SHALL be read from that group, not computed again.
 
 #### Scenario: Repeated items
 - **WHEN** `MATCH (a:Organisation) RETURN a AS x, a AS y`, `MATCH (p:Person) RETURN p.ID + 1 AS x, p.ID + 1 AS y`, `MATCH (p:Person) RETURN count(p.ID), count(p.ID)` and `MATCH (p:Person) RETURN p.gender AS a, p.gender AS b, count(*)` run in every execution mode with 1 and 4 workers
 - **THEN** each returns equal values in the repeated columns, the values of the query with each item once
+
+#### Scenario: Item already materialized below
+- **WHEN** `UNWIND [10, 20, NULL, 5] AS x WITH x ORDER BY x + x SKIP 0 RETURN x + x AS y` runs, its order key `x + x` computed below a projection whose `WITH` dropped it
+- **THEN** the projection reads the order key's column, and the rows are 10, 20, 40 and null in that order
 
 ### Requirement: Read-only snapshot execution
 Execution SHALL acquire one read-only snapshot over clean committed files before any task starts and thread it through every scan and lookup. For the native Ladybug provider, acquisition SHALL validate the checkpoint fingerprint once per execution, refusing a changed database, then refuse pending WAL or shadow artifacts. A data-file change while a query runs SHALL NOT fail it; the next acquisition refuses. Write transactions and commit SHALL remain placeholders.

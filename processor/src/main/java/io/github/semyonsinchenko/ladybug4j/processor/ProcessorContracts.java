@@ -564,7 +564,8 @@ public final class ProcessorContracts {
           "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE"
               + " comparisons and string equality as storage predicates, semi-mask morsel skips and"
               + " row intersection, non-empty batches only; in a multi-table scan a property"
-              + " some tables lack reads as null from them, as native INVALID_COLUMN_ID; a"
+              + " some tables lack reads as null from them, as native INVALID_COLUMN_ID, and one"
+              + " they store with different physical types is unsupported (no per-table cast); a"
               + " primary-key equality over several tables reads only the window of each table's"
               + " index lookup");
 

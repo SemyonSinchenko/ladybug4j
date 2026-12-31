@@ -394,7 +394,13 @@ final class GraphPatternBinder {
             expressions.combineAnd(relPredicate, expressions.equality(lhs, rhs, pattern.span()));
       }
       if (details.where().isPresent()) {
-        BoundExpression where = expressions.bindWhere(details.where().get());
+        BoundExpression where;
+        state.recursiveStepVariables = Set.of(node.uniqueName, comprehensionRel.uniqueName);
+        try {
+          where = expressions.bindWhere(details.where().get());
+        } finally {
+          state.recursiveStepVariables = Set.of();
+        }
         for (BoundExpression conjunct : splitOnAnd(where)) {
           Set<String> dependent = dependentVariables(conjunct);
           boolean dependsOnNode = dependent.contains(node.uniqueName);

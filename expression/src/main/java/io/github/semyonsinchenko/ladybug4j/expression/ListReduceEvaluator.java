@@ -176,7 +176,7 @@ public final class ListReduceEvaluator implements ExpressionEvaluator {
    * a chunk of their own. The caller builds the body over the domain afterwards.
    */
   static void allocateDomain(
-      Parts parts, List<LogicalType> captureTypes, MemoryGovernor governor, MemoryScope scope) {
+      Parts parts, List<VectorLayout> captureLayouts, MemoryGovernor governor, MemoryScope scope) {
     int capacity = ListLambdaEvaluator.CHILD_BATCH;
     LogicalType elementType = CastRules.elementType(parts.description.list().logicalType());
     VectorLayout layout = NestedVectors.layoutOf(elementType);
@@ -186,10 +186,10 @@ public final class ListReduceEvaluator implements ExpressionEvaluator {
     parts.element = ValueVector.allocate(layout, capacity, parts.domain.state(), governor, scope);
     parts.domain.setVector(0, parts.element);
     parts.elementWriter = new ValueWriter(layout, capacity, governor);
-    parts.captures = new ValueVector[captureTypes.size()];
-    parts.captureWriters = new ValueWriter[captureTypes.size()];
-    for (int i = 0; i < captureTypes.size(); i++) {
-      VectorLayout captureLayout = NestedVectors.layoutOf(captureTypes.get(i));
+    parts.captures = new ValueVector[captureLayouts.size()];
+    parts.captureWriters = new ValueWriter[captureLayouts.size()];
+    for (int i = 0; i < captureLayouts.size(); i++) {
+      VectorLayout captureLayout = captureLayouts.get(i);
       parts.captures[i] =
           ValueVector.allocate(captureLayout, capacity, parts.domain.state(), governor, scope);
       parts.domain.setVector(i + 1, parts.captures[i]);
@@ -197,7 +197,7 @@ public final class ListReduceEvaluator implements ExpressionEvaluator {
     }
     parts.accumulator =
         ValueVector.allocate(layout, capacity, parts.domain.state(), governor, scope);
-    parts.domain.setVector(captureTypes.size() + 1, parts.accumulator);
+    parts.domain.setVector(captureLayouts.size() + 1, parts.accumulator);
     parts.accumulatorWriter = new ValueWriter(layout, capacity, governor);
     parts.carryChunk = DataChunk.create(capacity, governor, scope);
     parts.carryChunk.setUnflat();

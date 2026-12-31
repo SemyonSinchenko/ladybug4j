@@ -362,7 +362,7 @@ public final class PlanValidator {
    * distinct when it is {@code DISTINCT} without {@code ORDER BY}, else over its projection.
    */
   private static boolean endsProjectionBody(LogicalOperator operator, BoundProjectionBody body) {
-    LogicalOperator input = belowFlattens(operator);
+    LogicalOperator input = belowSubqueryJoins(operator);
     if (body.skip().isPresent() || body.limit().isPresent()) {
       if (!(input instanceof Limit limit
           && belowFlattens(limit.child()) instanceof MultiplicityReducer reducer)) {
@@ -374,6 +374,22 @@ public final class PlanValidator {
       return input instanceof Distinct;
     }
     return input instanceof Projection;
+  }
+
+  /**
+   * {@code operator} below flattens and the joins of the subqueries a predicate contains, which
+   * native {@code appendFilter} plans on the predicate's input before the filter: their probe
+   * sides, below a correlated subquery's accumulate.
+   */
+  private static LogicalOperator belowSubqueryJoins(LogicalOperator operator) {
+    LogicalOperator input = belowFlattens(operator);
+    while (Subqueries.isSubqueryJoin(input)) {
+      input = belowFlattens(input.children().getFirst());
+      if (input instanceof Accumulate accumulate) {
+        input = belowFlattens(accumulate.child());
+      }
+    }
+    return input;
   }
 
   private static LogicalOperator belowFlattens(LogicalOperator operator) {
@@ -802,30 +818,7 @@ public final class PlanValidator {
    * unevaluable, so only this check accepts it.
    */
   static boolean evaluable(Schema schema, BoundExpression expression) {
-    if (schema.evaluable(expression) || expression instanceof BoundExpression.ParameterExpression) {
-      return true;
-    }
-    if (expression.children().isEmpty() || !containsParameter(expression)) {
-      return false;
-    }
-    for (BoundExpression child : expression.children()) {
-      if (!evaluable(schema, child)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static boolean containsParameter(BoundExpression expression) {
-    if (expression instanceof BoundExpression.ParameterExpression) {
-      return true;
-    }
-    for (BoundExpression child : expression.children()) {
-      if (containsParameter(child)) {
-        return true;
-      }
-    }
-    return false;
+    return schema.evaluableWithParameters(expression);
   }
 
   private static void requireEvaluable(Schema schema, BoundExpression expression) {

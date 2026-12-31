@@ -756,13 +756,23 @@ final class ExpressionBinder {
   /**
    * The operand whose nullness a null test of {@code value} reads: for a recursive relationship its
    * {@code _LENGTH}, and for a named path its first recursive relationship's {@code _LENGTH}, else
-   * its first relationship's internal ID, else its first node's; {@code value} itself otherwise.
-   * The elements of a path are null exactly together (an unmatched optional leg), so the test keeps
-   * its result without reading, and so tracking, the whole value.
+   * its first relationship's internal ID, else its first node's; for the node or relationship of a
+   * recursive pattern's predicate its internal ID, the only field its step always carries; {@code
+   * value} itself otherwise, so the value's checks apply as natively. The elements of a path are
+   * null exactly together (an unmatched optional leg), so the test keeps its result without
+   * reading, and so tracking, the whole value.
    */
   private BoundExpression nullnessOf(BoundExpression value) {
     if (value instanceof RelExpression rel && rel.recursive().isPresent()) {
       return rel.recursive().get().length();
+    }
+    if (value instanceof RelExpression rel
+        && state.recursiveStepVariables.contains(rel.uniqueName())) {
+      return internalId(rel);
+    }
+    if (value instanceof NodeExpression node
+        && state.recursiveStepVariables.contains(node.uniqueName())) {
+      return node.internalId();
     }
     if (!(value instanceof PathExpression path)) {
       return value;
@@ -1182,9 +1192,6 @@ final class ExpressionBinder {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
       }
       children.set(1, bindLambda(children.get(0), lambda));
-      if (overload.scalarImplementation().isQuantifier()) {
-        requireParameterUse((LambdaExpression) children.get(1), parsed);
-      }
     }
     for (BoundExpression child : children) {
       if (child instanceof LambdaExpression unbound && !unbound.isBound()) {
@@ -1968,36 +1975,6 @@ final class ExpressionBinder {
     } finally {
       state.scope.restore(saved);
     }
-  }
-
-  /**
-   * A quantifier predicate that does not read its variable is evaluated by native {@code
-   * execQuantifierFunc} from its first row only, a row-independent shortcut whose result depends on
-   * batch layout, so it is unsupported.
-   */
-  private static void requireParameterUse(
-      LambdaExpression lambda, ParsedFunctionExpression parsed) {
-    List<String> names = new ArrayList<>();
-    for (VariableExpression variable : lambda.variables()) {
-      names.add(variable.uniqueName());
-    }
-    if (!readsAny(lambda.body(), names)) {
-      UnsupportedExpressions.reject(
-          "quantifier predicate that does not use its variable: " + parsed.rawName());
-    }
-  }
-
-  private static boolean readsAny(BoundExpression expression, List<String> uniqueNames) {
-    if (expression instanceof VariableExpression variable
-        && uniqueNames.contains(variable.uniqueName())) {
-      return true;
-    }
-    for (BoundExpression child : expression.children()) {
-      if (readsAny(child, uniqueNames)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** Native {@code bindAggregateFunctionExpression}: exact matching, then the COUNT rewrite. */

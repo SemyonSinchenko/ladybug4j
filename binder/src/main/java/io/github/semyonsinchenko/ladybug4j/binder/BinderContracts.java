@@ -430,8 +430,7 @@ public final class BinderContracts {
               + " types; paths and graph values are never compared, ordered, grouped or"
               + " deduplicated; one-argument PROPERTIES, START_NODE and END_NODE are unsupported"
               + " builtins; COST of an unweighted recursive relationship fails with native's binder"
-              + " error; a quantifier"
-              + " predicate that does not use its variable is rejected");
+              + " error");
 
   /** Parsed operators and expression forms outside the subset. */
   public static final SupportEntry UNSUPPORTED_EXPRESSIONS =

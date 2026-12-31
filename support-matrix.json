@@ -263,7 +263,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-recursive-path",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "named path and recursive relationship values as complete RECURSIVE_REL types: intermediate nodes only for a recursive relationship, the native field union for a named path, comprehension projection lists, NODES, RELS, IS_TRAIL, IS_ACYCLIC, two-argument PROPERTIES and the quantifiers over their lists, undirected segments with each relationship's stored endpoints; conflicting field types are unsupported types; paths and graph values are never compared, ordered, grouped or deduplicated; one-argument PROPERTIES, START_NODE and END_NODE are unsupported builtins; COST of an unweighted recursive relationship fails with native's binder error; a quantifier predicate that does not use its variable is rejected"
+      "supportedScope": "named path and recursive relationship values as complete RECURSIVE_REL types: intermediate nodes only for a recursive relationship, the native field union for a named path, comprehension projection lists, NODES, RELS, IS_TRAIL, IS_ACYCLIC, two-argument PROPERTIES and the quantifiers over their lists, undirected segments with each relationship's stored endpoints; conflicting field types are unsupported types; paths and graph values are never compared, ordered, grouped or deduplicated; one-argument PROPERTIES, START_NODE and END_NODE are unsupported builtins; COST of an unweighted recursive relationship fails with native's binder error"
     },
     {
       "area": "binder",
@@ -1439,7 +1439,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-list-lambda",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "LIST_TRANSFORM, LIST_FILTER and the quantifiers ALL, ANY, NONE and SINGLE over bounded child batches of selected parents' elements in native order, with per-element captured parent values, nested lambdas, cancellation between child batches, and the first body error by parent row; a quantifier counts valid true predicates per parent; LIST_REDUCE (ListReduceEvaluator) folds bounded chunks of parents one element position at a time and fails on an empty list; a quantifier predicate that does not use its variable is rejected while binding"
+      "supportedScope": "LIST_TRANSFORM, LIST_FILTER and the quantifiers ALL, ANY, NONE and SINGLE over bounded child batches of selected parents' elements in native order, with per-element captured parent values, nested lambdas, cancellation between child batches, and the first body error by parent row; a quantifier counts valid true predicates per parent; LIST_REDUCE (ListReduceEvaluator) folds bounded chunks of parents one element position at a time and fails on an empty list; a quantifier predicate that does not use its variable is evaluated per element like any other"
     },
     {
       "area": "expression",
@@ -4111,7 +4111,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-scan-node-table",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, semi-mask morsel skips and row intersection, non-empty batches only; in a multi-table scan a property some tables lack reads as null from them, as native INVALID_COLUMN_ID; a primary-key equality over several tables reads only the window of each table's index lookup"
+      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, semi-mask morsel skips and row intersection, non-empty batches only; in a multi-table scan a property some tables lack reads as null from them, as native INVALID_COLUMN_ID, and one they store with different physical types is unsupported (no per-table cast); a primary-key equality over several tables reads only the window of each table's index lookup"
     },
     {
       "area": "processor",

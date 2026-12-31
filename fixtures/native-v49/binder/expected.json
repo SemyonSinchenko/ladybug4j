@@ -8295,9 +8295,8 @@
     },
     {
       "id": "quantifier-without-variable",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) RETURN all(x IN [1] WHERE a.ID > 1)",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,

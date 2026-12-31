@@ -168,7 +168,8 @@ public final class ExpressionContracts {
               + " the first body error by parent row; a quantifier counts valid true predicates"
               + " per parent; LIST_REDUCE (ListReduceEvaluator) folds bounded chunks of parents"
               + " one element position at a time and fails on an empty list; a quantifier"
-              + " predicate that does not use its variable is rejected while binding");
+              + " predicate that does not use its variable is evaluated per element like any"
+              + " other");
 
   private ExpressionContracts() {}
 
