@@ -3140,6 +3140,27 @@ First level-4 compile of a stage method: median 1.6 s after the first region com
 | q22 | 0.32 | 0.33 | 0.32 | 0.32 |
 | q27 | 0.755 | 0.82 | 0.80 | 0.76 |
 
+### 409 — masked correlated domains (2026-12-31)
+
+Not a gate. These are the only timings behind turning the rule on by default; neither the 405 corpus nor AWS was run.
+
+Scope: maintainer laptop, dev container, JDK 25, LDBC SNB SF0.1 built locally from the repository's dataset pin (`benchmark/harness/datasets/datasets.py ldbc --scale 0.1`), default workers, warm; one JVM with four databases (default, default again as the noise cell, `UncappedCorrelatedDomains`, `MaskedCorrelatedDomains`), 11 interleaved rounds of 3 executions after 6 warm-ups; median of same-round ratios to the default. Queries are SNB shapes adapted for this change, each with a hub person (340 friends) and a low-degree person (10 friends) where two values are given; not the benchmark project's corpus of 405. Rows are equal in every cell. Of the repository's 54 benchmark queries only bi07 (an optional leg) changes plan under uncapped domains; the rule keeps native's plan there.
+
+| Query | Uncapped / default | Masked / default |
+|---|---|---|
+| ic5 (filtered) | 0.86 / 0.85 | 0.88 / 0.83 |
+| ic5 without filter | 1.62 / 1.60 | 1.05 / 0.99 |
+| ic6 | 0.50 / 0.47 | 0.52 / 0.47 |
+| is2 | 0.31 / 0.33 | 0.30 / 0.28 |
+| key two-hop | 2.74 / 3.52 | 1.11 / 1.26 (the default plan) |
+| friends' likers | 0.93 / 2.00 | 0.97 / 1.06 |
+| friends' forums | 0.70 / 1.04 | 1.00 / 0.95 |
+| top posts' tags | 0.077 | 0.056 |
+| tag posters by city | 0.196 | 0.191 |
+| ic3, ic9, friends-of-friends tags | plan unchanged | plan unchanged |
+
+Plan cache on; noise cell 0.92-1.07. With the plan cache off, after the trial enumeration is reused (noise 0.95-1.07): ic5 without filter 1.50 / 1.45 uncapped, 1.005 / 1.014 masked; is2 0.50 / 0.49 and 0.50 / 0.52; key two-hop 1.33 / 1.52 and 1.005 / 1.06; friends' likers 0.92 / 1.28 and 0.95 / 1.06; friends' forums 0.70 / 0.87 and 1.05 / 0.86; top posts' tags 0.20 and 0.22.
+
 ### 410 — join-robustness audit: intersections and a heavy/light split (2026-12-31)
 
 AWS c7i.4xlarge (Xeon Platinum 8488C, eu-west-1), C1E and C6 idle states disabled by the matrix

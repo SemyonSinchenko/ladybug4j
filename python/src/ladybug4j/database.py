@@ -26,8 +26,8 @@ class Database:
     runs; ``"interpreted"`` never compiles.
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
     ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks``,
-    ``TopKBoundaryFlatten``, ``MaskedClosingBuilds``, ``UnrollShortWalks``,
-    ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    ``TopKBoundaryFlatten``, ``MaskedCorrelatedDomains``, ``MaskedClosingBuilds``,
+    ``UnrollShortWalks``, ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
@@ -82,6 +82,10 @@ class Database:
     ``["UncappedCorrelatedDomains"]`` changes the order in which a ``MATCH`` that continues from
     earlier clauses reads its nodes: it starts from the nodes its own filters keep few. It makes
     many such queries faster and some slower; it is experimental.
+    ``MaskedCorrelatedDomains`` (on by default) does the same only for a ``MATCH`` whose nodes
+    the earlier clauses will not narrow down for it, and keeps the usual order where they will.
+    If such a query gets slower, switch it off with
+    ``disabled_optimizer_rules=["MaskedCorrelatedDomains"]``.
     ``MaskedClosingBuilds`` (on by default) helps patterns that close a cycle, such as two people
     who are both members of the same forum: when one side of the pattern keeps few rows, the
     query starts there and checks the closing relationship only for the nodes it reached.

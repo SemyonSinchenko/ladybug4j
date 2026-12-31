@@ -161,6 +161,7 @@ class OptimizerRulesTest {
             "ClosureSampleEstimates",
             "GreedyJoinOrderBound",
             "UncappedCorrelatedDomains",
+            "MaskedCorrelatedDomains",
             "MaskedClosingBuilds",
             "ToOneExtensions",
             "ToOneExtensionCosts",
@@ -194,6 +195,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
@@ -208,6 +210,7 @@ class OptimizerRulesTest {
         List.of(
             "WeightedRecursiveWalks",
             "TopKBoundaryFlatten",
+            "MaskedCorrelatedDomains",
             "MaskedClosingBuilds",
             "UnrollShortWalks",
             "CorrelatedKeyMasks",
@@ -265,6 +268,7 @@ class OptimizerRulesTest {
     List<String> defaults = names(OptimizerRules.none().sequence().steps());
     assertTrue(defaults.remove("WeightedRecursiveWalks"));
     assertTrue(defaults.remove("TopKBoundaryFlatten"));
+    assertTrue(defaults.remove("MaskedCorrelatedDomains"));
     assertTrue(defaults.remove("MaskedClosingBuilds"));
     assertTrue(defaults.remove("UnrollShortWalks"));
     assertTrue(defaults.remove("CorrelatedKeyMasks"));
@@ -273,6 +277,7 @@ class OptimizerRulesTest {
     List<String> oneOff =
         names(OptimizerRules.none().withOptOut("TopKBoundaryFlatten").sequence().steps());
     assertTrue(oneOff.remove("WeightedRecursiveWalks"));
+    assertTrue(oneOff.remove("MaskedCorrelatedDomains"));
     assertTrue(oneOff.remove("MaskedClosingBuilds"));
     assertTrue(oneOff.remove("UnrollShortWalks"));
     assertTrue(oneOff.remove("CorrelatedKeyMasks"));
@@ -448,13 +453,12 @@ class OptimizerRulesTest {
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
     assertEquals(
         "unknown built-in optimizer rule 'NoSuchRule'; the built-in rules are"
-            + " TimeRespectingOrderedSteps, GeneratedTopK, AggregateKeysByNodeId,"
-            + " CountExtendTrees, AdaptiveConjunctOrder,"
-            + " BatchFlatMatches,"
-            + " DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
-            + " TopKBoundaryFlatten, SpreadFanOut, BatchAndByteJoinCost, SemiMaskedJoinCost,"
-            + " NotNullAndInequalityShares, SeedDegreeEstimates, DegreeMomentEstimates,"
-            + " ClosureSampleEstimates, GreedyJoinOrderBound, UncappedCorrelatedDomains,"
+            + " TimeRespectingOrderedSteps, GeneratedTopK, AggregateKeysByNodeId, CountExtendTrees,"
+            + " AdaptiveConjunctOrder, BatchFlatMatches, DistinctRecursiveWalks,"
+            + " WeightedRecursiveWalks, DegreeCounts, TopKBoundaryFlatten, SpreadFanOut,"
+            + " BatchAndByteJoinCost, SemiMaskedJoinCost, NotNullAndInequalityShares,"
+            + " SeedDegreeEstimates, DegreeMomentEstimates, ClosureSampleEstimates,"
+            + " GreedyJoinOrderBound, UncappedCorrelatedDomains, MaskedCorrelatedDomains,"
             + " MaskedClosingBuilds, ToOneExtensions, ToOneExtensionCosts, UnrollShortWalks,"
             + " CorrelatedKeyMasks, MultiTableRelCounts",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
@@ -523,12 +527,12 @@ class OptimizerRulesTest {
     TestRule user =
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
     assertEquals(
-        "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedClosingBuilds;UnrollShortWalks;"
+        "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;"
             + "CorrelatedKeyMasks;MultiTableRelCounts",
         OptimizerRules.none().identity());
     assertEquals("", OptimizerRules.defaultSequenceOnly().identity());
     assertEquals(
-        "WeightedRecursiveWalks;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;"
+        "WeightedRecursiveWalks;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;"
             + "MultiTableRelCounts",
         OptimizerRules.none().withOptOut("TopKBoundaryFlatten").identity());
     // Switching a rule on that is on by default changes nothing but the trace origin.

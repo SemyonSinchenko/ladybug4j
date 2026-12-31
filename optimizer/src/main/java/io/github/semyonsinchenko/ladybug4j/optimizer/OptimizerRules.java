@@ -41,6 +41,7 @@ public final class OptimizerRules {
           new ClosureSampleEstimates(),
           new GreedyJoinOrderBound(),
           new UncappedCorrelatedDomains(),
+          new MaskedCorrelatedDomains(),
           new MaskedClosingBuilds(),
           new ToOneExtensions(),
           new ToOneExtensionCosts(),
@@ -53,6 +54,7 @@ public final class OptimizerRules {
       Set.of(
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
+          "MaskedCorrelatedDomains",
           "MaskedClosingBuilds",
           "UnrollShortWalks",
           "CorrelatedKeyMasks",
@@ -289,9 +291,19 @@ public final class OptimizerRules {
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withGreedyBound());
     }
+    if (used.contains("MaskedCorrelatedDomains")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence =
+          sequence.replace(
+              "JoinOrder",
+              step.withCorrelatedDomains(JoinOrderStep.CorrelatedDomains.CAPPED_WHERE_MASKED));
+    }
+    // UncappedCorrelatedDomains is switched on explicitly, so it overrides the default.
     if (used.contains("UncappedCorrelatedDomains")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
-      sequence = sequence.replace("JoinOrder", step.withUncappedCorrelatedDomains());
+      sequence =
+          sequence.replace(
+              "JoinOrder", step.withCorrelatedDomains(JoinOrderStep.CorrelatedDomains.UNCAPPED));
     }
     if (used.contains("MaskedClosingBuilds")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {

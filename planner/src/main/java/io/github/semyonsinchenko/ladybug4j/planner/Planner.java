@@ -410,15 +410,28 @@ public final class Planner {
    * their projection bodies.
    */
   LogicalOperator planClausePrefix(NormalizedSingleQuery single, int clauseIndex) {
+    return planThroughClause(single, clauseIndex, false);
+  }
+
+  /**
+   * The plan of {@code single} before match clause {@code clauseIndex}, or through it when {@code
+   * including}.
+   */
+  private LogicalOperator planThroughClause(
+      NormalizedSingleQuery single, int clauseIndex, boolean including) {
     beginSingleQuery(single);
     LogicalOperator plan = null;
     for (NormalizedQueryPart part : single.queryParts()) {
       for (BoundReadingClause clause : part.readingClauses()) {
         // Only a match clause has a planning index; an unwind before it belongs to the prefix.
-        if (clause instanceof BoundMatchClause && nextClause == clauseIndex) {
+        boolean target = clause instanceof BoundMatchClause && nextClause == clauseIndex;
+        if (target && !including) {
           return plan;
         }
         plan = planReadingClause(clause, plan);
+        if (target) {
+          return plan;
+        }
       }
       plan = planProjectionBody(part.projectionBody(), plan);
       if (part.projectionBodyPredicate().isPresent()) {
@@ -453,6 +466,17 @@ public final class Planner {
   public static LogicalOperator clausePrefix(
       StatementPlanning planning, List<LogicalOperator> graphPlans, int clauseIndex) {
     return new Planner(graphPlans, planning).planClausePrefix(planning.first(), clauseIndex);
+  }
+
+  /**
+   * The plan of the first single query of {@code planning} through its match clause number {@code
+   * clauseIndex}, from the chosen plans of the query graphs of that clause and the clauses before
+   * it: the clause's join with the plan before it, under the filters pulled up above that join. The
+   * join-order step reads it to predict the SIP direction of that join.
+   */
+  public static LogicalOperator clausePlan(
+      StatementPlanning planning, List<LogicalOperator> graphPlans, int clauseIndex) {
+    return new Planner(graphPlans, planning).planThroughClause(planning.first(), clauseIndex, true);
   }
 
   /**
