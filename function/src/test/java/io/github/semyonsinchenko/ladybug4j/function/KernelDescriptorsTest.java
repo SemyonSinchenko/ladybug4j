@@ -588,7 +588,7 @@ class KernelDescriptorsTest {
     for (String element :
         List.of("BOOL", "INT64", "INT32", "STRING", "INTERNAL_ID", "LIST", "ARRAY", "STRUCT")) {
       expected
-          .append("LIST_CONTAINS[LIST, " + element + "] -> v1\n")
+          .append("LIST_CONTAINS[LIST, " + element + "] -> v2\n")
           .append("LIST_POSITION[LIST, " + element + "] -> v1\n");
     }
     expected
@@ -625,10 +625,10 @@ class KernelDescriptorsTest {
         .append("LIST_REDUCE[LIST, ANY] -> v1\n")
         .append("LIST_TRANSFORM[LIST, ANY] -> v1\n")
         .append("LIST_FILTER[LIST, ANY] -> v1\n")
-        .append("QUANTIFIER_ALL[LIST, ANY] -> v1\n")
-        .append("QUANTIFIER_ANY[LIST, ANY] -> v1\n")
-        .append("QUANTIFIER_NONE[LIST, ANY] -> v1\n")
-        .append("QUANTIFIER_SINGLE[LIST, ANY] -> v1\n");
+        .append("QUANTIFIER_ALL[LIST, ANY] -> v2\n")
+        .append("QUANTIFIER_ANY[LIST, ANY] -> v2\n")
+        .append("QUANTIFIER_NONE[LIST, ANY] -> v2\n")
+        .append("QUANTIFIER_SINGLE[LIST, ANY] -> v2\n");
     for (String comparison :
         List.of(
             "EQUALS",
@@ -944,7 +944,7 @@ class KernelDescriptorsTest {
         .append("COUNT[INTERVAL] -> v1\n")
         .append("MIN[INTERVAL] -> v1\n")
         .append("MAX[INTERVAL] -> v1\n")
-        .append("LIST_CONTAINS[LIST, INTERVAL] -> v1\n")
+        .append("LIST_CONTAINS[LIST, INTERVAL] -> v2\n")
         .append("LIST_POSITION[LIST, INTERVAL] -> v1\n")
         .append("MAP_EXTRACT[LIST, INTERVAL] -> v1\n");
     // The string functions, after every earlier descriptor.
@@ -961,13 +961,13 @@ class KernelDescriptorsTest {
         .append("REPLACE[STRING, STRING, STRING] -> v1\n")
         .append("LPAD[STRING, INT64, STRING] -> v1\n")
         .append("RPAD[STRING, INT64, STRING] -> v1\n")
-        .append("SUBSTRING[STRING, INT64, INT64] -> v1\n")
-        .append("LEFT[STRING, INT64] -> v1\n")
-        .append("RIGHT[STRING, INT64] -> v1\n")
-        .append("REVERSE[STRING] -> v1\n")
-        .append("STRING_EXTRACT[STRING, INT64] -> v1\n")
-        .append("STRING_LIST_EXTRACT[STRING, INT64] -> v1\n")
-        .append("STRING_SIZE[STRING] -> v1\n")
+        .append("SUBSTRING[STRING, INT64, INT64] -> v2\n")
+        .append("LEFT[STRING, INT64] -> v2\n")
+        .append("RIGHT[STRING, INT64] -> v2\n")
+        .append("REVERSE[STRING] -> v2\n")
+        .append("STRING_EXTRACT[STRING, INT64] -> v2\n")
+        .append("STRING_LIST_EXTRACT[STRING, INT64] -> v2\n")
+        .append("STRING_SIZE[STRING] -> v2\n")
         .append("SPLIT_PART[STRING, STRING, INT64] -> v1\n")
         // The remaining string functions, after SPLIT_PART.
         .append("CONCAT[ANY] -> v1\n")
@@ -992,20 +992,18 @@ class KernelDescriptorsTest {
 
     // The regex functions, after every earlier descriptor.
     expected
-        .append("REGEXP_FULL_MATCH[STRING, STRING] -> v1\n")
-        .append("REGEXP_MATCHES[STRING, STRING] -> v1\n")
-        .append("REGEXP_REPLACE[STRING, STRING, STRING] -> v1\n")
-        .append("REGEXP_REPLACE[STRING, STRING, STRING, STRING] -> v1\n")
-        .append("REGEXP_REPLACE_RAW[STRING, STRING, STRING] -> v1\n")
-        .append("REGEXP_REPLACE_RAW[STRING, STRING, STRING, STRING] -> v1\n")
-        .append("REGEXP_EXTRACT[STRING, STRING] -> v1\n")
-        .append("REGEXP_EXTRACT[STRING, STRING, INT64] -> v1\n")
-        .append("REGEXP_EXTRACT_ALL[STRING, STRING] -> v1\n")
-        .append("REGEXP_EXTRACT_ALL[STRING, STRING, INT64] -> v1\n")
-        .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v1\n");
+        .append("REGEXP_FULL_MATCH[STRING, STRING] -> v2\n")
+        .append("REGEXP_MATCHES[STRING, STRING] -> v2\n")
+        .append("REGEXP_REPLACE[STRING, STRING, STRING] -> v2\n")
+        .append("REGEXP_REPLACE[STRING, STRING, STRING, STRING] -> v2\n")
+        .append("REGEXP_EXTRACT[STRING, STRING] -> v2\n")
+        .append("REGEXP_EXTRACT[STRING, STRING, INT64] -> v2\n")
+        .append("REGEXP_EXTRACT_ALL[STRING, STRING] -> v2\n")
+        .append("REGEXP_EXTRACT_ALL[STRING, STRING, INT64] -> v2\n")
+        .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v2\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=581bc3b44287ace58b423fda735c903e4b1cd127d47ec1339770ac3a3dd8715d\n");
+    expected.append("bodies=7cf63b6f6e4ad56fbc32dee2e593f5911c39ee7eb26a39b9e4f8c5adf1ce1d27\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

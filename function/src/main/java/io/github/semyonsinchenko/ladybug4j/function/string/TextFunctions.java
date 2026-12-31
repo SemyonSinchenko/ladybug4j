@@ -370,14 +370,41 @@ public final class TextFunctions {
   }
 
   // Grapheme functions. Native segments with utf8proc_grapheme_callback, and takes
-  // an ASCII fast path, by byte, when a scanned prefix holds no byte above 0x7F; both are
-  // mirrored, quirks included (a CR LF pair is one grapheme on the grapheme path and two bytes on
-  // the fast path). An invalid UTF-8 byte segments as one code point of boundary class Other;
-  // native reads past such a sequence.
+  // an ASCII fast path, by byte, when a scanned prefix holds no byte above 0x7F. A CR LF pair is
+  // one grapheme but two bytes, so native's results depend on whether the string has a non-ASCII
+  // byte (upstream #1444). Here the byte path runs only over ASCII without CR: every such byte is
+  // a cluster of its own, so both paths count one unit, the grapheme cluster. An invalid UTF-8
+  // byte segments as one code point of boundary class Other; native reads past such a sequence.
 
-  /** Whether bytes {@code [start, start + length)} are all ASCII. */
-  private static boolean ascii(MemorySegment data, long start, long length) {
-    return asciiRun(data, start, start + length) == length;
+  /**
+   * Whether bytes {@code [start, start + length)} are each a grapheme cluster of their own: ASCII
+   * without CR, the only ASCII byte that joins its successor (CR LF).
+   */
+  private static boolean byteClusters(MemorySegment data, long start, long length) {
+    return byteClusterRun(data, start, start + length) == length;
+  }
+
+  /**
+   * The number of leading bytes of {@code [start, end)} that are ASCII and not CR, read eight bytes
+   * at a time. The zero-byte test on {@code word ^ CR} can flag a byte only after a true CR, so the
+   * lowest flagged byte is exact.
+   */
+  static int byteClusterRun(MemorySegment data, long start, long end) {
+    long i = start;
+    for (; i + Long.BYTES <= end; i += Long.BYTES) {
+      long word = data.get(NativeLayouts.LE_LONG, i);
+      long carriageReturns = word ^ 0x0D0D0D0D0D0D0D0DL;
+      long stop =
+          (word | ((carriageReturns - 0x0101010101010101L) & ~carriageReturns))
+              & 0x8080808080808080L;
+      if (stop != 0) {
+        return (int) (i - start) + (Long.numberOfTrailingZeros(stop) >>> 3);
+      }
+    }
+    while (i < end && at(data, i) >= 0 && at(data, i) != '\r') {
+      i++;
+    }
+    return (int) (i - start);
   }
 
   /**
@@ -428,9 +455,9 @@ public final class TextFunctions {
     return end;
   }
 
-  /** Native {@code ListLen} over a string: the byte length when ASCII, else the cluster count. */
+  /** {@code SIZE} over a string: the grapheme cluster count. */
   public static long size(MemorySegment data, long start, int length) {
-    if (ascii(data, start, length)) {
+    if (byteClusters(data, start, length)) {
       return length;
     }
     long end = start + length;
@@ -476,7 +503,7 @@ public final class TextFunctions {
     long startIndex = from - 1;
     long endIndex = count >= length - startIndex ? length : startIndex + count;
     // One byte past the end is scanned for a combining mark, as native does.
-    if (ascii(data, start, Math.min(length, endIndex + 1))) {
+    if (byteClusters(data, start, Math.min(length, endIndex + 1))) {
       long copied = Math.min(count, length - from + 1);
       out.appendBytes(data, start + from - 1, (int) copied);
       out.endText(position);
@@ -511,12 +538,12 @@ public final class TextFunctions {
     return substring(data, start, length, left ? 1 : size - taken + 1, taken, out, position);
   }
 
-  /** Native {@code REVERSE}: bytes reversed when ASCII, else grapheme clusters reversed. */
+  /** {@code REVERSE}: the grapheme clusters reversed. */
   public static boolean reverse(
       MemorySegment data, long start, int length, ValueWriter out, int position) {
     out.beginText();
     long end = start + length;
-    if (ascii(data, start, length)) {
+    if (byteClusters(data, start, length)) {
       for (long i = end - 1; i >= start; i--) {
         out.appendByte(at(data, i));
       }
@@ -535,19 +562,20 @@ public final class TextFunctions {
   }
 
   /**
-   * Native {@code ARRAY_EXTRACT} over a string: the cluster at the 1-based {@code index}, the last
-   * one past the end, the first one before the start, and empty for index 0 or an empty string.
+   * {@code ARRAY_EXTRACT} over a string: the cluster at the 1-based {@code index}, counting from
+   * the end for a negative one, and empty for index 0 or an index past either end. Native clamps an
+   * index past an end to the last or first cluster (upstream #1441).
    */
   public static boolean extract(
       MemorySegment data, long start, int length, long index, ValueWriter out, int position) {
     out.beginText();
     long size = size(data, start, length);
-    if (index == 0 || size == 0) {
+    if (index == 0 || index > size || index < -size) {
       out.endText(position);
       return true;
     }
-    long at = index > 0 ? Math.min(index, size) : Math.max(size + index, 0) + 1;
-    if (ascii(data, start, Math.min(at + 1, length))) {
+    long at = index > 0 ? index : size + index + 1;
+    if (byteClusters(data, start, Math.min(at + 1, length))) {
       out.appendBytes(data, start + at - 1, (int) Math.min(1, length - at + 1));
       out.endText(position);
       return true;
@@ -560,7 +588,8 @@ public final class TextFunctions {
   }
 
   /**
-   * Native {@code LIST_EXTRACT} over a string: empty past the byte length, else {@link #extract}.
+   * {@code LIST_EXTRACT} over a string, {@link #extract}; a string never has more clusters than
+   * bytes, so an index past the byte length is empty without counting.
    */
   public static boolean listExtract(
       MemorySegment data, long start, int length, long index, ValueWriter out, int position) {

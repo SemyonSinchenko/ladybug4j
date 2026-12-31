@@ -62,22 +62,31 @@ class QuantifierEvaluatorTest {
         source(name));
   }
 
-  /** The plain-Java reference: native's handlers over the valid-true count and the size. */
+  /**
+   * The plain-Java reference, three-valued: a body over a null element or a null threshold is null;
+   * {@code ALL} is false on a false body, {@code ANY} true on a true one, {@code NONE} false on a
+   * true one, {@code SINGLE} false on two true ones, and each is otherwise null when a body is
+   * null.
+   */
   private static Boolean expected(int quantifier, List<?> list, Long threshold) {
     if (list == null) {
       return null;
     }
     long trues = 0;
+    long nulls = 0;
     for (Object element : list) {
-      if (element != null && threshold != null && (Long) element > threshold) {
+      if (element == null || threshold == null) {
+        nulls++;
+      } else if ((Long) element > threshold) {
         trues++;
       }
     }
+    long falses = list.size() - trues - nulls;
     return switch (quantifier) {
-      case 0 -> trues == list.size();
-      case 1 -> trues > 0;
-      case 2 -> trues == 0;
-      default -> trues == 1;
+      case 0 -> falses > 0 ? Boolean.FALSE : nulls > 0 ? null : Boolean.TRUE;
+      case 1 -> trues > 0 ? Boolean.TRUE : nulls > 0 ? null : Boolean.FALSE;
+      case 2 -> trues > 0 ? Boolean.FALSE : nulls > 0 ? null : Boolean.TRUE;
+      default -> trues > 1 ? Boolean.FALSE : nulls > 0 ? null : (Boolean) (trues == 1);
     };
   }
 

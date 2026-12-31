@@ -331,6 +331,14 @@ public final class ValueWriter implements AutoCloseable {
     out.setShort(position, value);
   }
 
+  /** Writes a valid Boolean value, such as a list membership, at {@code position}. */
+  public void setBoolean(int position, boolean value) {
+    if (layout.form() != VectorLayout.Form.BOOLEAN) {
+      throw new IllegalStateException("a Boolean value needs a Boolean layout: " + layout);
+    }
+    out.setBoolean(position, value);
+  }
+
   /** Writes a null at {@code position}. */
   public void setNull(int position) {
     switch (layout.form()) {

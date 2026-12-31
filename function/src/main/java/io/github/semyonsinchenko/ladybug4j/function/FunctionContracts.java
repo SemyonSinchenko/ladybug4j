@@ -89,8 +89,11 @@ public final class FunctionContracts {
           Set.of(),
           "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT,"
               + " REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and"
-              + " SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every"
-              + " invalid sequence and segments as one cluster per byte; CONCAT and CONCAT_WS skip"
+              + " SIZE and LIST_EXTRACT over STRING, counting grapheme clusters, a CR LF pair being"
+              + " one, and extracting the empty string past either end (beyond native, which"
+              + " counts CR LF as two in an ASCII string and clamps extraction); invalid UTF-8"
+              + " fails case mapping for every invalid sequence and segments as one cluster per"
+              + " byte; CONCAT and CONCAT_WS skip"
               + " null arguments, STRING_SPLIT (STR_SPLIT, STRING_TO_ARRAY) splits as SPLIT_PART,"
               + " and LEVENSHTEIN counts bytes");
 
@@ -102,8 +105,10 @@ public final class FunctionContracts {
           "LBJ-function-regex-functions",
           Set.of(),
           "v0.22.1 REGEXP_FULL_MATCH (and =~), REGEXP_MATCHES, REGEXP_REPLACE, REGEXP_EXTRACT,"
-              + " REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's escape, rewrite,"
-              + " empty-match and invalid-pattern rules; patterns use the java.util.regex syntax of"
+              + " REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's rewrite, empty-match"
+              + " and invalid-pattern rules; a pattern is unescaped once, a literal by the"
+              + " string-literal rule (beyond native, which halves backslash pairs again); patterns"
+              + " use the java.util.regex syntax of"
               + " SafeRE (as Neo4j's =~), not native's RE2 syntax, and compile once per evaluator"
               + " and pattern text; without the optional regex module every regex call fails while"
               + " binding");
@@ -266,7 +271,9 @@ public final class FunctionContracts {
               + " LIST_REVERSE_SORT, LIST_DISTINCT, LIST_UNIQUE, LIST_ANY_VALUE, LIST_HAS_ALL,"
               + " LIST_HAS_ANY, LIST_MIN, LIST_MAX, LIST_SUM and LIST_PRODUCT over integer and"
               + " floating elements (overflow fails), LIST_TO_STRING over STRING elements, and the"
-              + " quantifiers ALL, ANY, None and Single with native overload order (string"
+              + " quantifiers ALL, ANY, None and Single, LIST_CONTAINS and the quantifiers"
+              + " three-valued over null elements and predicates (beyond native), with native"
+              + " overload order (string"
               + " overloads, and RANGE over other"
               + " integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL,"
               + " IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES"

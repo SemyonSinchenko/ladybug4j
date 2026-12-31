@@ -843,7 +843,7 @@ The binder SHALL bind `x IN [c1, ..., cn]` as `x = c1 OR ... OR x = cn`, left-de
 
 #### Scenario: Null elements and long lists stay list calls
 - **WHEN** `p.ID IN [1, NULL]` or `p.ID IN [1, 2, 3, 4, 5, 6, 7, 8, 9]` is bound
-- **THEN** it is a `LIST_CONTAINS` call, and `p.n IN [1, NULL]` is false, not null, where `p.n` is not 1
+- **THEN** it is a `LIST_CONTAINS` call, and `p.n IN [1, NULL]` is null where `p.n` is not 1, as `p.n = 1 OR p.n = NULL` would be
 
 #### Scenario: The column keeps its name
 - **WHEN** `MATCH (p:Person) RETURN p.small IN [1, 2]` runs over an `INT32` property

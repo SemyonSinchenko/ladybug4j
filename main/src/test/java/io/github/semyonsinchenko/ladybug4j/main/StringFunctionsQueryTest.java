@@ -195,12 +195,38 @@ class StringFunctionsQueryTest {
     assertEquals("m", one("array_extract('The 😂😃🧘🏻‍♂️🌍🌦️🍞🚗 movie', -5)"));
     assertEquals("á", one("array_extract('Sóló cón tu párejâ', -5)"));
     assertEquals("", one("array_extract('Roma', 0)"));
-    assertEquals("c", one("array_extract('abc', 9)"));
-    assertEquals("a", one("array_extract('abc', -9)"));
     // Native reads the byte before an empty string here; this returns the empty string.
     assertEquals("", one("array_extract('', 1)"));
     assertEquals("ab", one("left('abc', -1)"));
     assertEquals("abc", one("right('abc', 9)"));
+  }
+
+  /**
+   * Beyond native: one character unit, the grapheme cluster, whether or not the string has a
+   * non-ASCII byte, so CR LF is one character (upstream #1444); extraction past either end is empty
+   * instead of the last or first character (upstream #1441).
+   */
+  @Test
+  void graphemeFunctionsCountOneUnitAndExtractWithoutClamping() {
+    assertEquals("3", one("size('\\r\\nab')"));
+    assertEquals("4", one("size('\\r\\nab成')"));
+    assertEquals("11", one("size('abcdefgh\\r\\nxy')"));
+    assertEquals("ba\r\n", one("reverse('\\r\\nab')"));
+    assertEquals("成ba\r\n", one("reverse('\\r\\nab成')"));
+    assertEquals("a", one("substring('\\r\\nab', 2, 1)"));
+    assertEquals("a", one("substring('\\r\\nab成', 2, 1)"));
+    assertEquals("\r\na", one("left('\\r\\nab', 2)"));
+    assertEquals("\r\n", one("right('x\\r\\n', 1)"));
+    assertEquals("\r\n", one("array_extract('\\r\\nab', 1)"));
+    assertEquals("b", one("'\\r\\nab'[3]"));
+    assertEquals("", one("array_extract('abc', 9)"));
+    assertEquals("", one("array_extract('abc', -9)"));
+    assertEquals("", one("'hello'[-9]"));
+    assertEquals("", one("array_extract('hello', 9)"));
+    assertEquals("", one("'成績'[3]"));
+    assertEquals("h", one("'hello'[-5]"));
+    assertEquals("o", one("'hello'[5]"));
+    assertEquals("績", one("'成績'[-1]"));
   }
 
   /** Native's split drops empty parts except the last; an empty separator splits by byte. */

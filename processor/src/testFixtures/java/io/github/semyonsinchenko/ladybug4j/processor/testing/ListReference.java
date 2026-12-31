@@ -273,7 +273,13 @@ final class ListReference {
                 default -> throw new AssertionError("element " + value);
               };
         }
-        return contains ? (Object) (position != 0) : (Object) position;
+        if (!contains) {
+          return position;
+        }
+        // Three-valued membership: no match over a list with a null element is null.
+        return position == 0 && ((List<?>) arguments.get(0)).contains(null)
+            ? null
+            : (Object) (position != 0);
       }
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS -> {
         LogicalType leftType = function.children().get(0).type();

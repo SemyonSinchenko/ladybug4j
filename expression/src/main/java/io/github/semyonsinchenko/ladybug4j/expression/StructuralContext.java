@@ -266,6 +266,7 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.STRUCT_EXTRACT
         || implementation == ScalarImplementation.UNION_EXTRACT
         || implementation == ScalarImplementation.UNION_TAG
+        || implementation == ScalarImplementation.LIST_CONTAINS
         || implementation == ScalarImplementation.PATH_NODES
         || implementation == ScalarImplementation.PATH_RELS
         || implementation == ScalarImplementation.DAY_NAME
@@ -486,7 +487,6 @@ final class StructuralContext implements AutoCloseable {
           REGEXP_FULL_MATCH,
           REGEXP_MATCHES,
           REGEXP_REPLACE,
-          REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,

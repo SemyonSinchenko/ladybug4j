@@ -57,6 +57,11 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | A named path of one node is not a usable path: `MATCH p = (a:P) RETURN is_trail(p)` ends without a result or an error | #1938 | A path with no relationships: `length` 0, `rels` empty, `is_trail` and `is_acyclic` true (change 449) |
 | Postfix indexing and slicing bind looser than `IN`: `x IN l[2..2]` parses as `(x IN l)[2..2]` and slices a boolean cast to STRING | #1775 | They bind tighter, as in openCypher: `x IN (l[2..2])` (change 449) |
 | A null struct field, or the same struct fields in another order, fail a list or CASE: `[{count: 5}, {count: NULL}]` and `[{a: 1, b: 'x'}, {b: 'y', a: 2}]` are binder errors | #1855, #1870 | A null field of a struct literal takes the type of the field it meets; struct literals with the same field names combine by name (change 449). Struct values that are not literals still fail deterministically |
+| `x IN list` and `list_contains` are false, not null, when nothing matches and an element is null (`0 IN [1, NULL]`) | #1816, #1217 | Null (change 453) |
+| `ALL`, `NONE` and `SINGLE` (and `ANY`) count a null predicate as false: `none(x IN [NULL, 0] WHERE x = 1)` is true | #1769 | Three-valued: null unless the other predicates decide (change 453) |
+| `size`, `substring`, `left`, `right` and `reverse` count CR LF as two characters in an ASCII string and one otherwise (`size('\r\nab')` and `size('\r\nab成')` are both 4) | #1444 | One unit, the grapheme cluster: CR LF is one character (change 453) |
+| String extraction clamps an index past either end: `'hello'[-9]` is `h`, `array_extract('hello', 9)` is `o`, `'成績'[3]` is `績` | #1441 | Empty string (change 453) |
+| A regex pattern's backslash pairs are halved once more at compile, except for a non-literal `regexp_replace` pattern, so a literal and a row pattern of one text differ and `'a\\b' =~ 'a\\\\b'` is false | #1248 | One unescape (the string-literal rule) for every pattern (change 453) |
 
 ## Performance and robustness (no divergence needed)
 

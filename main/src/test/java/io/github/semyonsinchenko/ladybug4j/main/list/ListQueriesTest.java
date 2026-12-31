@@ -105,9 +105,10 @@ class ListQueriesTest {
   }
 
   @Test
-  void membershipSkipsNullElementsAndPropagatesNullOperands() {
+  void membershipIsNullForAMissOverANullElementAndPropagatesNullOperands() {
+    // Beyond native (upstream #1816): 2 IN [1,NULL] is null; native skips the null element.
     assertEquals(
-        Arrays.asList(false, true, null, null),
+        Arrays.asList(null, true, null, null),
         row("RETURN 2 IN [1,NULL], 1 IN [1,NULL], NULL IN [1,NULL], list_contains(NULL, 1)"));
     // Nested elements compare with native nested equality, where two nulls are equal.
     assertEquals(

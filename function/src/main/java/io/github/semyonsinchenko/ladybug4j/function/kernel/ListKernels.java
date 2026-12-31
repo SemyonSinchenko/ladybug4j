@@ -129,6 +129,32 @@ public final class ListKernels {
     return 0;
   }
 
+  /**
+   * The three-valued membership of a list at {@code row}: writes {@code true} when {@code found},
+   * else {@code false} unless the list holds a null element, and returns whether a value was
+   * written; a list with a null element and no match is null.
+   */
+  public static boolean membership(
+      ValueAccess list, int row, boolean found, ValueWriter out, int position) {
+    if (!found && hasNullElement(list, row)) {
+      return false;
+    }
+    out.setBoolean(position, found);
+    return true;
+  }
+
+  /** Whether the list at {@code row} holds a null element. */
+  public static boolean hasNullElement(ValueAccess list, int row) {
+    int start = list.start(row);
+    int end = start + list.size(row);
+    for (int element = start; element < end; element++) {
+      if (!list.elementValid(element)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public static long positionNested(
       ValueAccess list, int row, ValueAccess value, int valueRow, NestedComparator comparator) {
     int start = list.start(row);

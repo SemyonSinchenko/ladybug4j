@@ -439,7 +439,8 @@ public final class RowReferenceEvaluator {
    * Native {@code list_transform}, {@code list_filter} and the quantifiers: null for a null list;
    * otherwise the body evaluated per element, in element order, with every lambda variable bound to
    * the element and the parent row's values in scope. A filter keeps the elements whose body is a
-   * valid true; a quantifier applies its definition to the count of valid true bodies.
+   * valid true; a quantifier applies its definitions to the counts of valid true and of null
+   * bodies, and is null when its value is not known.
    */
   private static Object listLambda(ScalarFunctionExpression function, Map<String, Object> row) {
     Object list = evaluate(function.children().getFirst(), row);
@@ -450,21 +451,35 @@ public final class RowReferenceEvaluator {
     ScalarImplementation implementation = function.overload().scalarImplementation();
     if (implementation.isQuantifier()) {
       long trues = 0;
+      long nulls = 0;
       for (Object element : (List<?>) list) {
         Map<String, Object> scope = new HashMap<>(row);
         for (BoundExpression.VariableExpression variable : lambda.variables()) {
           scope.put(variable.uniqueName(), element);
         }
-        if (keeps(evaluate(lambda.body(), scope))) {
+        Object body = evaluate(lambda.body(), scope);
+        if (body == null) {
+          nulls++;
+        } else if (keeps(body)) {
           trues++;
         }
       }
       long size = ((List<?>) list).size();
+      boolean known =
+          switch (implementation) {
+            case QUANTIFIER_ALL -> ListDefinitions.allKnown(trues, nulls, size);
+            case QUANTIFIER_ANY -> ListDefinitions.anyKnown(trues, nulls, size);
+            case QUANTIFIER_NONE -> ListDefinitions.noneKnown(trues, nulls, size);
+            default -> ListDefinitions.singleKnown(trues, nulls, size);
+          };
+      if (!known) {
+        return null;
+      }
       return switch (implementation) {
-        case QUANTIFIER_ALL -> ListDefinitions.all(trues, size);
-        case QUANTIFIER_ANY -> ListDefinitions.any(trues, size);
-        case QUANTIFIER_NONE -> ListDefinitions.none(trues, size);
-        default -> ListDefinitions.single(trues, size);
+        case QUANTIFIER_ALL -> ListDefinitions.all(trues, nulls, size);
+        case QUANTIFIER_ANY -> ListDefinitions.any(trues, nulls, size);
+        case QUANTIFIER_NONE -> ListDefinitions.none(trues, nulls, size);
+        default -> ListDefinitions.single(trues, nulls, size);
       };
     }
     boolean filter = implementation == ScalarImplementation.LIST_FILTER;
