@@ -1,14 +1,17 @@
 package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
+
 /**
- * Integer {@code AVG} finalization: the exact quotient of a 128-bit sum by a positive {@code int64}
- * count, rounded once to the nearest {@code double}, ties to even. Native rounds three times
+ * {@code AVG} finalization. Over integers: the exact quotient of a 128-bit sum by a positive {@code
+ * int64} count, rounded once to the nearest {@code double}, ties to even. Native rounds three times
  * through x87 80-bit {@code long double} arithmetic; this is the correctly rounded value, which
  * agrees with native except where native's intermediate roundings move the last bit.
  *
  * <p>Allocates nothing: a sum and a count that are both exact {@code double}s divide in one IEEE
  * division; any other quotient is computed as a 128-bit integer with at least 55 significant bits
- * and a sticky remainder, then rounded.
+ * and a sticky remainder, then rounded. Over decimals ({@link #decimalLow}): the exact quotient at
+ * a scale up to six digits above the sum's, rounded half away from zero.
  *
  * <p>Lifetime: stateless.
  */
@@ -33,6 +36,42 @@ public final class ExactAverage {
    */
   public static double unsigned(long low, long high, long count) {
     return quotient(false, high, low, count);
+  }
+
+  /**
+   * The low word of the average of the signed unscaled decimal sum ({@code low}, {@code high}) over
+   * {@code count}, scaled by {@code factor = 10^k} ({@code k <= 6}) and rounded half away from
+   * zero: {@code q * factor + round(r * factor / count)} for the truncated quotient {@code q} and
+   * remainder {@code r} of the sum by the count. {@code |r| < count < 2^63}, so {@code r * factor}
+   * and its quotient by the count fit 128 bits and one word; the caller's bound on {@code |q|}
+   * keeps {@code q * factor} within 128 bits.
+   */
+  public static long decimalLow(long low, long high, long count, long factor) {
+    long quotientLow = Int128Math.divideLow(low, high, count, 0);
+    long digits = roundedDigits(low, high, count, factor);
+    long scaledLow = Int128Math.multiplyLow(quotientLow, factor);
+    return Int128Math.addLow(scaledLow, digits);
+  }
+
+  /** The high word of the same average. */
+  public static long decimalHigh(long low, long high, long count, long factor) {
+    long quotientLow = Int128Math.divideLow(low, high, count, 0);
+    long quotientHigh = Int128Math.divideHigh(low, high, count, 0);
+    long digits = roundedDigits(low, high, count, factor);
+    long scaledLow = Int128Math.multiplyLow(quotientLow, factor);
+    long scaledHigh = Int128Math.multiplyHigh(quotientLow, quotientHigh, factor, 0);
+    return Int128Math.addHigh(scaledLow, scaledHigh, digits, digits >> 63);
+  }
+
+  /** {@code round(r * factor / count)} of the signed remainder {@code r}, half away from zero. */
+  private static long roundedDigits(long low, long high, long count, long factor) {
+    long remainder = Int128Math.remainderLow(low, high, count, 0);
+    long scaledLow = remainder * factor;
+    long scaledHigh = Math.multiplyHigh(remainder, factor);
+    long digits = Int128Math.divideLow(scaledLow, scaledHigh, count, 0);
+    long rest = Math.abs(Int128Math.remainderLow(scaledLow, scaledHigh, count, 0));
+    boolean up = rest >= count - rest;
+    return up ? digits + Long.signum(remainder) : digits;
   }
 
   /** {@code (negative ? -1 : 1) * (high:low) / count}, rounded once; {@code count > 0}. */

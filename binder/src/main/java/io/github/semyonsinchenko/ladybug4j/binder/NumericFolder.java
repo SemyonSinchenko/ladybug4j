@@ -3,6 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DecimalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.MathDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
@@ -28,6 +31,16 @@ final class NumericFolder {
       return new BoundValue.BooleanValue(
           ((BoundValue.BooleanValue) first).value()
               != ((BoundValue.BooleanValue) arguments.get(1)).value());
+    }
+    if (first instanceof BoundValue.DecimalValue decimal) {
+      return decimal(function, implementation, decimal);
+    }
+    if (first instanceof BoundValue.Int128Value value) {
+      return int128(function, implementation, value);
+    }
+    if (first instanceof BoundValue.Uint128Value value) {
+      // ABS, FLOOR and CEIL of an unsigned 128-bit value are the value.
+      return value;
     }
     if (implementation == ScalarImplementation.ABS
         || implementation == ScalarImplementation.FLOOR
@@ -74,6 +87,57 @@ final class NumericFolder {
     }
     return new BoundValue.DoubleValue(
         unaryDouble(implementation, ((BoundValue.DoubleValue) first).value()));
+  }
+
+  /** {@code ABS}, {@code FLOOR} or {@code CEIL} of an {@code INT128}: the definitions' words. */
+  private static BoundValue int128(
+      ScalarFunctionExpression function,
+      ScalarImplementation implementation,
+      BoundValue.Int128Value value) {
+    if (implementation != ScalarImplementation.ABS) {
+      return value;
+    }
+    ErrorSink errors = new ErrorSink();
+    long high = MathDefinitions.absInt128High(value.low(), value.high(), errors);
+    if (errors.takeFailure()) {
+      throw new BinderException(
+          MathDefinitions.absInt128HighFailure(value.low(), value.high()).nativeMessage(),
+          function.span());
+    }
+    return new BoundValue.Int128Value(
+        MathDefinitions.absInt128Low(value.low(), value.high()), high);
+  }
+
+  /**
+   * {@code ABS}, {@code FLOOR} or {@code CEIL} of a decimal, in the 128-bit words every decimal
+   * width folds in: the definitions of the {@code INT128} width give the same value as the narrower
+   * ones, and the result type is the function's.
+   */
+  private static BoundValue decimal(
+      ScalarFunctionExpression function,
+      ScalarImplementation implementation,
+      BoundValue.DecimalValue value) {
+    long low = value.low();
+    long high = value.high();
+    if (implementation == ScalarImplementation.ABS) {
+      // A decimal's magnitude is below 10^38, so the INT128_MIN failure cannot occur.
+      return new BoundValue.DecimalValue(
+          MathDefinitions.absInt128Low(low, high),
+          MathDefinitions.absInt128High(low, high, new ErrorSink()),
+          function.type());
+    }
+    int scale = ((LogicalType.DecimalTypeInfo) value.type().extraTypeInfo()).scale();
+    long factorLow = Int128Math.pow10Low(scale);
+    long factorHigh = Int128Math.pow10High(scale);
+    boolean floor = implementation == ScalarImplementation.DECIMAL_FLOOR;
+    return new BoundValue.DecimalValue(
+        floor
+            ? DecimalDefinitions.floorDecimal128Low(low, high, factorLow, factorHigh)
+            : DecimalDefinitions.ceilDecimal128Low(low, high, factorLow, factorHigh),
+        floor
+            ? DecimalDefinitions.floorDecimal128High(low, high, factorLow, factorHigh)
+            : DecimalDefinitions.ceilDecimal128High(low, high, factorLow, factorHigh),
+        function.type());
   }
 
   private static BoundValue sameType(
@@ -203,6 +267,12 @@ final class NumericFolder {
     }
     if (implementation == ScalarImplementation.EVEN) {
       return MathDefinitions.evenDouble(v);
+    }
+    if (implementation == ScalarImplementation.GAMMA) {
+      return MathDefinitions.gammaDouble(v);
+    }
+    if (implementation == ScalarImplementation.LGAMMA) {
+      return MathDefinitions.lgammaDouble(v);
     }
     throw new IllegalStateException("not a DOUBLE function: " + implementation);
   }

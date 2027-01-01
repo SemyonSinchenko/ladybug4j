@@ -3053,6 +3053,27 @@
   query: "MATCH (n:T) RETURN n.d9 + n.i32, n.d * n.i32, n.d38 % n.d4, n.d + n.h"
   schema: exact-types
   note: "native casts an integer operand to the decimal operand's type; Ladybug4j types it DECIMAL(digits, 0) (change 135.17, D13)"
+- id: decimal-divide-types
+  intent: beyond-native
+  native-failure: defect
+  query: "MATCH (n:T) RETURN n.s2 / n.s2, n.d38 / n.d38, n.d4 / n.d9, n.g / n.d4"
+  schema: exact-types
+  note: "native's decimal / overload is commented out, so it divides as DOUBLE; Ladybug4j types the quotient with Spark's rule over DECIMAL(38, s) operands (change 365, D3)"
+- id: decimal-divide-integer
+  intent: beyond-native
+  native-failure: defect
+  query: "MATCH (n:T) RETURN n.d4 / 2, n.i64 / n.d4, n.d9 / n.i32, n.d / n.h, n.d4 / n.u64"
+  schema: exact-types
+  note: "native divides a decimal and an integer as DOUBLE; Ladybug4j types the integer DECIMAL(digits, 0) and the quotient with Spark's rule (change 365, D3)"
+- id: decimal-divide-uint128
+  intent: binder-error
+  query: "MATCH (n:T) RETURN n.d4 / n.u"
+  schema: exact-types
+  span: "n.d4 / n.u"
+- id: decimal-divide-floating
+  intent: bound
+  query: "MATCH (n:T) RETURN n.d4 / n.dbl, n.d4 / 1.5"
+  schema: exact-types
 - id: exact-arith-decimal-double
   intent: bound
   query: "MATCH (n:T) RETURN n.d + n.dbl, n.d + 1.5, n.h ^ 2, n.d ^ 2"
@@ -3287,25 +3308,39 @@
   schema: exact-types
   note: "native has no COUNT over DECIMAL; Ladybug4j binds it with type INT64 (change 123, I3)"
 - id: exact-aggregate-decimal-sum
-  intent: binder-error
+  intent: beyond-native
+  native-failure: binder-error
   query: "MATCH (n:T) RETURN SUM(n.s2)"
   schema: exact-types
-  span: "SUM(n.s2)"
+  note: "native registers no SUM over DECIMAL; Ladybug4j binds SUM(DECIMAL(p, s)) as DECIMAL(38, s) (change 365, D1)"
 - id: exact-aggregate-decimal-avg
-  intent: binder-error
+  intent: beyond-native
+  native-failure: binder-error
   query: "MATCH (n:T) RETURN AVG(n.s2)"
   schema: exact-types
-  span: "AVG(n.s2)"
+  note: "native registers no AVG over DECIMAL; Ladybug4j binds AVG(DECIMAL(p, s)) as DECIMAL(38, max(s, min(6, 38 - (p - s)))) (change 365, D1)"
 - id: exact-aggregate-decimal-min
-  intent: binder-error
+  intent: beyond-native
+  native-failure: binder-error
   query: "MATCH (n:T) RETURN MIN(n.s2)"
   schema: exact-types
-  span: "MIN(n.s2)"
+  note: "native's comparable types omit DECIMAL; Ladybug4j binds MIN(DECIMAL(p, s)) keeping the type (change 365, D1)"
 - id: exact-aggregate-decimal-max
-  intent: binder-error
+  intent: beyond-native
+  native-failure: binder-error
   query: "MATCH (n:T) RETURN MAX(n.s2)"
   schema: exact-types
-  span: "MAX(n.s2)"
+  note: "native's comparable types omit DECIMAL; Ladybug4j binds MAX(DECIMAL(p, s)) keeping the type (change 365, D1)"
+- id: exact-aggregate-decimal-distinct
+  intent: beyond-native
+  native-failure: binder-error
+  query: "MATCH (n:T) RETURN SUM(DISTINCT n.d38), AVG(DISTINCT n.d4), MIN(DISTINCT n.d9), MAX(DISTINCT n.g)"
+  schema: exact-types
+  note: "native registers no DISTINCT aggregate over DECIMAL; Ladybug4j binds them with the types of the plain forms (change 365, D1)"
+- id: exact-aggregate-decimal-collect
+  intent: bound
+  query: "MATCH (n:T) RETURN COLLECT(n.s2), COLLECT(DISTINCT n.d38)"
+  schema: exact-types
 - id: exact-aggregate-keys
   intent: bound
   query: "MATCH (n:T) RETURN DISTINCT n.h, n.d4 ORDER BY n.h, n.d4"
@@ -3881,3 +3916,41 @@
   intent: bound
   query: "RETURN true XOR false, true XOR true, null XOR true"
   schema: float-types
+- id: num-wide-abs-floor-ceil
+  intent: bound
+  query: "MATCH (n:T) RETURN abs(n.h), floor(n.h), ceil(n.h), abs(n.u), floor(n.u), ceiling(n.u)"
+  schema: exact-types
+- id: num-decimal-abs-floor-ceil
+  intent: bound
+  query: "MATCH (n:T) RETURN abs(n.d4), floor(n.d4), ceil(n.d9), abs(n.d38), floor(n.d38), ceiling(n.g), abs(n.d), floor(n.s2)"
+  schema: exact-types
+- id: num-gamma
+  intent: bound
+  query: "MATCH (n:T) RETURN gamma(n.dbl), lgamma(n.dbl), gamma(n.i64), lgamma(n.d), gamma(n.h)"
+  schema: exact-types
+- id: num-null-first-overload
+  intent: bound
+  query: "RETURN abs(NULL), floor(NULL), ceil(NULL)"
+  schema: exact-types
+- id: num-fold-wide
+  intent: bound
+  query: "RETURN abs(CAST(-5 AS INT128)), floor(CAST(7 AS UINT128)), ceil(CAST(-9 AS INT128)), abs(CAST(340282366920938463463374607431768211455 AS UINT128))"
+  schema: exact-types
+- id: num-fold-wide-abs-overflow
+  intent: overflow-error
+  query: "RETURN abs(CAST(-170141183460469231731687303715884105728 AS INT128))"
+  span: "abs(CAST(-170141183460469231731687303715884105728 AS INT128))"
+  schema: exact-types
+- id: num-fold-decimal
+  intent: bound
+  query: "RETURN floor(CAST(-0.50 AS DECIMAL(4, 2))), ceil(CAST(-0.50 AS DECIMAL(4, 2))), abs(CAST(-12.35 AS DECIMAL(4, 2))), ceil(CAST(9.9 AS DECIMAL(2, 1))), floor(CAST(-12.35 AS DECIMAL(18, 2))), ceil(CAST('-0.00000000000000000000000000000000000001' AS DECIMAL(38, 38))), floor(CAST('99999999999999999999.99' AS DECIMAL(22, 2)))"
+  schema: exact-types
+- id: num-fold-gamma
+  intent: bound
+  query: "RETURN gamma(5.0), gamma(2.5), lgamma(0.5), gamma(-0.5), gamma(0.001), lgamma(10.1), gamma(0.0), gamma(-1.0), lgamma(0.0), lgamma(-2.0), gamma(172.0), gamma(171)"
+  schema: exact-types
+- id: num-wide-mismatches
+  intent: binder-error
+  query: "RETURN gamma(CAST(3 AS UINT128))"
+  span: "gamma(CAST(3 AS UINT128))"
+  schema: exact-types

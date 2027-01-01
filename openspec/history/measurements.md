@@ -3402,6 +3402,37 @@ discount tips a join shape (bi06). Reopen with a joint non-empty statistic (pair
 a cost model that prices bi06's Post-first probe; then the rule may fold into
 `DegreeMomentEstimates`.
 
+### 364 — decimal FLOOR division forms, kernel smoke (2027-01-01)
+
+`DecimalFloorBenchmark` (function JMH source set), smoke preset: 1 fork, 2 × 1 s warm-up, 3 × 1 s
+measurement, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread, no
+pinning, idle states not changed. One operation floors 2,048 values spread over `DECIMAL(18, s)`
+(seed 364). ns/op; every cell allocates 0 B/op.
+
+| Form | s=2 | s=4 | s=10 |
+|---|---|---|---|
+| `floorDecimal64`, factor read per batch (interpreted kernel) | 5955 | 5896 | 5899 |
+| literal divisor (fused stage) | 1940 | 1900 | 1820 |
+| `DivisorMagic.quotient`, reciprocal once | 1937 | 2554 | 2573 |
+| `floorDecimal128Low`/`High` over the same values widened | 29620 | 20634 | 20710 |
+
+A kernel smoke on one host; no query measured. Re-opened by draft 512.
+
+### 365 — decimal quotient forms, kernel smoke (2027-01-01)
+
+`DecimalDivideBenchmark` (function JMH source set), smoke preset: 1 fork, 3 measurement
+iterations, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread, no
+pinning, idle states not changed. One operation divides 1,024 operand pairs (seed 365), half of
+the quotients negative. ns/op; the definitions and the magnitude allocate below 1 B/op.
+
+| Shape | definitions as the interpreter calls them | one magnitude per row | `BigDecimal.divide` HALF_UP |
+|---|---|---|---|
+| `DECIMAL(4, 1) / DECIMAL(4, 1)` to `DECIMAL(10, 6)` (one-word result) | 12201 | 11444 | 17896 (65,856 B/op) |
+| `DECIMAL(18, 2) / DECIMAL(18, 2)` to `DECIMAL(38, 20)` | 83788 | 32860 | 120396 (390,489 B/op) |
+| `DECIMAL(38, 10)`, divisors above 2^64, to `DECIMAL(38, 6)` | 83811 | 32879 | 119369 (408,537 B/op) |
+
+A kernel smoke on one host; no query measured. Re-opened by draft 514.
+
 ### 501 — the measured scan predicate order's bookkeeping on types-medium (2027-01-01)
 
 Probe, not a gate: AWS c7i.4xlarge, cpuidle C1E/C6 off, types-medium (10M nodes, built on the host), 4 rounds interleaved, warm windows 10-40 s warm-up and 3-40 s measure, 1 worker on CPUs 2-3 and 8 workers on 2-9. One jar of the tree after 411-9's archived version (decode time per column, fastest timed call per flush window); "off" is the same jar with a scratch system property that never creates the statement's measured order (no timing, counting or flush; the planned order), the closest same-tree stand-in for the base on queries whose order never switches. Checksums equal in every cell. Warm medians on/off:

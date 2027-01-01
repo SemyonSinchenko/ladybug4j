@@ -73,7 +73,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change396";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change365";
 
   /**
    * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
@@ -1006,22 +1006,42 @@ public final class FunctionRegistry {
    */
   /**
    * Native's numeric functions of {@code vector_arithmetic_functions.cpp}. {@code ABS}, {@code
-   * FLOOR} and {@code CEIL} keep the operand type; their 128-bit and {@code DECIMAL} overloads are
-   * registered unimplemented. {@code LOG} and {@code LOG10}, {@code CEIL} and {@code CEILING},
-   * {@code ^} and {@code POW} are aliases, as in native: an alias binds to its function's overloads
-   * and carries that function's name.
+   * FLOOR} and {@code CEIL} keep the operand type over every numerical type; over {@code DECIMAL}
+   * the binder gives {@code ABS} the operand's type and {@code FLOOR} and {@code CEIL} scale 0.
+   * {@code LOG} and {@code LOG10}, {@code CEIL} and {@code CEILING}, {@code ^} and {@code POW} are
+   * aliases, as in native: an alias binds to its function's overloads and carries that function's
+   * name.
    */
   private static void mathFunctions(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId dbl = LogicalTypeId.DOUBLE;
     LogicalTypeId i64 = LogicalTypeId.INT64;
     record Same(
-        String name, String bound, ScalarImplementation implementation, boolean checksSigned) {}
+        String name,
+        String bound,
+        ScalarImplementation implementation,
+        ScalarImplementation decimal,
+        boolean checksSigned) {}
     for (Same function :
         List.of(
-            new Same("ABS", "ABS", ScalarImplementation.ABS, true),
-            new Same("FLOOR", "FLOOR", ScalarImplementation.FLOOR, false),
-            new Same("CEIL", "CEIL", ScalarImplementation.CEIL, false),
-            new Same("CEILING", "CEIL", ScalarImplementation.CEIL, false))) {
+            new Same("ABS", "ABS", ScalarImplementation.ABS, ScalarImplementation.ABS, true),
+            new Same(
+                "FLOOR",
+                "FLOOR",
+                ScalarImplementation.FLOOR,
+                ScalarImplementation.DECIMAL_FLOOR,
+                false),
+            new Same(
+                "CEIL",
+                "CEIL",
+                ScalarImplementation.CEIL,
+                ScalarImplementation.DECIMAL_CEIL,
+                false),
+            new Same(
+                "CEILING",
+                "CEIL",
+                ScalarImplementation.CEIL,
+                ScalarImplementation.DECIMAL_CEIL,
+                false))) {
       List<FunctionOverload> overloads = new ArrayList<>();
       for (LogicalTypeId type : NUMERICAL) {
         boolean signed =
@@ -1030,21 +1050,29 @@ public final class FunctionRegistry {
                 || type == LogicalTypeId.INT16
                 || type == LogicalTypeId.INT8
                 || type == LogicalTypeId.SERIAL;
-        if (KERNEL_INTEGERS.contains(type) || type == dbl || type == LogicalTypeId.FLOAT) {
-          overloads.add(
-              scalar(
-                  function.bound(),
-                  List.of(type),
-                  type,
-                  NullRule.PROPAGATE,
-                  function.checksSigned() && signed ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
-                  function.implementation(),
-                  VectorCapability.SCALAR_ONLY));
-        } else {
-          overloads.add(unimplemented(function.bound(), List.of(type)));
-        }
+        signed |= type == LogicalTypeId.INT128;
+        overloads.add(
+            scalar(
+                function.bound(),
+                List.of(type),
+                type,
+                NullRule.PROPAGATE,
+                function.checksSigned() && signed ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+                function.implementation(),
+                VectorCapability.SCALAR_ONLY));
       }
-      overloads.add(unimplemented(function.bound(), List.of(LogicalTypeId.DECIMAL)));
+      overloads.add(
+          scalar(
+              function.bound(),
+              List.of(LogicalTypeId.DECIMAL),
+              LogicalTypeId.DECIMAL,
+              NullRule.PROPAGATE,
+              ErrorBehavior.NEVER,
+              function.decimal(),
+              // Decimal ABS runs its width's integer kernel; FLOOR and CEIL have decimal kernels.
+              function.decimal() == ScalarImplementation.ABS
+                  ? VectorCapability.SCALAR_ONLY
+                  : VectorCapability.PRIMITIVE_LANES));
       register(
           descriptors, new FunctionDescriptor(function.name(), FunctionKind.SCALAR, overloads));
     }
@@ -1075,7 +1103,9 @@ public final class FunctionRegistry {
             new Unary("ATAN", "ATAN", ScalarImplementation.ATAN),
             new Unary("DEGREES", "DEGREES", ScalarImplementation.DEGREES),
             new Unary("RADIANS", "RADIANS", ScalarImplementation.RADIANS),
-            new Unary("EVEN", "EVEN", ScalarImplementation.EVEN))) {
+            new Unary("EVEN", "EVEN", ScalarImplementation.EVEN),
+            new Unary("GAMMA", "GAMMA", ScalarImplementation.GAMMA),
+            new Unary("LGAMMA", "LGAMMA", ScalarImplementation.LGAMMA))) {
       register(
           descriptors,
           new FunctionDescriptor(
@@ -1226,6 +1256,9 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("*", FunctionKind.SCALAR, multiply));
     List<FunctionOverload> divide = numerical("/", ScalarImplementation.DIVIDE, 2);
     divide.add(intervalOperator("/", ScalarImplementation.DIVIDE, interval, int64, interval));
+    // Beyond native, whose decimal overload is commented out ("drop to double division for now"):
+    // last, so NULL / 2 keeps native's INT64 overload and mismatch messages list it last.
+    divide.add(decimal("/", ScalarImplementation.DIVIDE, 2, ErrorBehavior.RUNTIME));
     register(descriptors, new FunctionDescriptor("/", FunctionKind.SCALAR, divide));
     List<FunctionOverload> modulo = numerical("%", ScalarImplementation.MODULO, 2);
     modulo.add(decimal("%", ScalarImplementation.MODULO, 2, ErrorBehavior.RUNTIME));
@@ -2422,6 +2455,7 @@ public final class FunctionRegistry {
                     : ScalarImplementation.UNIMPLEMENTED));
       }
     }
+    decimalAggregate(overloads, name, implementation);
     register(descriptors, new FunctionDescriptor(name, FunctionKind.AGGREGATE, overloads));
   }
 
@@ -2698,15 +2732,36 @@ public final class FunctionRegistry {
                     : ScalarImplementation.UNIMPLEMENTED));
       }
     }
+    decimalAggregate(overloads, name, implementation);
     register(descriptors, new FunctionDescriptor(name, FunctionKind.AGGREGATE, overloads));
+  }
+
+  /**
+   * Beyond native, whose aggregate overload lists leave {@code DECIMAL} out: {@code SUM}, {@code
+   * AVG}, {@code MIN} or {@code MAX} over a decimal, distinct or not, appended after native's
+   * overloads so a mismatch message lists them last. The overload returns the {@code DECIMAL}
+   * placeholder; the bound aggregate derives its type from the argument ({@code
+   * AggregateKind.decimalResult}).
+   */
+  private static void decimalAggregate(
+      List<FunctionOverload> overloads, String name, ScalarImplementation implementation) {
+    for (boolean distinct : new boolean[] {true, false}) {
+      overloads.add(
+          aggregate(
+              name,
+              List.of(LogicalTypeId.DECIMAL),
+              LogicalTypeId.DECIMAL,
+              distinct,
+              implementation));
+    }
   }
 
   /**
    * Native {@code CollectFunction}: one overload over any argument type returning {@code
    * LIST(argument)}, distinct or not; the binder types the list from the argument. Implemented over
    * the scalar types whose values the collect state stores (Booleans, integers, floating values,
-   * dates, timestamps, intervals, strings, blobs and UUIDs); graph, nested, decimal and JSON
-   * arguments stay unimplemented.
+   * dates, timestamps, intervals, strings, blobs and UUIDs), and over a decimal, which the valid
+   * type IDs leave out, appended last; graph, nested and JSON arguments stay unimplemented.
    */
   private static void collect(Map<String, FunctionDescriptor> descriptors) {
     List<FunctionOverload> overloads = new ArrayList<>();
@@ -2722,6 +2777,16 @@ public final class FunctionRegistry {
                     ? ScalarImplementation.COLLECT
                     : ScalarImplementation.UNIMPLEMENTED));
       }
+    }
+    // Native's ANY overload takes a decimal too; the valid type IDs leave DECIMAL out.
+    for (boolean distinct : new boolean[] {true, false}) {
+      overloads.add(
+          aggregate(
+              "COLLECT",
+              List.of(LogicalTypeId.DECIMAL),
+              LogicalTypeId.LIST,
+              distinct,
+              ScalarImplementation.COLLECT));
     }
     register(descriptors, new FunctionDescriptor("COLLECT", FunctionKind.AGGREGATE, overloads));
   }

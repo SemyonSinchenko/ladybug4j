@@ -374,6 +374,18 @@ public final class PhysicalMapper {
     }
   }
 
+  /** Whether {@code function} is a built-in {@code SUM} or {@code AVG} with a decimal result. */
+  private static boolean decimalSumOrAverage(AggregateFunctionExpression function) {
+    ScalarImplementation implementation = function.overload().scalarImplementation();
+    return (implementation == ScalarImplementation.SUM
+            || implementation == ScalarImplementation.AVG)
+        && function.type().id() == LogicalTypeId.DECIMAL;
+  }
+
+  private static int decimalScale(LogicalType type) {
+    return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).scale();
+  }
+
   /**
    * Checks what binding and planning already guarantee for an aggregate: implemented functions over
    * implemented argument types, and keys a hash table can hold.
@@ -3448,6 +3460,9 @@ public final class PhysicalMapper {
               function.overload(),
               argumentType == null ? null : argumentType.physicalType(),
               offset);
+      if (decimalSumOrAverage(function)) {
+        state = state.decimalResult(decimalScale(argumentType), decimalScale(function.type()));
+      }
       boolean distinct = function.distinct();
       if (state.collectsNested()) {
         // A nested COLLECT keeps its elements in its own store; DISTINCT over a node or a

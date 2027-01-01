@@ -103,6 +103,7 @@ class FunctionRegistryTest {
             "EVEN",
             "FACTORIAL",
             "FLOOR",
+            "GAMMA",
             "GREATER_THAN",
             "GREATER_THAN_EQUALS",
             "INITCAP",
@@ -117,6 +118,7 @@ class FunctionRegistryTest {
             "LESS_THAN",
             "LESS_THAN_EQUALS",
             "LEVENSHTEIN",
+            "LGAMMA",
             "LIST_ANY_VALUE",
             "LIST_APPEND",
             "LIST_CAT",
@@ -269,8 +271,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change396",
-            "8c2b8c6cea4c69e141172ae0c324e17dd5927f97dce8e8e58abdc9a25e309f0a"),
+            "ladybug4j-functions-v0.22.1-change365",
+            "eda809e7a7be5395c9a72ecdddc82b762e03ec25aedd5837ccd52e6ae1bb5b0a"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -368,8 +370,11 @@ class FunctionRegistryTest {
   void sumAvgMinMaxRegisterEveryNativeOverloadAndImplementTheProposalTypes() {
     FunctionDescriptor sum = registry.lookup("SUM").orElseThrow();
     assertEquals(FunctionKind.AGGREGATE, sum.kind());
-    assertEquals(26, sum.overloads().size());
+    // Native's 26, then the decimal pair beyond native, last.
+    assertEquals(28, sum.overloads().size());
     assertEquals("(INT128) -> INT128", sum.overloads().get(0).signature());
+    assertEquals("(DECIMAL) -> DECIMAL", sum.overloads().get(27).signature());
+    assertTrue(sum.matchAggregate(List.of(LogicalTypeId.DECIMAL), true).isImplemented());
     assertTrue(sum.overloads().get(0).distinct());
     FunctionOverload sumInt64 = sum.matchAggregate(List.of(LogicalTypeId.INT64), false);
     assertEquals(LogicalTypeId.INT128, sumInt64.returnType());
@@ -405,18 +410,22 @@ class FunctionRegistryTest {
             LogicalTypeId.UINT8);
     FunctionDescriptor avg = registry.lookup("AVG").orElseThrow();
     for (FunctionOverload overload : avg.overloads()) {
-      assertEquals(LogicalTypeId.DOUBLE, overload.returnType(), overload.toString());
       LogicalTypeId argument = overload.parameterTypes().getFirst();
+      assertEquals(
+          argument == LogicalTypeId.DECIMAL ? LogicalTypeId.DECIMAL : LogicalTypeId.DOUBLE,
+          overload.returnType(),
+          overload.toString());
       assertEquals(
           integers.contains(argument)
               || argument == LogicalTypeId.DOUBLE
-              || argument == LogicalTypeId.FLOAT,
+              || argument == LogicalTypeId.FLOAT
+              || argument == LogicalTypeId.DECIMAL,
           overload.isImplemented(),
           overload.toString());
     }
     for (String name : List.of("MIN", "MAX")) {
       FunctionDescriptor minOrMax = registry.lookup(name).orElseThrow();
-      assertEquals(48, minOrMax.overloads().size());
+      assertEquals(50, minOrMax.overloads().size());
       assertEquals("(BOOL) -> BOOL", minOrMax.overloads().get(0).signature());
       for (FunctionOverload overload : minOrMax.overloads()) {
         LogicalTypeId type = overload.parameterTypes().getFirst();
@@ -430,6 +439,7 @@ class FunctionRegistryTest {
                 || TIMESTAMPS.contains(type)
                 || type == LogicalTypeId.INTERVAL
                 || type == LogicalTypeId.STRING
+                || type == LogicalTypeId.DECIMAL
                 // BLOB and UUID through the STRING and INT128 kernels.
                 || type == LogicalTypeId.BLOB
                 || type == LogicalTypeId.UUID,

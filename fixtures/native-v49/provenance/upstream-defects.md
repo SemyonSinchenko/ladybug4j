@@ -28,6 +28,10 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | List functions over ARRAY keep the ARRAY type | fixed upstream | `LIST(child)` |
 | `RETURN 5.x` silently returns `5`; unsigned negation wraps; INT128_MIN edge cases and casts wrap | to report | Fail or checked overflow |
 | `FACTORIAL` above 20 wraps silently (`factorial(21)` = -4249290049419214848) | to report | Overflow error |
+| `FLOOR` and `CEIL` over `INT8` to `INT64` and `UINT8` to `UINT64` round-trip through a double (`arithmetic_functions.h:22-44`): `floor(9223372036854775807)` = -9223372036854775808, `floor(18446744073709551615 :: UINT64)` = 0, `floor(9007199254740993)` = 9007199254740992 | to report | The operand |
+| `SIGN(DOUBLE)` reads the double's bits as an `INT64` (`vector_arithmetic_functions.cpp:419-421`): `sign(-0.0)` = -1, `sign(NaN)` = 1 or -1 by the sign bit | to report | Comparison: 0 for ±0 and NaN |
+| `SIGN(FLOAT)` reads eight bytes per entry from a four-byte column, past its end (`vector_arithmetic_functions.cpp:423`): `sign(-2.5 :: FLOAT)` = 1 as a constant, garbage over a column | to report | Comparison |
+| `ROUND(x, n)` with `10^n` out of the double range returns the x86 default NaN (sign bit set) from `inf / inf` or `0 / 0` | to report | The positive quiet NaN |
 | ACYCLIC returns paths that reuse a node (upstream test pins 54 rows) | ask upstream | GQL ACYCLIC over v0..vL |
 | DECIMAL `+`/`-` never grow the integer digits (`9.5 + 0.5` overflows DECIMAL(2,1)) | to report | +1 integer digit, capped at 18 for INT64-backed decimals |
 | `TIMESTAMP('...+02')` ignores the UTC offset (other units apply it) | to report | Offset applied |

@@ -170,6 +170,8 @@ val checkAttributionFiles = tasks.register("checkAttributionFiles") {
             "licenses/antlr4-runtime-BSD-3-Clause.txt",
             "licenses/flatbuffers-Apache-2.0.txt",
             "licenses/safere-BSD-3-Clause.txt",
+            "licenses/musl-MIT.txt",
+            "licenses/fdlibm-Sun.txt",
             "regex/provenance.yaml",
             "benchmark/harness/workload/schema-generation/LICENSE",
             "parser/provenance/grammar.yaml",

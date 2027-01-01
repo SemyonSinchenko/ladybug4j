@@ -5,15 +5,17 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.MathDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator.Int;
+import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.List;
 
 /**
  * The row oracle's numeric functions and {@code XOR}. Integer functions are computed with {@link
- * BigInteger} and an explicit range check, independent of the kernels; the {@code DOUBLE} and
- * {@code FLOAT} functions call the per-value definitions, which are thin {@link StrictMath} calls
- * whose bit-exact results are the contract. Failure messages come from the kernels' failure
- * methods, because the message is not what this oracle checks.
+ * BigInteger} and an explicit range check, and decimal ones with {@link BigDecimal}, independent of
+ * the kernels; the {@code DOUBLE} and {@code FLOAT} functions call the per-value definitions, which
+ * are thin {@link StrictMath} calls whose bit-exact results are the contract. Failure messages come
+ * from the kernels' failure methods, because the message is not what this oracle checks.
  */
 final class MathReference {
 
@@ -26,6 +28,10 @@ final class MathReference {
       case "ABS",
           "FLOOR",
           "CEIL",
+          "DECIMAL_FLOOR",
+          "DECIMAL_CEIL",
+          "GAMMA",
+          "LGAMMA",
           "ROUND",
           "SIGN",
           "SQRT",
@@ -65,6 +71,8 @@ final class MathReference {
     Object operand = arguments.getFirst();
     return switch (implementation.name()) {
       case "ABS", "FLOOR", "CEIL" -> sameType(implementation, operand);
+      case "DECIMAL_FLOOR" -> ((BigDecimal) operand).setScale(0, RoundingMode.FLOOR);
+      case "DECIMAL_CEIL" -> ((BigDecimal) operand).setScale(0, RoundingMode.CEILING);
       case "SIGN" ->
           switch (operand) {
             case Double d -> MathDefinitions.signDouble(d);
@@ -94,6 +102,9 @@ final class MathReference {
     if (operand instanceof Float f) {
       return abs ? Math.abs(f) : floor ? (float) Math.floor(f) : (float) Math.ceil(f);
     }
+    if (operand instanceof BigDecimal decimal) {
+      return abs ? decimal.abs() : decimal;
+    }
     LogicalTypeId type = operand instanceof Int integer ? integer.type() : LogicalTypeId.INT64;
     BigInteger value = RowReferenceEvaluator.exact(operand);
     if (!abs) {
@@ -108,6 +119,7 @@ final class MathReference {
 
   private static FunctionValueException absFailure(LogicalTypeId type, long value) {
     return switch (type.name()) {
+      case "INT128" -> MathDefinitions.absInt128HighFailure(0, Long.MIN_VALUE);
       case "INT32" -> MathDefinitions.absInt32Failure((int) value);
       case "INT16" -> MathDefinitions.absInt16Failure((short) value);
       case "INT8" -> MathDefinitions.absInt8Failure((byte) value);
@@ -143,6 +155,9 @@ final class MathReference {
       case "DEGREES" -> MathDefinitions.degreesDouble(operand);
       case "RADIANS" -> MathDefinitions.radiansDouble(operand);
       case "EVEN" -> MathDefinitions.evenDouble(operand);
+      // The gamma port is checked against glibc's values by its own test, not by this oracle.
+      case "GAMMA" -> MathDefinitions.gammaDouble(operand);
+      case "LGAMMA" -> MathDefinitions.lgammaDouble(operand);
       default -> throw new AssertionError(implementation);
     };
   }

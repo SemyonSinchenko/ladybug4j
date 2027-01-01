@@ -312,6 +312,14 @@ public final class Int128Math {
     return dividendHigh < 0 ? negateHigh(low, high) : high;
   }
 
+  /** Whether the signed division of the dividend by the divisor leaves a remainder. */
+  public static boolean hasRemainder(
+      long dividendLow, long dividendHigh, long divisorLow, long divisorHigh) {
+    return (remainderLow(dividendLow, dividendHigh, divisorLow, divisorHigh)
+            | remainderHigh(dividendLow, dividendHigh, divisorLow, divisorHigh))
+        != 0;
+  }
+
   /** Whether {@code |value| < bound} for a signed value and a positive bound. */
   public static boolean magnitudeBelow(long low, long high, long boundLow, long boundHigh) {
     return compareUnsigned(absLow(low, high), absHigh(low, high), boundLow, boundHigh) < 0;

@@ -370,9 +370,11 @@ class KernelCoverageTest {
    * UINT128 comparison, arithmetic, negation and cast kernels, 26 casts among {@code DATE} and the
    * timestamp types, 12 exact comparisons between {@code INT128} and {@code UINT128}, 19 interval
    * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, 57 numeric function kernels, {@code
-   * OFFSET}, and 13 casts from STRING to the integer, floating and BOOL types.
+   * OFFSET}, 13 casts from STRING to the integer, floating and BOOL types, the six {@code ABS},
+   * {@code FLOOR} and {@code CEIL} kernels of {@code INT128} and {@code UINT128}, and {@code GAMMA}
+   * and {@code LGAMMA}.
    */
-  static final int NON_DECIMAL_FUSABLE = 478;
+  static final int NON_DECIMAL_FUSABLE = 486;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -433,10 +435,10 @@ class KernelCoverageTest {
    * The decimal kernels, chosen as the physical mapper chooses them from the logical types, compile
    * in projections that write every decimal width, and equal the scalar evaluators over all,
    * indexed and bitmask selections. One region per left decimal holds its {@code +}, {@code -} and
-   * {@code *} with every decimal, its casts to every decimal and every numeric type, and every
-   * numeric type's cast to it; together they reach every decimal descriptor. Flat operands of
-   * two-word values are covered by the 128-bit descriptors above; decimal kernels differ from them
-   * only in their constants.
+   * {@code *} with every decimal, its {@code /} by three of them, its casts to every decimal and
+   * every numeric type, and every numeric type's cast to it; together they reach every decimal
+   * descriptor. Flat operands of two-word values are covered by the 128-bit descriptors above;
+   * decimal kernels differ from them only in their constants.
    */
   @Test
   void everyDecimalDescriptorCompilesInAProjectionAndEqualsScalar() {
@@ -594,6 +596,27 @@ class KernelCoverageTest {
       results.add(TestRegions.cast(operands.get(DECIMALS.size() + i), left));
     }
     results.add(TestRegions.cast(text, left));
+    // Quotients over operands widened to DECIMAL(38, s), as the binder widens them, at Spark's
+    // quotient type: by DECIMAL(1, 0), by itself and by DECIMAL(38, 10), which together reach the
+    // INT32, INT64 and INT128 results.
+    for (LogicalType right :
+        new java.util.LinkedHashSet<>(
+            List.of(LogicalType.decimal(1, 0), left, LogicalType.decimal(38, 10)))) {
+      ExpressionDescription y = operands.get(DECIMALS.indexOf(right));
+      results.add(
+          TestRegions.call(
+              "/",
+              quotientResult(left, right),
+              TestRegions.cast(
+                  x, LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left))),
+              TestRegions.cast(
+                  y, LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(right)))));
+    }
+    // Decimal ABS keeps its integer kernel; FLOOR and CEIL give scale 0 at the same precision.
+    LogicalType whole = LogicalType.decimal(precision(left), 0);
+    results.add(TestRegions.call("FLOOR", whole, x));
+    results.add(TestRegions.call("CEIL", whole, x));
+    results.add(TestRegions.call("ABS", left, x));
     List<DecimalRegion> regions = new ArrayList<>();
     for (int from = 0; from < results.size(); from += DECIMAL_RESULTS_PER_REGION) {
       List<ExpressionDescription> group =
@@ -601,6 +624,16 @@ class KernelCoverageTest {
       regions.add(decimalRegion(left, slots, group, reached));
     }
     return regions;
+  }
+
+  /** Spark's quotient type with precision loss allowed, as the binder types decimal {@code /}. */
+  private static LogicalType quotientResult(LogicalType left, LogicalType right) {
+    int integerDigits = precision(left) - scale(left) + scale(right);
+    int scale = Math.max(6, scale(left) + precision(right) + 1);
+    int limit = LogicalType.MAX_DECIMAL_PRECISION;
+    return integerDigits + scale <= limit
+        ? LogicalType.decimal(integerDigits + scale, scale)
+        : LogicalType.decimal(limit, Math.max(limit - integerDigits, Math.min(scale, 6)));
   }
 
   /** One projection region of {@code results} over the operand slots {@code operandSlots}. */
@@ -638,6 +671,7 @@ class KernelCoverageTest {
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -647,7 +681,9 @@ class KernelCoverageTest {
           DECIMAL_LESS_THAN,
           DECIMAL_LESS_THAN_EQUALS,
           DECIMAL_GREATER_THAN,
-          DECIMAL_GREATER_THAN_EQUALS ->
+          DECIMAL_GREATER_THAN_EQUALS,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL ->
           true;
       default -> false;
     };
@@ -1198,6 +1234,7 @@ class KernelCoverageTest {
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -1207,7 +1244,9 @@ class KernelCoverageTest {
           DECIMAL_LESS_THAN,
           DECIMAL_LESS_THAN_EQUALS,
           DECIMAL_GREATER_THAN,
-          DECIMAL_GREATER_THAN_EQUALS ->
+          DECIMAL_GREATER_THAN_EQUALS,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL ->
           throw new AssertionError(
               "decimal kernels are covered by the decimal cases: " + implementation);
       case DATE_DIFF, TIMESTAMP_DIFF -> "-";
@@ -1292,6 +1331,8 @@ class KernelCoverageTest {
           DEGREES,
           RADIANS,
           EVEN,
+          GAMMA,
+          LGAMMA,
           FACTORIAL,
           PI,
           BITWISE_AND,
