@@ -97,10 +97,15 @@ class AggregateFunctionTest {
     final AggregateEntries entries;
 
     Area(AggregateKind kind, PhysicalTypeId argument, int rows) {
-      this.function =
+      this(
           kind == AggregateKind.PLUGIN
               ? AggregateFunction.of(PLUGIN_SUM, argument, 0)
-              : new AggregateFunction(kind, argument, 0);
+              : new AggregateFunction(kind, argument, 0),
+          rows);
+    }
+
+    Area(AggregateFunction function, int rows) {
+      this.function = function;
       this.rows = rows;
       // Eight bytes ahead of the state, so the base offset is exercised.
       this.region = MemorySegment.ofArray(new byte[8 + rows * function.stateBytes()]);
@@ -417,6 +422,154 @@ class AggregateFunctionTest {
         () -> new AggregateFunction(AggregateKind.MIN, PhysicalTypeId.INTERNAL_ID, 0));
     assertFalse(AggregateKind.COUNT.nullable());
     assertTrue(AggregateKind.MIN.nullable());
+  }
+
+  /**
+   * Decimal {@code SUM} and {@code AVG} results over the unscaled values: the sum as is, the
+   * average scaled by {@code 10^extra} and rounded half away from zero, against {@link BigDecimal}.
+   */
+  @Test
+  void decimalSumsAndAveragesMatchBigDecimal() {
+    SplittableRandom random = new SplittableRandom(365);
+    int groups = 7;
+    Long[] values = new Long[CAPACITY];
+    for (int i = 0; i < CAPACITY; i++) {
+      values[i] =
+          i % 11 == 5
+              ? null
+              : random.nextLong(-999_999_999_999_999_999L, 1_000_000_000_000_000_000L);
+    }
+    // Small values too, so the rounding digit is often exactly half.
+    Long[] small = new Long[CAPACITY];
+    for (int i = 0; i < CAPACITY; i++) {
+      small[i] = (long) random.nextInt(-3, 4);
+    }
+    for (Long[] data : List.<Long[]>of(values, small)) {
+      ValueVector vector = int64(data);
+      for (int extra = 0; extra <= 6; extra++) {
+        AggregateFunction average =
+            new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.INT64, 0)
+                .decimalResult(2, 2 + extra);
+        Area area = new Area(average, groups);
+        for (int i = 0; i < CAPACITY; i++) {
+          area.at(i, i % groups);
+        }
+        area.function.updateEach(area.entries, CAPACITY, vector.view(), range(CAPACITY), 1);
+        for (int g = 0; g < groups; g++) {
+          BigInteger sum = BigInteger.ZERO;
+          long count = 0;
+          for (int i = g; i < CAPACITY; i += groups) {
+            if (data[i] != null) {
+              sum = sum.add(BigInteger.valueOf(data[i]));
+              count++;
+            }
+          }
+          BigInteger expected =
+              new BigDecimal(sum)
+                  .divide(BigDecimal.valueOf(count), extra, java.math.RoundingMode.HALF_UP)
+                  .unscaledValue();
+          assertEquals(expected, result(area, g, INT128), "AVG extra " + extra + " group " + g);
+        }
+      }
+      AggregateFunction sum =
+          new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.INT64, 0).decimalResult(3, 3);
+      Area area = new Area(sum, 1).at(0, 0);
+      area.function.updateAll(
+          area.entries, 0, vector, SelectionVector.all(0, CAPACITY), range(CAPACITY), CAPACITY, 1);
+      BigInteger expected = BigInteger.ZERO;
+      for (Long value : data) {
+        expected = value == null ? expected : expected.add(BigInteger.valueOf(value));
+      }
+      assertEquals(expected, result(area, 0, INT128));
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.INT64, 0).decimalResult(2, 9));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.INT64, 0).decimalResult(2, 3));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            new AggregateFunction(AggregateKind.MIN, PhysicalTypeId.INT64, 0).decimalResult(2, 2));
+  }
+
+  /** A decimal sum whose magnitude reaches {@code 10^38} fails naming the result type. */
+  @Test
+  void aDecimalSumFailsAtTenToThe38() {
+    BigInteger sixE37 = BigInteger.TEN.pow(37).multiply(BigInteger.valueOf(6));
+    ValueVector wide =
+        keep(
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(16, true), CAPACITY, state, governor, scope));
+    for (int i = 0; i < 3; i++) {
+      BigInteger value = i < 2 ? sixE37 : sixE37.negate();
+      wide.setInt128(i, value.longValue(), value.shiftRight(64).longValue());
+    }
+    wide.setBaseAndCount(0, 3);
+    AggregateFunction sum =
+        new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.INT128, 0).decimalResult(0, 0);
+    Area two = new Area(sum, 1).at(0, 0).at(1, 0);
+    two.function.updateEach(two.entries, 2, wide.view(), range(2), 1);
+    AggregateOverflowException failure =
+        assertThrows(AggregateOverflowException.class, () -> result(two, 0, INT128));
+    assertEquals(
+        "Overflow exception: DECIMAL(38, 0) is out of range: cannot add.", failure.getMessage());
+    Area three = new Area(sum, 1).at(0, 0).at(1, 0).at(2, 0);
+    three.function.updateEach(three.entries, 3, wide.view(), range(3), 1);
+    assertEquals(sixE37, result(three, 0, INT128));
+  }
+
+  /** Writing decimal sums and averages allocates nothing per result row. */
+  @Tag("allocation")
+  @Test
+  void decimalResultsAllocateNothingPerRow() {
+    Long[] data = new Long[CAPACITY];
+    for (int i = 0; i < CAPACITY; i++) {
+      data[i] = i % 9 == 0 ? null : (long) (i * 7919 % 2003 - 1000);
+    }
+    ValueVector vector = int64(data);
+    List<Area> areas =
+        List.of(
+            new Area(
+                new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.INT64, 0)
+                    .decimalResult(2, 2),
+                CAPACITY),
+            new Area(
+                new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.INT64, 0)
+                    .decimalResult(2, 6),
+                CAPACITY));
+    for (Area area : areas) {
+      for (int i = 0; i < CAPACITY; i++) {
+        area.at(i, i % 16);
+      }
+      area.function.updateEach(area.entries, CAPACITY, vector.view(), range(CAPACITY), 1);
+    }
+    ValueVector out =
+        keep(
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(16, true), CAPACITY, state, governor, scope));
+    out.setBaseAndCount(0, CAPACITY);
+    VectorView view = out.openWriteView(0, CAPACITY);
+    long[] measured = new long[2];
+    int[] counts = {4, CAPACITY};
+    for (int c = 0; c < 2; c++) {
+      int count = counts[c];
+      measured[c] =
+          AllocationBudget.bytesPerIteration(
+              () -> {
+                for (Area area : areas) {
+                  for (int row = 0; row < count; row++) {
+                    area.function.write(area.entries, row, view, row);
+                  }
+                }
+              });
+    }
+    assertTrue(
+        measured[1] - measured[0] <= 64,
+        "decimal results allocate per row: " + measured[0] + " bytes for 4, " + measured[1]);
   }
 
   /** No object per row: the per-batch allocation does not grow with the batch size. */

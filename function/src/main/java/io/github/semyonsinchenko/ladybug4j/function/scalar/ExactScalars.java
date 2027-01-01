@@ -199,7 +199,8 @@ public final class ExactScalars {
 
   /**
    * {@code + - * / %} with an exact {@code result} type. Decimal {@code +}, {@code -} and {@code %}
-   * operands already have the result type; {@code *} operands keep their own.
+   * operands already have the result type, {@code /} operands are widened to {@code DECIMAL(38,
+   * s)}, and {@code *} operands keep their own.
    */
   public static Value arithmetic(
       ScalarImplementation operator, Value left, Value right, LogicalType result) {
@@ -276,6 +277,21 @@ public final class ExactScalars {
       }
       if (operator == ScalarImplementation.MODULO) {
         return wide(ScalarImplementation.MODULO, true, ll, lh, rl, rh, result);
+      }
+      if (operator == ScalarImplementation.DIVIDE) {
+        // The 128-bit quotient definitions; every result width computes the same quotient.
+        long exponent = scale(result) - scale(left.type()) + scale(right.type());
+        long low =
+            DecimalDefinitions.divideDecimal128To128Low(
+                ll, lh, rl, rh, exponent, boundLow, boundHigh);
+        long high =
+            DecimalDefinitions.divideDecimal128To128High(
+                ll, lh, rl, rh, exponent, boundLow, boundHigh, errors);
+        if (errors.takeFailure()) {
+          throw DecimalDefinitions.divideDecimal128To128HighFailure(
+              ll, lh, rl, rh, exponent, boundLow, boundHigh);
+        }
+        return new Value(result, low, high);
       }
       throw new IllegalArgumentException(operator + " over decimals");
     }

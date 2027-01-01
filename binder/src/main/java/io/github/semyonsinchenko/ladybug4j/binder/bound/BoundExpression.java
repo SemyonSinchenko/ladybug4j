@@ -3,8 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.binder.bound;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.model.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.model.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
@@ -1006,11 +1008,18 @@ public sealed interface BoundExpression {
       return ExpressionType.AGGREGATE_FUNCTION;
     }
 
-    /** The overload's return type; {@code COLLECT} returns a list of its argument's type. */
+    /**
+     * The overload's return type; {@code COLLECT} returns a list of its argument's type, and a
+     * built-in aggregate over a decimal derives its decimal result from the argument.
+     */
     @Override
     public LogicalType type() {
       if (overload.name().equals("COLLECT")) {
         return LogicalType.list(children.getFirst().type());
+      }
+      if (overload.returnType() == LogicalTypeId.DECIMAL
+          && overload.scalarImplementation() != ScalarImplementation.PLUGIN) {
+        return AggregateKind.of(overload).decimalResult(children.getFirst().type());
       }
       return LogicalType.of(overload.returnType());
     }

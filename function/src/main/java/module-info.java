@@ -18,6 +18,7 @@ module io.github.semyonsinchenko.ladybug4j.function {
   exports io.github.semyonsinchenko.ladybug4j.function.model;
   exports io.github.semyonsinchenko.ladybug4j.function.spi;
   exports io.github.semyonsinchenko.ladybug4j.function.aggregate to
+      io.github.semyonsinchenko.ladybug4j.binder,
       io.github.semyonsinchenko.ladybug4j.codegen,
       io.github.semyonsinchenko.ladybug4j.optimizer,
       io.github.semyonsinchenko.ladybug4j.processor;

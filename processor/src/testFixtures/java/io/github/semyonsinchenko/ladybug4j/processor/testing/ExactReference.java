@@ -95,7 +95,10 @@ final class ExactReference {
     return new Int(LogicalTypeId.INT128, integer.value().negate());
   }
 
-  /** Decimal {@code + - * %}: the operands' exact values in the result type {@code result}. */
+  /**
+   * Decimal {@code + - * / %}: the operands' exact values in the result type {@code result}, a
+   * quotient rounded half away from zero to the result's scale.
+   */
   static Object decimalArithmetic(
       ScalarImplementation operator, LogicalType result, BigDecimal left, BigDecimal right) {
     int precision = precision(result);
@@ -114,6 +117,13 @@ final class ExactReference {
       case MULTIPLY -> {
         value = left.multiply(right);
         failure = "Decimal Multiplication Result is out of range";
+      }
+      case DIVIDE -> {
+        if (right.signum() == 0) {
+          throw FunctionValueException.runtime("Divide by zero.");
+        }
+        value = left.divide(right, scale, RoundingMode.HALF_UP);
+        failure = "Overflow encountered when attempting to divide decimals";
       }
       case MODULO -> {
         if (right.signum() == 0) {

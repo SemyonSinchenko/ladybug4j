@@ -1,13 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingMath;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.GammaMath;
 
 /**
  * Per-value definitions of the numeric functions: {@code ABS}, {@code FLOOR}, {@code CEIL} and
  * {@code SIGN} per physical type, the {@code DOUBLE} functions ({@code SQRT}, logarithms,
- * trigonometry, {@code ROUND}, {@code EVEN}), {@code FACTORIAL} and the {@code INT64} bitwise
- * operators.
+ * trigonometry, {@code ROUND}, {@code EVEN}, {@code GAMMA}, {@code LGAMMA}), {@code FACTORIAL} and
+ * the {@code INT64} bitwise operators. The 128-bit functions are low/high word pairs.
  *
  * <p>Floating functions use {@link StrictMath} (fdlibm), so interpreted kernels, fused stages and
  * constant folding agree bit for bit on every platform; they may differ from native's glibc results
@@ -180,6 +182,61 @@ public final class MathDefinitions {
     return operand > 0 ? 1L : operand < 0 ? -1L : 0L;
   }
 
+  public static long absInt128Low(long operandLow, long operandHigh) {
+    return operandHigh < 0 ? Int128Math.negateLow(operandLow) : operandLow;
+  }
+
+  public static long absInt128High(long operandLow, long operandHigh, ErrorSink errors) {
+    if (operandHigh == Long.MIN_VALUE && operandLow == 0) {
+      errors.fail();
+    }
+    return operandHigh < 0 ? Int128Math.negateHigh(operandLow, operandHigh) : operandHigh;
+  }
+
+  public static FunctionValueException absInt128HighFailure(long operandLow, long operandHigh) {
+    return FunctionValueException.overflow("INT128 is out of range: cannot negate INT128_MIN");
+  }
+
+  public static long floorInt128Low(long operandLow, long operandHigh) {
+    return operandLow;
+  }
+
+  public static long floorInt128High(long operandLow, long operandHigh) {
+    return operandHigh;
+  }
+
+  public static long ceilInt128Low(long operandLow, long operandHigh) {
+    return operandLow;
+  }
+
+  public static long ceilInt128High(long operandLow, long operandHigh) {
+    return operandHigh;
+  }
+
+  public static long absUInt128Low(long operandLow, long operandHigh) {
+    return operandLow;
+  }
+
+  public static long absUInt128High(long operandLow, long operandHigh) {
+    return operandHigh;
+  }
+
+  public static long floorUInt128Low(long operandLow, long operandHigh) {
+    return operandLow;
+  }
+
+  public static long floorUInt128High(long operandLow, long operandHigh) {
+    return operandHigh;
+  }
+
+  public static long ceilUInt128Low(long operandLow, long operandHigh) {
+    return operandLow;
+  }
+
+  public static long ceilUInt128High(long operandLow, long operandHigh) {
+    return operandHigh;
+  }
+
   public static long signInt64(long operand) {
     return operand > 0 ? 1L : operand < 0 ? -1L : 0L;
   }
@@ -274,6 +331,14 @@ public final class MathDefinitions {
    * Native {@code round(x * 10^d) / 10^d} with C {@code round}, halves away from zero; the power is
    * glibc {@code pow}, see {@link FloatingMath#power}.
    */
+  public static double gammaDouble(double operand) {
+    return GammaMath.gamma(operand);
+  }
+
+  public static double lgammaDouble(double operand) {
+    return GammaMath.logGamma(operand);
+  }
+
   public static double roundDouble(double left, long right) {
     double multiplier = FloatingMath.power(10.0, (double) right);
     double scaled = left * multiplier;

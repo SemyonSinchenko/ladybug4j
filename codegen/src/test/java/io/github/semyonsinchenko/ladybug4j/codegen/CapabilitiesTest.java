@@ -101,8 +101,9 @@ class CapabilitiesTest {
 
   /**
    * The logical type of an input of {@code kernel}: a decimal of the input's physical width when
-   * the kernel reads decimals, whose constants come from the logical types, else {@code ANY}. A
-   * downscale's input has scale 1, every other decimal scale 0.
+   * the kernel reads decimals, whose constants come from the logical types, else {@code ANY}. The
+   * inputs of a downscale and of decimal {@code FLOOR} and {@code CEIL} have scale 1, every other
+   * decimal scale 0.
    */
   private static LogicalType inputType(KernelDescriptor kernel, PhysicalTypeId physical) {
     return switch (kernel.implementation()) {
@@ -110,10 +111,11 @@ class CapabilitiesTest {
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           DECIMAL_UPSCALE,
           CAST_FROM_DECIMAL ->
           widestDecimal(physical, 0);
-      case DECIMAL_DOWNSCALE -> widestDecimal(physical, 1);
+      case DECIMAL_DOWNSCALE, DECIMAL_FLOOR, DECIMAL_CEIL -> widestDecimal(physical, 1);
       default -> LogicalType.of(LogicalTypeId.ANY);
     };
   }
@@ -125,8 +127,11 @@ class CapabilitiesTest {
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           DECIMAL_DOWNSCALE,
-          CAST_TO_DECIMAL ->
+          CAST_TO_DECIMAL,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL ->
           widestDecimal(kernel.outputType(), 0);
       case DECIMAL_UPSCALE -> widestDecimal(kernel.outputType(), 1);
       default -> LogicalType.of(LogicalTypeId.ANY);
@@ -220,8 +225,9 @@ class CapabilitiesTest {
     // exact types; the six capped decimal products; the 19 fusable interval comparisons and
     // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH; the 57 numeric
     // function kernels (PI() has no operand and is folded); OFFSET; the 17 casts from STRING to the
-    // integer, floating, BOOL and decimal types.
-    assertEquals(653, checked);
+    // integer, floating, BOOL and decimal types; the six 128-bit ABS, FLOOR and CEIL kernels, the
+    // eight decimal FLOOR and CEIL kernels, GAMMA and LGAMMA.
+    assertEquals(672, checked);
   }
 
   @Test

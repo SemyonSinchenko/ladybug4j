@@ -75,7 +75,7 @@ The registry SHALL implement the six comparisons over `BOOL`, integer, `SERIAL`,
 - **THEN** the predicate is the `XOR` function over two `BOOL` operands, the folded values are true, false and null, and the filter keeps ids 1 and 2
 
 ### Requirement: Implemented aggregate overloads
-The registry SHALL bind, with and without `DISTINCT`: `SUM` and `AVG` over every integer type `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`; `MIN` and `MAX` over those plus `BOOL`, `DATE`, each timestamp type, `INTERVAL`, `STRING`. Result types: `SUM` `INT128` over signed, `UINT128` over unsigned, `DOUBLE` over floating; `AVG` `DOUBLE`; `MIN`/`MAX` the argument type; all nullable. `COUNT` also binds over `DECIMAL`; `COUNT`, `COUNT_STAR` are non-nullable `INT64`.
+The registry SHALL bind, with and without `DISTINCT`: `SUM` and `AVG` over every integer type `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`; `MIN` and `MAX` over those plus `BOOL`, `DATE`, each timestamp type, `INTERVAL`, `STRING`. Result types: `SUM` `INT128` over signed, `UINT128` over unsigned, `DOUBLE` over floating; `AVG` `DOUBLE`; `MIN`/`MAX` the argument type; all nullable. Beyond native, whose overload lists leave `DECIMAL` out, `SUM`, `AVG`, `MIN`, `MAX` and `COUNT` also bind over `DECIMAL(p, s)`, appended after native's overloads so that a mismatch message lists them last: `SUM` returns `DECIMAL(38, s)`, `AVG` `DECIMAL(38, s')` with `s' = max(s, min(6, 38 − (p − s)))`, `MIN`/`MAX` `DECIMAL(p, s)`; the result type is derived from the argument's precision and scale. `COLLECT` over `DECIMAL(p, s)` returns `LIST(DECIMAL(p, s))`, as native. `COUNT`, `COUNT_STAR` are non-nullable `INT64`.
 
 #### Scenario: Result types and nullability
 - **WHEN** `RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)` is bound over `MATCH (p:Person)`
@@ -87,11 +87,15 @@ The registry SHALL bind, with and without `DISTINCT`: `SUM` and `AVG` over every
 
 #### Scenario: Decimal, timestamp and interval aggregates
 - **WHEN** `SUM`, `AVG`, `MIN` or `MAX` is bound over a `DECIMAL(18, 2)` property, `MIN`, `MAX` and `COUNT` over each timestamp type and `INTERVAL`, `SUM` and `AVG` over `TIMESTAMP` and `INTERVAL`, and `COUNT` over the decimal
-- **THEN** the decimal ones and the temporal `SUM`/`AVG` fail with the argument-mismatch binder error, `MIN`/`MAX` have the property's type and are nullable, `COUNT` is a non-nullable `INT64`, and a `COUNT` mismatch lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` among the expected signatures
+- **THEN** the decimal ones are `DECIMAL(38, 2)`, `DECIMAL(38, 6)`, `DECIMAL(18, 2)` and `DECIMAL(18, 2)`, nullable, the temporal `SUM`/`AVG` fail with the argument-mismatch binder error, the temporal `MIN`/`MAX` have the property's type and are nullable, `COUNT` is a non-nullable `INT64`, and a `COUNT` mismatch lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` among the expected signatures, and a `SUM` mismatch lists `DISTINCT (DECIMAL) -> DECIMAL` and `(DECIMAL) -> DECIMAL` last
 
 #### Scenario: No overload or unsupported type
 - **WHEN** `SUM(p.firstName)` or `MIN(p)` is bound, and `SUM` or `MIN` over an argument whose type support class is not `QUERY`
 - **THEN** the first fail with the argument-mismatch binder error, and the last with the stable unsupported-types diagnostic
+
+#### Scenario: Decimal aggregate types at the edges
+- **WHEN** `SUM`, `AVG`, `MIN`, `MAX` and `COLLECT`, with and without `DISTINCT`, are bound over `DECIMAL(4, 1)`, `DECIMAL(18, 2)`, `DECIMAL(38, 10)` and `DECIMAL(38, 20)` properties
+- **THEN** `SUM` is `DECIMAL(38, s)`, `AVG` is `DECIMAL(38, 6)`, `DECIMAL(38, 6)`, `DECIMAL(38, 10)` and `DECIMAL(38, 20)`, `MIN`/`MAX` keep the argument type and `COLLECT` is a list of it, pinned by binder unit tests; the binder corpus entries `exact-aggregate-decimal-sum`, `-avg`, `-min`, `-max` and `-distinct` record native's mismatch error as beyond native, and `exact-aggregate-decimal-collect` binds as native does
 
 ### Requirement: Kernel descriptors
 Each implemented kernel SHALL have one immutable, versioned descriptor stating its per-value definition method, physical input and output types, null rule, error behavior, side effect, whether it is fusable and if not why, relative per-row cost, kernel ABI version, and optionally its native source location. Descriptors SHALL be the single place the kernel emitter reads these facts from.

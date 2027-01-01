@@ -80,6 +80,7 @@ class HotMethodSizeArchitectureTest {
           "function.string.TextToNumber",
           "function.string.ValueText",
           "function.scalar.FloatingText",
+          "function.scalar.GammaMath",
           "graph.BidirectionalShortestSearch",
           "graph.TimeRespectingSearch",
           "main.CycleSampler",

@@ -3338,3 +3338,34 @@ an often-empty list sits among unflat extensions of one flat node (q4, bi05) and
 discount tips a join shape (bi06). Reopen with a joint non-empty statistic (pairs of directions) or
 a cost model that prices bi06's Post-first probe; then the rule may fold into
 `DegreeMomentEstimates`.
+
+### 364 — decimal FLOOR division forms, kernel smoke (2027-01-01)
+
+`DecimalFloorBenchmark` (function JMH source set), smoke preset: 1 fork, 2 × 1 s warm-up, 3 × 1 s
+measurement, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread, no
+pinning, idle states not changed. One operation floors 2,048 values spread over `DECIMAL(18, s)`
+(seed 364). ns/op; every cell allocates 0 B/op.
+
+| Form | s=2 | s=4 | s=10 |
+|---|---|---|---|
+| `floorDecimal64`, factor read per batch (interpreted kernel) | 5955 | 5896 | 5899 |
+| literal divisor (fused stage) | 1940 | 1900 | 1820 |
+| `DivisorMagic.quotient`, reciprocal once | 1937 | 2554 | 2573 |
+| `floorDecimal128Low`/`High` over the same values widened | 29620 | 20634 | 20710 |
+
+A kernel smoke on one host; no query measured. Re-opened by draft 508.
+
+### 365 — decimal quotient forms, kernel smoke (2027-01-01)
+
+`DecimalDivideBenchmark` (function JMH source set), smoke preset: 1 fork, 3 measurement
+iterations, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread, no
+pinning, idle states not changed. One operation divides 1,024 operand pairs (seed 365), half of
+the quotients negative. ns/op; the definitions and the magnitude allocate below 1 B/op.
+
+| Shape | definitions as the interpreter calls them | one magnitude per row | `BigDecimal.divide` HALF_UP |
+|---|---|---|---|
+| `DECIMAL(4, 1) / DECIMAL(4, 1)` to `DECIMAL(10, 6)` (one-word result) | 12201 | 11444 | 17896 (65,856 B/op) |
+| `DECIMAL(18, 2) / DECIMAL(18, 2)` to `DECIMAL(38, 20)` | 83788 | 32860 | 120396 (390,489 B/op) |
+| `DECIMAL(38, 10)`, divisors above 2^64, to `DECIMAL(38, 6)` | 83811 | 32879 | 119369 (408,537 B/op) |
+
+A kernel smoke on one host; no query measured. Re-opened by draft 510.

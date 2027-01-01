@@ -7,7 +7,7 @@ Executes grouped and ungrouped Cypher aggregates and DISTINCT over partitioned h
 ## Requirements
 
 ### Requirement: Implemented aggregate functions
-Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except `COUNT_STAR`: `COUNT_STAR`, `COUNT` (`INT64`); `SUM` over signed integers, `SERIAL`, `INT128` (`INT128`), unsigned integers, `UINT128` (`UINT128`), `DOUBLE`, `FLOAT` (`DOUBLE`); `AVG` over every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT` (`DOUBLE`); `MIN`, `MAX` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING` (input type); `COLLECT` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING`, `BLOB`, `UUID`, `NODE`, `REL`, `STRUCT` and `LIST` (`LIST` of the input type). `COLLECT` over `NODE` and `REL` SHALL keep each whole value as a list element and SHALL take `DISTINCT` by the element's internal ID (`_ID`); `DISTINCT` `COLLECT` over `STRUCT` and `LIST` is not implemented and SHALL fail with the stable unimplemented-function diagnostic. Nested elements SHALL live in one-column element stores of the aggregate's hash table, which combine, spill and restore with the entries that reference them; two entries of one worker partition SHALL share an element rather than copy it onto its own store.
+Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except `COUNT_STAR`: `COUNT_STAR`, `COUNT` (`INT64`); `SUM` over signed integers, `SERIAL`, `INT128` (`INT128`), unsigned integers, `UINT128` (`UINT128`), `DOUBLE`, `FLOAT` (`DOUBLE`); `AVG` over every integer type, `SERIAL`, 128-bit types, `DOUBLE`, `FLOAT` (`DOUBLE`); `SUM` and `AVG` over `DECIMAL` (decimal results per "Decimal SUM and AVG"); `MIN`, `MAX` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING` (input type); `COLLECT` over `BOOL`, every integer type, `SERIAL`, 128-bit types, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE`, timestamps, `INTERVAL`, `STRING`, `BLOB`, `UUID`, `NODE`, `REL`, `STRUCT` and `LIST` (`LIST` of the input type). `COLLECT` over `NODE` and `REL` SHALL keep each whole value as a list element and SHALL take `DISTINCT` by the element's internal ID (`_ID`); `DISTINCT` `COLLECT` over `STRUCT` and `LIST` is not implemented and SHALL fail with the stable unimplemented-function diagnostic. Nested elements SHALL live in one-column element stores of the aggregate's hash table, which combine, spill and restore with the entries that reference them; two entries of one worker partition SHALL share an element rather than copy it onto its own store.
 
 #### Scenario: Every function grouped and ungrouped
 - **WHEN** each implemented function is evaluated over hand-checked rows with duplicates, once grouped by a key and once without keys
@@ -18,7 +18,7 @@ Execution SHALL implement, grouped and ungrouped, and in `DISTINCT` form except 
 - **THEN** each result equals the same function over the set of distinct values
 
 #### Scenario: Collected lists
-- **WHEN** `COLLECT` runs grouped and ungrouped over `STRING`, `INT64`, `BOOL` and `INT128` values with nulls, with an input multiplicity of 2, and over a group whose every value is null
+- **WHEN** `COLLECT` runs grouped and ungrouped over `STRING`, `INT64`, `BOOL`, `INT128` and `DECIMAL(18, 2)` values with nulls, with an input multiplicity of 2, and over a group whose every value is null
 - **THEN** each list holds the group's non-null values once per unit of multiplicity, the all-null group's list is empty and not null, and with one worker the elements keep input order
 
 #### Scenario: Collected nested elements
@@ -293,3 +293,18 @@ A plugin aggregate SHALL keep its state in the operator's fixed-width state colu
 #### Scenario: State across workers
 - **WHEN** `sumsq(CAST(p.n AS DOUBLE))` runs over 200 in-memory people with two workers, interpreted and with eager code generation
 - **THEN** the merged result is `1333300.0` in both modes
+
+### Requirement: Decimal SUM and AVG
+`SUM` and `AVG` over `DECIMAL(p, s)` SHALL accumulate the unscaled values in the signed 128-bit sum of their physical type's integer state, in the interpreted and fused update paths alike. `SUM` SHALL return the exact sum as `DECIMAL(38, s)` and fail with `LBJ-processor-aggregate-overflow` when its magnitude reaches `10^38`, the message naming `DECIMAL(38, s)`; a running sum that leaves the `INT128` range fails as a `SUM` over `INT128` does. `AVG` SHALL return the exact quotient of the sum by the count as `DECIMAL(38, s')`, `s' = max(s, min(6, 38 − (p − s)))`, rounded half away from zero, which always fits, and SHALL allocate nothing when it finalizes. `MIN`, `MAX`, `COLLECT` and the `DISTINCT` forms over `DECIMAL` SHALL run the states of the physical type, so their results equal those of the unscaled integers at the argument's scale.
+
+#### Scenario: Decimal sums and averages
+- **WHEN** `SUM`, `AVG`, `MIN`, `MAX`, `COLLECT` and their `DISTINCT` forms run grouped and ungrouped over `DECIMAL(4, 2)`, `DECIMAL(18, 4)` and `DECIMAL(38, 10)` columns holding repeats, negative values and nulls, in every tier with 1 and 4 workers, with an input multiplicity of 2 and forced to spill
+- **THEN** every result equals the `BigDecimal` reference: the exact sum, the average rounded half up at scale `s'` (for example `AVG` of the `DECIMAL(4, 2)` values 1.00, 2.00, 2.00 is 1.666667), and the extreme values
+
+#### Scenario: Decimal sum overflow
+- **WHEN** `SUM` runs over `DECIMAL(38, 0)` values 6 · 10^37 and 6 · 10^37, whose sum lies between 10^38 and 2^127, and over the same values followed by -6 · 10^37
+- **THEN** the first fails with `LBJ-processor-aggregate-overflow` naming `DECIMAL(38, 0)`, and the second returns 6 · 10^37
+
+#### Scenario: Decimal average finalization allocates nothing
+- **WHEN** the allocation-budget test writes 4 and 64 decimal `SUM` and `AVG` results
+- **THEN** the heap growth between the two is within the helper's tolerance, no allocation per result

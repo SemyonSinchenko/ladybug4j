@@ -195,6 +195,11 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
    * operand's {@code DECIMAL(d, 0)}): checked against the result bound.
    */
   DECIMAL_MULTIPLY_CAPPED(148),
+  /**
+   * Decimal {@code /}: the quotient of operands widened to {@code DECIMAL(38, s)} at Spark's
+   * quotient scale, rounded half away from zero and checked against the result bound.
+   */
+  DECIMAL_DIVIDE(293),
 
   // Temporal casts, one per target among DATE and the timestamp types. The kernel is
   // chosen by the source and target logical types, since every timestamp is physical INT64.
@@ -350,6 +355,10 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   FLOOR(230),
   /** {@code CEIL} and {@code CEILING}: the identity over integers. */
   CEIL(231),
+  /** {@code FLOOR} of {@code DECIMAL(p, s)}: {@code DECIMAL(p, 0)}, the exact floor. */
+  DECIMAL_FLOOR(291),
+  /** {@code CEIL} of {@code DECIMAL(p, s)}: {@code DECIMAL(p, 0)}, the exact ceiling. */
+  DECIMAL_CEIL(292),
   /** {@code ROUND(DOUBLE, INT64)}: half away from zero at a power-of-ten scale. */
   ROUND(232),
   /** {@code SIGN} to {@code INT64}. */
@@ -373,6 +382,10 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   RADIANS(248),
   /** {@code EVEN}: rounds away from zero to the next even integer. */
   EVEN(249),
+  /** {@code GAMMA(DOUBLE)}: glibc's {@code tgamma} values, through {@code GammaMath}. */
+  GAMMA(289),
+  /** {@code LGAMMA(DOUBLE)}: {@code log|Gamma(x)|}, glibc's {@code lgamma} values. */
+  LGAMMA(290),
   /** {@code FACTORIAL(INT64)}: checked, unlike native's wrapping product. */
   FACTORIAL(252),
   /** {@code PI()}: folded at bind time. */
@@ -505,6 +518,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           ABS,
           FLOOR,
           CEIL,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL,
           ROUND,
           SIGN,
           SQRT,
@@ -523,6 +538,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           DEGREES,
           RADIANS,
           EVEN,
+          GAMMA,
+          LGAMMA,
           FACTORIAL,
           PI,
           BITWISE_AND,
@@ -577,6 +594,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -760,6 +778,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           ABS,
           FLOOR,
           CEIL,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL,
           ROUND,
           SIGN,
           SQRT,
@@ -778,6 +798,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           DEGREES,
           RADIANS,
           EVEN,
+          GAMMA,
+          LGAMMA,
           FACTORIAL,
           PI,
           BITWISE_AND,
@@ -832,6 +854,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -977,6 +1000,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           ABS,
           FLOOR,
           CEIL,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL,
           ROUND,
           SIGN,
           SQRT,
@@ -995,6 +1020,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           DEGREES,
           RADIANS,
           EVEN,
+          GAMMA,
+          LGAMMA,
           FACTORIAL,
           PI,
           BITWISE_AND,
@@ -1049,6 +1076,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -1250,6 +1278,9 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
     }
     if (this == DECIMAL_MULTIPLY || this == DECIMAL_MULTIPLY_CAPPED) {
       return registered == MULTIPLY;
+    }
+    if (this == DECIMAL_DIVIDE) {
+      return registered == DIVIDE;
     }
     if (this == DECIMAL_UPSCALE || this == DECIMAL_DOWNSCALE) {
       return registered == CAST_TO_DECIMAL;
