@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -372,6 +373,20 @@ class KernelDescriptorsTest {
       }
       return out;
     }
+    if (implementation == ScalarImplementation.MODULO) {
+      // Operands of unequal integer digits are widened to DECIMAL(38, s1) and DECIMAL(38, s2),
+      // one remainder kernel per result width; operands of the result type take the integer
+      // remainder below.
+      for (LogicalType result : widths) {
+        List<LogicalType> inputs = List.of(LogicalType.decimal(38, 0), LogicalType.decimal(38, 2));
+        KernelDescriptor descriptor =
+            KernelDescriptors.forTypes(implementation, inputs, result)
+                .orElseThrow(() -> new AssertionError("no remainder kernel to " + result));
+        assertEquals(ScalarImplementation.DECIMAL_MODULO, descriptor.implementation());
+        assertEquals(overload.errorBehavior(), descriptor.errorBehavior(), overload.toString());
+        out.add(descriptor);
+      }
+    }
     if (implementation.isComparison()
         && !parameters.equals(List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL))) {
       // An exact comparison of a decimal with a 128-bit integer, whose
@@ -438,6 +453,75 @@ class KernelDescriptorsTest {
   }
 
   /** A semantic change to a kernel must bump its version here, visibly. */
+  /**
+   * The decimal kernels that divide by their factor take its reciprocal after their other
+   * constants: {@code FLOOR}, {@code CEIL}, downscaling casts and casts from a decimal to an
+   * integer, the magic number and shift of a one-word computation and the {@code int128Reciprocal}
+   * and shift of a two-word one; casts to a floating type, upscales and casts to a decimal, which
+   * do not divide by it, take none.
+   */
+  @Test
+  void factorDividingKernelsTakeTheFactorsReciprocal() {
+    int dividing = 0;
+    for (KernelDescriptor descriptor : KernelDescriptors.all()) {
+      List<KernelConstant> constants = descriptor.constants();
+      boolean wide = constants.contains(KernelConstant.FACTOR_LOW);
+      boolean divides =
+          switch (descriptor.implementation()) {
+            case DECIMAL_FLOOR, DECIMAL_CEIL, DECIMAL_DOWNSCALE -> true;
+            case CAST_FROM_DECIMAL ->
+                descriptor.outputType() != PhysicalTypeId.DOUBLE
+                    && descriptor.outputType() != PhysicalTypeId.FLOAT;
+            default -> false;
+          };
+      List<KernelConstant> reciprocal =
+          wide
+              ? List.of(KernelConstant.FACTOR_RECIPROCAL, KernelConstant.FACTOR_RECIPROCAL_SHIFT)
+              : List.of(KernelConstant.FACTOR_MAGIC, KernelConstant.FACTOR_SHIFT);
+      String what = descriptor.implementation() + " " + descriptor.definition().method();
+      if (divides) {
+        dividing++;
+        assertEquals(reciprocal, constants.subList(constants.size() - 2, constants.size()), what);
+      } else {
+        for (KernelConstant constant :
+            List.of(
+                KernelConstant.FACTOR_MAGIC,
+                KernelConstant.FACTOR_SHIFT,
+                KernelConstant.FACTOR_RECIPROCAL,
+                KernelConstant.FACTOR_RECIPROCAL_SHIFT)) {
+          assertFalse(constants.contains(constant), what);
+        }
+      }
+    }
+    // FLOOR and CEIL per width, 16 downscales, 4 sources by 10 integer targets.
+    assertEquals(8 + 16 + 40, dividing);
+    // DECIMAL(18, 4) to INT32: the magic number of 10^4; DECIMAL(38, 30) downscaled by 10^25, past
+    // 2^63, has no reciprocal.
+    KernelDescriptor toInt32 =
+        KernelDescriptors.all().stream()
+            .filter(d -> d.definition().method().equals("castDecimal64ToInt32"))
+            .findFirst()
+            .orElseThrow();
+    assertArrayEquals(
+        new long[] {
+          10_000L,
+          io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic.magic(10_000L),
+          io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic.shift(10_000L)
+        },
+        KernelDescriptors.constants(
+            toInt32, List.of(LogicalType.decimal(18, 4)), LogicalType.of(LogicalTypeId.INT32)));
+    KernelDescriptor downscale =
+        KernelDescriptors.all().stream()
+            .filter(d -> d.definition().method().equals("downscaleDecimal128ToDecimal128"))
+            .findFirst()
+            .orElseThrow();
+    long[] values =
+        KernelDescriptors.constants(
+            downscale, List.of(LogicalType.decimal(38, 30)), LogicalType.decimal(38, 5));
+    assertEquals(0L, values[values.length - 2]);
+    assertEquals(0L, values[values.length - 1]);
+  }
+
   @Test
   void kernelVersionsArePinned() {
     StringBuilder actual = new StringBuilder();
@@ -600,7 +684,7 @@ class KernelDescriptorsTest {
     }
     expected
         .append("PI[] -> v1\n")
-        .append("ATAN2[DOUBLE, DOUBLE] -> v1\n")
+        .append("ATAN2[DOUBLE, DOUBLE] -> v2\n")
         .append("ROUND[DOUBLE, INT64] -> v1\n")
         .append("FACTORIAL[INT64] -> v1\n");
     for (String bitwise :
@@ -863,6 +947,10 @@ class KernelDescriptorsTest {
     for (String result : List.of("INT32", "INT64", "INT128")) {
       expected.append("DECIMAL_DIVIDE[INT128, INT128] -> v1 " + result + "\n");
     }
+    // Remainders of operands widened to 128 bits, one per result width.
+    for (String result : decimalWidths) {
+      expected.append("DECIMAL_MODULO[INT128, INT128] -> v1 " + result + "\n");
+    }
     // Products capped at precision 38, checked.
     for (String narrow : List.of("INT16", "INT32", "INT64")) {
       expected.append("DECIMAL_MULTIPLY_CAPPED[" + narrow + ", INT128] -> v1 INT128\n");
@@ -1080,7 +1168,7 @@ class KernelDescriptorsTest {
         .append("DECIMAL_TO_TEXT[INT128] -> v1 decimal128ToText\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=e7cc155a91042d70a468a2ee302e4cc844b0611f8e0b7f521f5e05e7da69f3d5\n");
+    expected.append("bodies=eb411eac2322bea77ef99f3f9014042d8fcfb8e35eb88e82d3a6a0c228b9df49\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -1154,6 +1242,21 @@ class KernelDescriptorsTest {
       }
       for (int i = 0; i < descriptor.constants().size(); i++) {
         parameters.add(long.class);
+      }
+      if (descriptor.carriesLowWord()) {
+        // A carrying 128-bit result is one fallible definition returning the high word; its
+        // sink carries the low word, and no Low or High definition exists.
+        String name = descriptor.definition().method();
+        parameters.add(ErrorSink.class);
+        Method wide = owner.getMethod(name + "Wide", parameters.toArray(Class<?>[]::new));
+        assertEquals(long.class, wide.getReturnType(), descriptor.toString());
+        assertTrue(Modifier.isStatic(wide.getModifiers()), descriptor.toString());
+        assertTrue(
+            java.util.Arrays.stream(owner.getMethods())
+                .noneMatch(
+                    m -> m.getName().equals(name + "Low") || m.getName().equals(name + "High")),
+            descriptor.toString());
+        continue;
       }
       if (descriptor.wideOutput()) {
         // A 128-bit result is a pure low-word definition and a high-word one with the sink.

@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DecimalDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
@@ -57,24 +58,62 @@ public final class ExactScalars {
         long factorHigh = Int128Math.pow10High(scale(source.type()));
         if (signed) {
           resultLow =
-              DecimalDefinitions.castDecimal128ToInt128Low(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToInt128Low(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           resultHigh =
-              DecimalDefinitions.castDecimal128ToInt128High(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToInt128High(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
         } else if (precision(source.type()) > 18) {
           resultLow =
-              DecimalDefinitions.castDecimal128ToUInt128Low(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToUInt128Low(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           resultHigh =
               DecimalDefinitions.castDecimal128ToUInt128High(
-                  low, high, factorLow, factorHigh, errors);
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh),
+                  errors);
           if (errors.takeFailure()) {
             throw DecimalDefinitions.castDecimal128ToUInt128HighFailure(
-                low, high, factorLow, factorHigh);
+                low,
+                high,
+                factorLow,
+                factorHigh,
+                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                DivisorMagic.int128Shift(factorLow, factorHigh));
           }
         } else {
-          resultLow = DecimalDefinitions.castDecimal64ToUInt128Low(low, factorLow);
-          resultHigh = DecimalDefinitions.castDecimal64ToUInt128High(low, factorLow, errors);
+          resultLow =
+              DecimalDefinitions.castDecimal64ToUInt128Low(
+                  low, factorLow, DivisorMagic.magic(factorLow), DivisorMagic.shift(factorLow));
+          resultHigh =
+              DecimalDefinitions.castDecimal64ToUInt128High(
+                  low,
+                  factorLow,
+                  DivisorMagic.magic(factorLow),
+                  DivisorMagic.shift(factorLow),
+                  errors);
           if (errors.takeFailure()) {
-            throw DecimalDefinitions.castDecimal64ToUInt128HighFailure(low, factorLow);
+            throw DecimalDefinitions.castDecimal64ToUInt128HighFailure(
+                low, factorLow, DivisorMagic.magic(factorLow), DivisorMagic.shift(factorLow));
           }
         }
       } else if (from == LogicalTypeId.INT128) {
@@ -198,9 +237,10 @@ public final class ExactScalars {
   }
 
   /**
-   * {@code + - * / %} with an exact {@code result} type. Decimal {@code +}, {@code -} and {@code %}
-   * operands already have the result type, {@code /} operands are widened to {@code DECIMAL(38,
-   * s)}, and {@code *} operands keep their own.
+   * {@code + - * / %} with an exact {@code result} type. Decimal {@code +} and {@code -} operands
+   * already have the result type, {@code %} operands have it or are widened to {@code DECIMAL(38,
+   * s1)} and {@code DECIMAL(38, s2)}, as {@code /} operands are, and {@code *} operands keep their
+   * own.
    */
   public static Value arithmetic(
       ScalarImplementation operator, Value left, Value right, LogicalType result) {
@@ -276,22 +316,27 @@ public final class ExactScalars {
         return new Value(result, low, high);
       }
       if (operator == ScalarImplementation.MODULO) {
-        return wide(ScalarImplementation.MODULO, true, ll, lh, rl, rh, result);
+        // The 128-bit remainder definitions, which also take operands of the result type.
+        long scaleDifference = scale(right.type()) - scale(left.type());
+        long high =
+            DecimalDefinitions.moduloDecimal128To128Wide(ll, lh, rl, rh, scaleDifference, errors);
+        if (errors.takeFailure()) {
+          throw DecimalDefinitions.moduloDecimal128To128WideFailure(
+              ll, lh, rl, rh, scaleDifference);
+        }
+        return new Value(result, errors.carriedLow(), high);
       }
       if (operator == ScalarImplementation.DIVIDE) {
         // The 128-bit quotient definitions; every result width computes the same quotient.
         long exponent = scale(result) - scale(left.type()) + scale(right.type());
-        long low =
-            DecimalDefinitions.divideDecimal128To128Low(
-                ll, lh, rl, rh, exponent, boundLow, boundHigh);
         long high =
-            DecimalDefinitions.divideDecimal128To128High(
+            DecimalDefinitions.divideDecimal128To128Wide(
                 ll, lh, rl, rh, exponent, boundLow, boundHigh, errors);
         if (errors.takeFailure()) {
-          throw DecimalDefinitions.divideDecimal128To128HighFailure(
+          throw DecimalDefinitions.divideDecimal128To128WideFailure(
               ll, lh, rl, rh, exponent, boundLow, boundHigh);
         }
-        return new Value(result, low, high);
+        return new Value(result, errors.carriedLow(), high);
       }
       throw new IllegalArgumentException(operator + " over decimals");
     }
@@ -557,19 +602,44 @@ public final class ExactScalars {
               ? DecimalDefinitions.upscaleDecimal128ToDecimal128Low(
                   low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale)
               : DecimalDefinitions.downscaleDecimal128ToDecimal128Low(
-                  low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale);
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  boundLow,
+                  boundHigh,
+                  sourceScale,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
       long resultHigh =
           up
               ? DecimalDefinitions.upscaleDecimal128ToDecimal128High(
                   low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale, errors)
               : DecimalDefinitions.downscaleDecimal128ToDecimal128High(
-                  low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale, errors);
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  boundLow,
+                  boundHigh,
+                  sourceScale,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh),
+                  errors);
       if (errors.takeFailure()) {
         throw up
             ? DecimalDefinitions.upscaleDecimal128ToDecimal128HighFailure(
                 low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale)
             : DecimalDefinitions.downscaleDecimal128ToDecimal128HighFailure(
-                low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale);
+                low,
+                high,
+                factorLow,
+                factorHigh,
+                boundLow,
+                boundHigh,
+                sourceScale,
+                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                DivisorMagic.int128Shift(factorLow, factorHigh));
       }
       return new Value(target, resultLow, resultHigh);
     }
@@ -648,47 +718,148 @@ public final class ExactScalars {
       long result =
           switch (width) {
             case 0 ->
-                DecimalDefinitions.castDecimal128ToInt64(low, high, factorLow, factorHigh, errors);
+                DecimalDefinitions.castDecimal128ToInt64(
+                    low,
+                    high,
+                    factorLow,
+                    factorHigh,
+                    DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                    DivisorMagic.int128Shift(factorLow, factorHigh),
+                    errors);
             case 1 ->
-                DecimalDefinitions.castDecimal128ToInt32(low, high, factorLow, factorHigh, errors);
+                DecimalDefinitions.castDecimal128ToInt32(
+                    low,
+                    high,
+                    factorLow,
+                    factorHigh,
+                    DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                    DivisorMagic.int128Shift(factorLow, factorHigh),
+                    errors);
             case 2 ->
-                DecimalDefinitions.castDecimal128ToInt16(low, high, factorLow, factorHigh, errors);
+                DecimalDefinitions.castDecimal128ToInt16(
+                    low,
+                    high,
+                    factorLow,
+                    factorHigh,
+                    DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                    DivisorMagic.int128Shift(factorLow, factorHigh),
+                    errors);
             case 3 ->
-                DecimalDefinitions.castDecimal128ToInt8(low, high, factorLow, factorHigh, errors);
+                DecimalDefinitions.castDecimal128ToInt8(
+                    low,
+                    high,
+                    factorLow,
+                    factorHigh,
+                    DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                    DivisorMagic.int128Shift(factorLow, factorHigh),
+                    errors);
             case 4 ->
-                DecimalDefinitions.castDecimal128ToUInt64(low, high, factorLow, factorHigh, errors);
+                DecimalDefinitions.castDecimal128ToUInt64(
+                    low,
+                    high,
+                    factorLow,
+                    factorHigh,
+                    DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                    DivisorMagic.int128Shift(factorLow, factorHigh),
+                    errors);
             case 5 ->
                 Integer.toUnsignedLong(
                     DecimalDefinitions.castDecimal128ToUInt32(
-                        low, high, factorLow, factorHigh, errors));
+                        low,
+                        high,
+                        factorLow,
+                        factorHigh,
+                        DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                        DivisorMagic.int128Shift(factorLow, factorHigh),
+                        errors));
             case 6 ->
                 Short.toUnsignedLong(
                     DecimalDefinitions.castDecimal128ToUInt16(
-                        low, high, factorLow, factorHigh, errors));
+                        low,
+                        high,
+                        factorLow,
+                        factorHigh,
+                        DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                        DivisorMagic.int128Shift(factorLow, factorHigh),
+                        errors));
             case 7 ->
                 Byte.toUnsignedLong(
                     DecimalDefinitions.castDecimal128ToUInt8(
-                        low, high, factorLow, factorHigh, errors));
+                        low,
+                        high,
+                        factorLow,
+                        factorHigh,
+                        DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                        DivisorMagic.int128Shift(factorLow, factorHigh),
+                        errors));
             default -> throw new IllegalStateException("width " + width);
           };
       if (errors.takeFailure()) {
         throw switch (width) {
           case 0 ->
-              DecimalDefinitions.castDecimal128ToInt64Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToInt64Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 1 ->
-              DecimalDefinitions.castDecimal128ToInt32Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToInt32Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 2 ->
-              DecimalDefinitions.castDecimal128ToInt16Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToInt16Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 3 ->
-              DecimalDefinitions.castDecimal128ToInt8Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToInt8Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 4 ->
-              DecimalDefinitions.castDecimal128ToUInt64Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToUInt64Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 5 ->
-              DecimalDefinitions.castDecimal128ToUInt32Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToUInt32Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 6 ->
-              DecimalDefinitions.castDecimal128ToUInt16Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToUInt16Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           case 7 ->
-              DecimalDefinitions.castDecimal128ToUInt8Failure(low, high, factorLow, factorHigh);
+              DecimalDefinitions.castDecimal128ToUInt8Failure(
+                  low,
+                  high,
+                  factorLow,
+                  factorHigh,
+                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                  DivisorMagic.int128Shift(factorLow, factorHigh));
           default -> throw new IllegalStateException("width " + width);
         };
       }

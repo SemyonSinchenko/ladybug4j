@@ -109,7 +109,7 @@ For decimal `+`, `-` and `*`, an integer column or expression operand SHALL take
 - **THEN** the types are `DECIMAL(11, 2)` backed by `INT64`, `DECIMAL(22, 2)` backed by `INT128` and `DECIMAL(14, 2)` backed by `INT64`, and the last folds to 150.00 of type `DECIMAL(8, 2)`
 
 ### Requirement: Decimal multiplication, remainder and division types
-Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` without casting a decimal. Above 38, a product with an integer operand whose decimal precision `p` has `2p + 1 ≤ 38` SHALL be `DECIMAL(38, s1 + s2)`, failing at run time from magnitude `10^38`; any other SHALL fail at binding with an overflow error naming the precision limit 38. `%` SHALL give `DECIMAL(min(38, min(p1 − s1, p2 − s2) + max(s1, s2)), max(s1, s2))` over operands cast to it; `NEGATE` keeps the type. `/` over two decimals, or a decimal and an integer typed as for `*`, SHALL give Spark SQL's quotient type with precision loss allowed: with integer digits `i = p1 − s1 + s2` and scale `s0 = max(6, s1 + p2 + 1)`, `DECIMAL(i + s0, s0)` when `i + s0 ≤ 38`, else `DECIMAL(38, max(38 − i, min(s0, 6)))`, over operands cast to `DECIMAL(38, s1)` and `DECIMAL(38, s2)`; native binds `DOUBLE` (its decimal overload is commented out). A decimal divided by a `DOUBLE` or `FLOAT`, or the reverse, keeps native's floating overloads.
+Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` without casting a decimal. Above 38, a product with an integer operand whose decimal precision `p` has `2p + 1 ≤ 38` SHALL be `DECIMAL(38, s1 + s2)`, failing at run time from magnitude `10^38`; any other SHALL fail at binding with an overflow error naming the precision limit 38. `%` SHALL give native's `DECIMAL(min(38, min(p1 − s1, p2 − s2) + max(s1, s2)), max(s1, s2))`, an integer operand typed as for `*`, over operands cast to it when both have its integer digits (`p1 − s1 = p2 − s2` and `p1 − s1 + max(s1, s2) ≤ 38`), else over operands cast to `DECIMAL(38, s1)` and `DECIMAL(38, s2)`; native casts them to the result type always, which fails for the operand with more integer digits. `NEGATE` keeps the type. `/` over two decimals, or a decimal and an integer typed as for `*`, SHALL give Spark SQL's quotient type with precision loss allowed: with integer digits `i = p1 − s1 + s2` and scale `s0 = max(6, s1 + p2 + 1)`, `DECIMAL(i + s0, s0)` when `i + s0 ≤ 38`, else `DECIMAL(38, max(38 − i, min(s0, 6)))`, over operands cast to `DECIMAL(38, s1)` and `DECIMAL(38, s2)`; native binds `DOUBLE` (its decimal overload is commented out). A decimal divided by a `DOUBLE` or `FLOAT`, or the reverse, keeps native's floating overloads.
 
 #### Scenario: Multiplication result type
 - **WHEN** a `DECIMAL(10, 2)` is multiplied by a `DECIMAL(6, 4)`
@@ -125,7 +125,11 @@ Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` without casting a decimal
 
 #### Scenario: Remainder, negation and division
 - **WHEN** `n.d4 % n.i64`, `-n.a` and `n.a / n.b` are bound with `d4` a `DECIMAL(4, 1)`, `i64` an `INT64`, `a` a `DECIMAL(10, 2)` and `b` a `DECIMAL(6, 4)`
-- **THEN** the first is `%(n.d4,CAST(n.i64, DECIMAL(4, 1)))` of type `DECIMAL(4, 1)`, the second `NEGATE(n.a)` of type `DECIMAL(10, 2)`, and the third `/(CAST(n.a, DECIMAL(38, 2)),CAST(n.b, DECIMAL(38, 4)))` of type `DECIMAL(21, 9)`
+- **THEN** the first is `%(CAST(n.d4, DECIMAL(38, 1)),CAST(n.i64, DECIMAL(38, 0)))` of type `DECIMAL(4, 1)`, the second `NEGATE(n.a)` of type `DECIMAL(10, 2)`, and the third `/(CAST(n.a, DECIMAL(38, 2)),CAST(n.b, DECIMAL(38, 4)))` of type `DECIMAL(21, 9)`
+
+#### Scenario: Remainder operands
+- **WHEN** `n.d4 % n.d4`, `n.a % n.c`, `n.e % n.d4` and `n.d38 % n.g` are bound with `d4` a `DECIMAL(4, 1)`, `a` a `DECIMAL(10, 2)`, `c` a `DECIMAL(12, 4)`, `e` a `DECIMAL(20, 2)`, `d38` a `DECIMAL(38, 10)` and `g` a `DECIMAL(38, 20)`
+- **THEN** they are `%(n.d4,n.d4)` of type `DECIMAL(4, 1)`, `%(CAST(n.a, DECIMAL(12, 4)),n.c)` of type `DECIMAL(12, 4)`, `%(CAST(n.e, DECIMAL(38, 2)),CAST(n.d4, DECIMAL(38, 1)))` of type `DECIMAL(5, 2)` and `%(n.d38,n.g)` of type `DECIMAL(38, 20)`, pinned by binder unit tests, and the binder corpus entry `exact-arith-decimal-modulo-columns` records native's casts to the result type as beyond native
 
 #### Scenario: Quotient types
 - **WHEN** `/` is bound for two `DECIMAL(18, 2)` operands, two `DECIMAL(38, 10)` operands, a `DECIMAL(4, 1)` by the constant 2, an `INT64` property by a `DECIMAL(4, 1)`, a `DECIMAL(4, 1)` by a `DOUBLE`, and a `DECIMAL(38, 20)` by an `INT8` property
@@ -217,11 +221,15 @@ An integer cast SHALL keep the value, widening never failing. A cast into a floa
 - **THEN** the results are 18446744073709551616.0 and 9007199254740992.0
 
 ### Requirement: Floating arithmetic follows IEEE 754 without errors
-`+`, `-`, `*` and `/` over `FLOAT` and `DOUBLE` SHALL compute in the overload's type with IEEE 754 round-to-nearest-even, `%` SHALL be C `fmod`, `NEGATE` SHALL flip the sign, also of zero and NaN, and `^` SHALL equal C `pow` for the expression fixture pairs. No floating operation SHALL fail: overflow gives an infinity, and a zero divisor an infinity or NaN.
+`+`, `-`, `*` and `/` over `FLOAT` and `DOUBLE` SHALL compute in the overload's type with IEEE 754 round-to-nearest-even, `%` SHALL be C `fmod`, `NEGATE` SHALL flip the sign, also of zero and NaN, and `^` SHALL equal C `pow` for the expression fixture pairs. No floating operation SHALL fail: overflow gives an infinity, and a zero divisor an infinity or NaN. With two NaN operands, `+`, `-`, `*`, `/` and `^` SHALL return the left operand's NaN, `ATAN2(y, x)` the NaN of `x`, and `%` the positive quiet NaN, as native does on x86-64; the result, sign bit included, SHALL be the same in constant folding, the interpreter and fused stages at every JIT tier.
 
 #### Scenario: Division and modulo by zero
 - **WHEN** `1.0 / 0.0`, `-1.0 / 0.0`, `0.0 / 0.0` and `5.5 % 0.0` are evaluated over columns
 - **THEN** the results are +inf, -inf, NaN and NaN, and no error is raised
+
+#### Scenario: Two NaN operands
+- **WHEN** the corpus entry `num-fold-two-nans` is bound, and the same operations run over 4,096-row columns of NaN pairs of both signs, passed often enough for the kernels to be compiled
+- **THEN** `(0.0 / 0.0) + (-(0.0 / 0.0))` renders `-nan`, its mirror `nan`, both `%` orders `nan`, and `atan2(0.0 / 0.0, -(0.0 / 0.0))` `nan`, as native's; and every column row is the quiet form of the operand NaN the rule names, in every pass
 
 #### Scenario: Overflow to infinity
 - **WHEN** the largest finite `DOUBLE` is multiplied by 2, and the largest finite `FLOAT` is added to itself
@@ -263,11 +271,15 @@ An integer cast SHALL keep the value, widening never failing. A cast into a floa
 - **THEN** the first three fail with the narrowing overflow error, and 2.5 gives 2
 
 ### Requirement: Decimal arithmetic and cast evaluation
-Decimal `+`, `-`, `*` SHALL compute scaled integers in the result's physical type, failing with an overflow error naming the operation once the magnitude reaches `10^p`; `%` truncates (a zero divisor fails), `NEGATE` negates. `/` SHALL return the exact quotient `L · 10^(s − s1 + s2) / R` of the unscaled operands rounded half away from zero, without allocating per value, where native's unused decimal division truncates; a zero divisor SHALL fail with the runtime error `Divide by zero.` and a quotient whose magnitude reaches `10^p` with the overflow error `Overflow encountered when attempting to divide decimals`, native's messages. Folding, the interpreter and fused stages SHALL evaluate `/` through one definition per result width. Casts to, between and from decimals SHALL scale by powers of ten rounding half away from zero (to a float: dividing in that type). A negative value to `UINT128` SHALL fail before rounding; an out-of-range result fails naming value and target, never wrapping.
+Decimal `+`, `-`, `*` SHALL compute scaled integers in the result's physical type, failing with an overflow error naming the operation once the magnitude reaches `10^p`; `NEGATE` negates. `%` SHALL return the exact remainder of the operands at the larger of their scales, truncated with the dividend's sign, which always fits the result type; a zero divisor SHALL fail with the runtime error `Modulo by zero.` Over widened operands, folding, the interpreter and fused stages SHALL evaluate it through one definition per result width, without allocating per value. `/` SHALL return the exact quotient `L · 10^(s − s1 + s2) / R` of the unscaled operands rounded half away from zero, without allocating per value, where native's unused decimal division truncates; a zero divisor SHALL fail with the runtime error `Divide by zero.` and a quotient whose magnitude reaches `10^p` with the overflow error `Overflow encountered when attempting to divide decimals`, native's messages. Folding, the interpreter and fused stages SHALL evaluate `/` through one definition per result width. Casts to, between and from decimals SHALL scale by powers of ten rounding half away from zero (to a float: dividing in that type). A negative value to `UINT128` SHALL fail before rounding; an out-of-range result fails naming value and target, never wrapping.
 
 #### Scenario: Exact decimal results
 - **WHEN** `a + b`, `a * b` and `a % b` are evaluated over `DECIMAL(4, 2)` columns with `a` = -1.10 and `b` = 2.25
 - **THEN** the results are 1.15 as `DECIMAL(5, 2)`, -2.4750 as `DECIMAL(9, 4)` and -1.10 as `DECIMAL(4, 2)`
+
+#### Scenario: Remainders across integer digits
+- **WHEN** `CAST(123.45 AS DECIMAL(5, 2)) % CAST(1000 AS DECIMAL(6, 0))`, `CAST(99.99 AS DECIMAL(4, 2)) % CAST(100 AS DECIMAL(3, 0))`, `CAST(123 AS DECIMAL(3, 0)) % CAST(1.5 AS DECIMAL(2, 1))`, `CAST(12.345 AS DECIMAL(5, 3)) % CAST(0.1 AS DECIMAL(2, 1))`, `CAST(7.5 AS DECIMAL(4, 2)) % 1000` and `1000 % CAST(7.5 AS DECIMAL(4, 2))` are folded, remainders between `DECIMAL(4, 1)`, `DECIMAL(9, 2)`, `DECIMAL(18, 3)` and `DECIMAL(38, 10)` columns and an integer constant are evaluated on every tier with 1 and 3 workers, and a divisor is zero
+- **THEN** the folded results are 123.45, 99.99, 0.0, 0.045, 7.50 and 2.50, where native fails each with a decimal cast overflow; every column result equals the `BigDecimal` remainder; and the zero divisor fails with `Modulo by zero.`
 
 #### Scenario: Precision overflow
 - **WHEN** `99.9 + 0.1` over two `DECIMAL(4, 1)` columns, `99.99 + 0.01` over two `DECIMAL(4, 2)` columns, `(10^18 − 1) + 1` over two `DECIMAL(18, 0)` columns and `(10^38 − 1) + (10^38 − 1)` over two `DECIMAL(38, 0)` columns are evaluated

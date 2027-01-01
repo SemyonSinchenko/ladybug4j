@@ -47,6 +47,66 @@ public final class DivisorMagic {
   }
 
   /**
+   * {@code dividend / factor}, truncated toward zero, for a positive {@code factor} whose {@link
+   * #magic} and {@link #shift} these are, or by a hardware division when {@code magic} is 0 (the
+   * factor 1). The decimal definitions that divide by the power of ten {@code 10^k} take the pair
+   * as kernel constants: a fused stage inlines all three as literals, so the JIT drops the branch
+   * and the magic number's sign test, and the interpreter reads them once per batch.
+   */
+  public static long divideByFactor(long dividend, long factor, long magic, long shift) {
+    return magic == 0 ? dividend / factor : quotient(dividend, magic, (int) shift);
+  }
+
+  /**
+   * The low word of {@code (dividendLow, dividendHigh) / (factorLow, factorHigh)}, truncated toward
+   * zero, for a positive factor whose {@link #int128Reciprocal} and {@link #int128Shift} these are,
+   * or by {@link Int128Math#divideLow} when {@code reciprocal} is 0 (the factor 1, or a factor of
+   * 2^63 or more).
+   */
+  public static long divideByFactorLow(
+      long dividendLow,
+      long dividendHigh,
+      long factorLow,
+      long factorHigh,
+      long reciprocal,
+      long shift) {
+    return reciprocal == 0
+        ? Int128Math.divideLow(dividendLow, dividendHigh, factorLow, factorHigh)
+        : int128QuotientLow(dividendLow, dividendHigh, factorLow, reciprocal, (int) shift);
+  }
+
+  /** The high word of the same quotient. */
+  public static long divideByFactorHigh(
+      long dividendLow,
+      long dividendHigh,
+      long factorLow,
+      long factorHigh,
+      long reciprocal,
+      long shift) {
+    return reciprocal == 0
+        ? Int128Math.divideHigh(dividendLow, dividendHigh, factorLow, factorHigh)
+        : int128QuotientHigh(dividendLow, dividendHigh, factorLow, reciprocal, (int) shift);
+  }
+
+  /**
+   * Whether dividing {@code (valueLow, valueHigh)} by the factor leaves a remainder, given the low
+   * word of the truncated quotient: with a reciprocal the factor is below 2^63, so the remainder
+   * fits one word and is zero exactly when {@code valueLow - quotientLow * factorLow} is, modulo
+   * 2^64; without one, {@link Int128Math#hasRemainder} divides.
+   */
+  public static boolean hasRemainderByFactor(
+      long valueLow,
+      long valueHigh,
+      long quotientLow,
+      long factorLow,
+      long factorHigh,
+      long reciprocal) {
+    return reciprocal == 0
+        ? Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+        : valueLow - quotientLow * factorLow != 0;
+  }
+
+  /**
    * The reciprocal of an {@code INT128} divisor {@code (low, high)} whose magnitude {@code d} is in
    * {@code [2, 2^63)}: {@code floor((2^128 - 1) / n) - 2^64} for the normalized divisor {@code n =
    * d << int128Shift}, the {@code v} of Möller and Granlund's "Improved division by invariant

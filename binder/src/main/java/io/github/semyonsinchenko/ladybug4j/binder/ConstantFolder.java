@@ -146,6 +146,7 @@ public final class ConstantFolder {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -163,6 +164,55 @@ class DivisorMagicTest {
     for (long d : divisors(Long.MIN_VALUE, Long.MAX_VALUE)) {
       if (d != 0 && d != 1 && d != -1 && d != Long.MIN_VALUE) {
         assertNotEquals(0, DivisorMagic.magic(d), "divisor " + d);
+      }
+    }
+  }
+
+  /**
+   * The factor divisions of the decimal definitions: every power of ten a one-word computation
+   * divides by (10^0 .. 10^18) through its magic number, and every one a two-word computation
+   * divides by (10^0 .. 10^38) through its {@code int128Reciprocal}, equal the plain division over
+   * edge and random dividends, remainder test included. Only the factor 1, and the two-word factors
+   * of 2^63 or more (10^19 and up), have no reciprocal and divide.
+   */
+  @Test
+  void factorDivisionsAgreeWithPlainDivisionForEveryPowerOfTen() {
+    List<Long> dividends = dividends(Long.MIN_VALUE, Long.MAX_VALUE);
+    for (int k = 0; k <= 18; k++) {
+      long factor = Int128Math.pow10Low(k);
+      long magic = DivisorMagic.magic(factor);
+      long shift = DivisorMagic.shift(factor);
+      assertEquals(k == 0, magic == 0, "10^" + k);
+      for (long x : dividends) {
+        for (long value : new long[] {x, x / 1000, x % 1_000_000_007L, x / factor * factor}) {
+          assertEquals(
+              value / factor,
+              DivisorMagic.divideByFactor(value, factor, magic, shift),
+              value + " / 10^" + k);
+        }
+      }
+    }
+    for (int k = 0; k <= 38; k++) {
+      long factorLow = Int128Math.pow10Low(k);
+      long factorHigh = Int128Math.pow10High(k);
+      long reciprocal = DivisorMagic.int128Reciprocal(factorLow, factorHigh);
+      long shift = DivisorMagic.int128Shift(factorLow, factorHigh);
+      assertEquals(k == 0 || k >= 19, reciprocal == 0, "10^" + k);
+      for (long[] x : int128Dividends()) {
+        String what = "(" + x[0] + ", " + x[1] + ") / 10^" + k;
+        long low = Int128Math.divideLow(x[0], x[1], factorLow, factorHigh);
+        assertEquals(
+            low,
+            DivisorMagic.divideByFactorLow(x[0], x[1], factorLow, factorHigh, reciprocal, shift),
+            what);
+        assertEquals(
+            Int128Math.divideHigh(x[0], x[1], factorLow, factorHigh),
+            DivisorMagic.divideByFactorHigh(x[0], x[1], factorLow, factorHigh, reciprocal, shift),
+            what);
+        assertEquals(
+            Int128Math.hasRemainder(x[0], x[1], factorLow, factorHigh),
+            DivisorMagic.hasRemainderByFactor(x[0], x[1], low, factorLow, factorHigh, reciprocal),
+            what);
       }
     }
   }

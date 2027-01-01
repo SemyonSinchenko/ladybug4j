@@ -164,6 +164,36 @@ The signed integer division and remainder definitions (`INT64`, `INT32`, `INT16`
 - **WHEN** `INT128` divisions and remainders run plain and by reciprocal over edge dividends (`INT128_MIN`, `INT128_MAX`, powers of two, word boundaries) and random ones, by divisors inside and outside `[2, 2^63)` in magnitude, and a fused stage computes `x / c` and `x % c` over an `INT128` column for such constants against the interpreter kernels over batches of more than 64 selected rows
 - **THEN** both words and failures equal the plain definitions, the stage calls the `ByMagicLow` and `ByMagicHigh` overloads, its results equal the interpreter kernels', and `INT128_MIN / -1` fails both with the same error
 
+### Requirement: Decimal factor divisions use the factor's reciprocal
+Every decimal definition that divides by its power-of-ten factor `10^k` (`FLOOR` and `CEIL` of a decimal, casts between decimals that lower the scale, and casts from a decimal to an integer type) SHALL take the factor's reciprocal as two kernel constants after its other constants, and divide through it: a one-word computation the `DivisorMagic` magic number and shift of the factor (`FACTOR_MAGIC`, `FACTOR_SHIFT`), a two-word computation the factor's `DivisorMagic.int128Reciprocal` and `int128Shift` (`FACTOR_RECIPROCAL`, `FACTOR_RECIPROCAL_SHIFT`). A factor without a reciprocal (the factor 1, and two-word factors of 2^63 or more) SHALL have reciprocal 0, and the definition SHALL then divide as before. Casts from a decimal to a floating type, upscaling casts and casts to a decimal SHALL take no reciprocal. The interpreter kernels, fused stages and constant folding SHALL pass the same constants, so values and failures do not depend on the tier.
+
+#### Scenario: Factor divisions equal plain division
+- **WHEN** every power of ten from 10^0 to 10^18 divides edge and random one-word dividends through its magic number, and every power of ten from 10^0 to 10^38 divides edge and random two-word dividends through its reciprocal, remainder test included
+- **THEN** every quotient word and remainder test equals the plain division's, and only 10^0 and the two-word factors from 10^19 have reciprocal 0
+
+#### Scenario: The dividing kernels carry the reciprocal
+- **WHEN** the kernel descriptors are listed
+- **THEN** the 8 `FLOOR`/`CEIL`, 16 downscaling and 40 decimal-to-integer cast kernels end their constants with the reciprocal of their computation's width, the cast of `DECIMAL(18, 4)` to `INT32` binds the constants 10^4, its magic number and its shift, the downscale of `DECIMAL(38, 30)` to scale 5 binds reciprocal 0, and no other kernel carries a reciprocal constant
+
+#### Scenario: Results do not change
+- **WHEN** the native cast fixtures, the decimal rounding cases and 4,000 random decimal-to-decimal casts run through the definitions, and the decimal query tests run in every tier with 1 and 4 workers
+- **THEN** every value and failure equals its expectation from before the change
+
+### Requirement: A two-word result may be computed once per row
+A 128-bit kernel result SHALL be either a pair of definitions (`Low`, pure, and `High`, with the sink when the kernel is fallible) or one carrying definition `Wide`: a fallible definition that computes the result once, returns the high word and hands the low word to its `ErrorSink` (`carryLow`), with the failure companion `WideFailure`. The interpreter kernels, fused stages and constant folding SHALL call a carrying definition once per row and read the low word back with `ErrorSink.carriedLow()` right after the call. A kernel SHALL be carrying exactly when its definition has a `Wide` body (`KernelDescriptor.carriesLowWord`), and then no `Low` or `High` definition of that name SHALL exist. The decimal quotient and remainder kernels with a 128-bit result (`divideDecimal128To128Wide`, `moduloDecimal128To128Wide`) SHALL be carrying; `DecimalDivision` SHALL compute a two-word quotient or remainder once and hand its low word to a `LowWordSink`, which `ErrorSink` implements.
+
+#### Scenario: The emitter calls a carrying definition once
+- **WHEN** the 128-bit decimal quotient kernel is rendered for the interpreter, compiled, and run for -2.00 / 3.00 at 7 digits and for a zero divisor
+- **THEN** the rendered code calls `divideDecimal128To128Wide` once and reads the low word with `carriedLow()`, with no `Low` or `High` call, and the results are -0.6666667 and `Divide by zero.`
+
+#### Scenario: Carrying kernels exist as one definition
+- **WHEN** the kernel descriptors are checked against the definition classes
+- **THEN** each carrying descriptor has one public static `Wide` definition taking its operands, constants and the sink and returning `long`, and no `Low` or `High` definition of the same name
+
+#### Scenario: Results do not change
+- **WHEN** the seeded quotient and remainder cases, the decimal coverage regions of every tier and the decimal query tests run
+- **THEN** every value and failure equals the `BigInteger` and `BigDecimal` expectations, as before the change
+
 ### Requirement: Vector arithmetic flavour of interpreter dense loops
 The build-time interpreter kernels of `INT64` `+`, `-`, `*` over two unflat operands SHALL evaluate each whole 64-row word of their dense loop with the `VectorArithmetic` word kernel when `VectorArithmetic.ENABLED` holds, and partial words, flat operands and per-row loops SHALL use the scalar loops. `ENABLED` SHALL hold only when the preferred `LongVector` species is at least 512 bits wide or the test-only system property `ladybug4j.forceVectorArithmetic` is `true`. The `INT64` word kernel SHALL store the definitions' wrapped values and return exactly the lanes on which the definition records a failure; a word with any such lane SHALL raise, through the dense loop's per-word re-run of the selected valid lanes in position order, the error the per-row loop raises, and SHALL discard a failure on a null or unselected lane.
 

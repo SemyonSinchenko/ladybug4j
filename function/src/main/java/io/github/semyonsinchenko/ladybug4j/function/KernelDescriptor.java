@@ -101,6 +101,9 @@ public record KernelDescriptor(
     if (definition.isNone() || errorBehavior != ErrorBehavior.NEVER) {
       return false;
     }
+    if (carriesLowWord()) {
+      return KernelBodies.body(definition.owner(), definition.method() + "Wide").total();
+    }
     if (wideOutput()) {
       KernelBody low = KernelBodies.body(definition.owner(), definition.method() + "Low");
       KernelBody high = KernelBodies.body(definition.owner(), definition.method() + "High");
@@ -121,6 +124,9 @@ public record KernelDescriptor(
   public boolean throwFree() {
     if (definition.isNone()) {
       return false;
+    }
+    if (carriesLowWord()) {
+      return KernelBodies.body(definition.owner(), definition.method() + "Wide").throwFree();
     }
     if (wideOutput()) {
       KernelBody low = KernelBodies.body(definition.owner(), definition.method() + "Low");
@@ -184,6 +190,17 @@ public record KernelDescriptor(
 
   private static final java.util.Set<String> RECIPROCAL_INT128_DIVISOR_DEFINITIONS =
       java.util.Set.of("divideInt128", "moduloInt128");
+
+  /**
+   * Whether the 128-bit output comes from one {@code Wide} definition, which computes the result
+   * once, returns its high word and hands the low word to its error sink ({@code
+   * ErrorSink.carryLow}), instead of a {@code Low} and {@code High} pair that computes it per word.
+   * A carrying definition is fallible; its failure companion is {@code WideFailure}.
+   */
+  public boolean carriesLowWord() {
+    return wideOutput()
+        && KernelBodies.body(definition.owner(), definition.method() + "Wide") != null;
+  }
 
   /** Whether the output is a two-word value, computed by a {@code Low} and {@code High} pair. */
   public boolean wideOutput() {

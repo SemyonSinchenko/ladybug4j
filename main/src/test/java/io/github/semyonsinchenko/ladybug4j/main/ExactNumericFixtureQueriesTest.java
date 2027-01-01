@@ -380,6 +380,51 @@ class ExactNumericFixtureQueriesTest {
         "MATCH (n:N) RETURN n.d38_full + n.d38_full", "Decimal Addition result is out of range");
   }
 
+  /**
+   * Remainders of operands with unequal integer digits, at the larger scale on every tier: native
+   * casts both operands to the remainder type and fails for the one with more integer digits.
+   */
+  @Test
+  void decimalRemaindersAcrossScales() {
+    List<List<String>> expected = new ArrayList<>();
+    for (List<String> row : rowsN) {
+      BigDecimal d4 = decimal(row, "d4_pack");
+      BigDecimal d9 = decimal(row, "d9_pack");
+      BigDecimal d18 = decimal(row, "d18_pack");
+      BigDecimal d38 = decimal(row, "d38_pack");
+      if (d4 == null || d38 == null || d4.signum() == 0 || d38.signum() == 0) {
+        continue;
+      }
+      List<String> out = new ArrayList<>();
+      out.add(row.get(0));
+      out.add(number(d38.remainder(d4).toPlainString()));
+      out.add(number(d4.remainder(d38).toPlainString()));
+      out.add(d9 == null ? null : number(d9.remainder(d4).toPlainString()));
+      out.add(d18 == null ? null : number(d18.remainder(BigDecimal.valueOf(7)).toPlainString()));
+      out.add(number(d38.remainder(d38).toPlainString()));
+      expected.add(out);
+    }
+    List<String> want = render(expected, false);
+    forEveryMode(
+        "MATCH (n:N) WHERE n.d4_pack <> 0 AND n.d38_pack <> 0 RETURN n.id,"
+            + " n.d38_pack % n.d4_pack, n.d4_pack % n.d38_pack, n.d9_pack % n.d4_pack,"
+            + " n.d18_pack % 7, n.d38_pack % n.d38_pack",
+        QueryParameters.empty(),
+        outcome -> {
+          List<List<String>> normalized = new ArrayList<>();
+          for (List<String> row : outcome.rows()) {
+            List<String> values = new ArrayList<>();
+            values.add(row.get(0));
+            for (int c = 1; c < row.size(); c++) {
+              values.add(number(row.get(c)));
+            }
+            normalized.add(values);
+          }
+          assertEquals(want, render(normalized, false));
+        });
+    assertFails("MATCH (n:N) RETURN n.d38_pack % (n.d4_pack - n.d4_pack)", "Modulo by zero.");
+  }
+
   /** Decimal against INT64, against INT128 (both DOUBLE above precision 38), and against DOUBLE. */
   @Test
   void mixedIntegerDecimalAndDoubleComparisons() {

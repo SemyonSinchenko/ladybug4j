@@ -537,7 +537,89 @@ final class ExpressionBinder {
     ScalarFunctionExpression comparison =
         new ScalarFunctionExpression(
             type, overload, casted, LogicalType.BOOL, nullable, null, span);
-    return emptinessTest(comparison);
+    return stringCaseComparison(emptinessTest(comparison));
+  }
+
+  /**
+   * The most alternatives of a {@code CASE} that {@link #stringCaseComparison} distributes over.
+   */
+  private static final int MAX_DISTRIBUTED_ALTERNATIVES = 8;
+
+  /**
+   * A comparison of a {@code STRING} {@code CASE} (a bound {@code COALESCE}, {@code IFNULL} or
+   * {@code NULLIF} too) with a literal or a parameter, as the {@code CASE} of the comparisons of
+   * its results, under the comparison's name and rendering: {@code coalesce(a, b) <> 'x'} as {@code
+   * CASE WHEN a IS NOT NULL THEN a <> 'x' ELSE b <> 'x' END}; any other expression unchanged. A
+   * comparison never fails and is null exactly when an operand is, and each row compares only the
+   * result its branch chose, so the value, its nulls and the errors of the conditions and results
+   * are the same, while no string result is built per row and the expression keeps a fixed-width
+   * result that generated stages evaluate. Beyond native, which evaluates the string {@code CASE}.
+   */
+  private static BoundExpression stringCaseComparison(BoundExpression bound) {
+    if (!(bound instanceof ScalarFunctionExpression comparison)
+        || comparison.children().size() != 2) {
+      return bound;
+    }
+    int side =
+        distributable(comparison.children().get(0), comparison.children().get(1))
+            ? 0
+            : distributable(comparison.children().get(1), comparison.children().get(0)) ? 1 : -1;
+    if (side < 0) {
+      return bound;
+    }
+    CaseExpression value = (CaseExpression) comparison.children().get(side);
+    BoundExpression other = comparison.children().get(1 - side);
+    List<CaseExpression.Alternative> alternatives = new ArrayList<>();
+    for (CaseExpression.Alternative alternative : value.alternatives()) {
+      alternatives.add(
+          new CaseExpression.Alternative(
+              alternative.when(), compareResult(comparison, side, alternative.then(), other)));
+    }
+    return new CaseExpression(
+        comparison.uniqueName(),
+        alternatives,
+        compareResult(comparison, side, value.elseExpression(), other),
+        LogicalType.BOOL,
+        comparison.render(),
+        comparison.span());
+  }
+
+  /**
+   * Whether a comparison distributes over {@code value}: a {@code STRING} {@code CASE} of few
+   * alternatives whose results are {@code STRING}, compared with a literal or a parameter, which
+   * each alternative may repeat.
+   */
+  private static boolean distributable(BoundExpression value, BoundExpression other) {
+    if (!(value instanceof CaseExpression string)
+        || string.type().id() != LogicalTypeId.STRING
+        || string.alternatives().size() > MAX_DISTRIBUTED_ALTERNATIVES
+        || !(other instanceof LiteralExpression || other instanceof ParameterExpression)) {
+      return false;
+    }
+    for (CaseExpression.Alternative alternative : string.alternatives()) {
+      if (alternative.then().type().id() != LogicalTypeId.STRING) {
+        return false;
+      }
+    }
+    return string.elseExpression().type().id() == LogicalTypeId.STRING;
+  }
+
+  /**
+   * {@code comparison} over {@code result} in place of its {@code CASE} operand at {@code side}.
+   */
+  private static ScalarFunctionExpression compareResult(
+      ScalarFunctionExpression comparison,
+      int side,
+      BoundExpression result,
+      BoundExpression other) {
+    return new ScalarFunctionExpression(
+        comparison.expressionType(),
+        comparison.overload(),
+        side == 0 ? List.of(result, other) : List.of(other, result),
+        LogicalType.BOOL,
+        result.nullable() || other.nullable(),
+        null,
+        comparison.span());
   }
 
   /**
@@ -1524,10 +1606,12 @@ final class ExpressionBinder {
    * %} keep native's result types. {@code /}, whose native overload is commented out, gives Spark's
    * quotient type: {@code DECIMAL(i + s, s)} for {@code i = p1 - s1 + s2} and {@code s = max(6, s1
    * + p2 + 1)}, or past precision 38 {@code DECIMAL(38, max(38 - i, min(s, 6)))}. {@code +}, {@code
-   * -}, {@code %} and {@code NEGATE} cast their operands to the result type, {@code /} widens them
-   * to {@code DECIMAL(38, s)}, and {@code *} keeps them. A unary overload keeps the operand's type
-   * ({@code NEGATE}, {@code ABS}), except decimal {@code FLOOR} and {@code CEIL}, which give scale
-   * 0. Fills {@code parameterTypes} and returns the result type.
+   * -} and {@code NEGATE} cast their operands to the result type, {@code /} widens them to {@code
+   * DECIMAL(38, s)}, {@code %} casts them to the result type when both have its integer digits and
+   * widens them as {@code /} does otherwise, where native casts them to the result type and fails
+   * for the operand with more integer digits, and {@code *} keeps them. A unary overload keeps the
+   * operand's type ({@code NEGATE}, {@code ABS}), except decimal {@code FLOOR} and {@code CEIL},
+   * which give scale 0. Fills {@code parameterTypes} and returns the result type.
    */
   private static LogicalType decimalArithmetic(
       FunctionOverload overload,
@@ -1588,8 +1672,16 @@ final class ExpressionBinder {
         result = LogicalType.decimal(p1 + p2 + 1, s1 + s2);
       }
     } else if (overload.scalarImplementation() == ScalarImplementation.MODULO) {
-      int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + Math.max(s1, s2));
-      result = LogicalType.decimal(precision, Math.min(precision, Math.max(s1, s2)));
+      int scale = Math.max(s1, s2);
+      int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + scale);
+      result = LogicalType.decimal(precision, Math.min(precision, scale));
+      if (p1 - s1 != p2 - s2 || p1 - s1 + scale > limit) {
+        // Native casts the operands to the result type, which fails for an operand with more
+        // integer digits than the remainder; widened, they take the DECIMAL_MODULO kernels.
+        parameterTypes.add(LogicalType.decimal(limit, s1));
+        parameterTypes.add(LogicalType.decimal(limit, s2));
+        return result;
+      }
     } else if (overload.scalarImplementation() == ScalarImplementation.DIVIDE) {
       // Spark's quotient type with precision loss allowed (SQL Server's), over operands widened
       // to DECIMAL(38, s) so that one definition per result width divides them.

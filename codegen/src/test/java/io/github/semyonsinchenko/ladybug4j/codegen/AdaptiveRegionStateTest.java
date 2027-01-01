@@ -143,6 +143,35 @@ class AdaptiveRegionStateTest {
     };
   }
 
+  /** An input of one morsel of {@code batches} batches whose rows all pass {@code x > 5}. */
+  private static OperatorLocalState oneMorsel(
+      RegionHarness.Bench bench, int batches, java.util.function.IntConsumer beforeBatch) {
+    return new OperatorLocalState() {
+      private int pull;
+
+      @Override
+      public boolean getNextTuple() {
+        if (pull == batches) {
+          return false;
+        }
+        beforeBatch.accept(pull);
+        if (pull == 0) {
+          bench.claimMorsel();
+        }
+        ValueVector values = bench.worker().chunk(0).vector(0);
+        for (int row = 0; row < 2048; row++) {
+          values.setLong(row, 10L);
+        }
+        bench.reselect();
+        pull++;
+        return true;
+      }
+
+      @Override
+      public void close() {}
+    };
+  }
+
   private static ExpressionStageRegion passingFilter() {
     return region(
         filter(
@@ -231,6 +260,53 @@ class AdaptiveRegionStateTest {
     assertTrue(runs > 0 && runs <= 4 * 64, "one quantum per boundary: " + runs);
     long share = warmUpRunsOfFourMorsels(adaptive());
     assertTrue(share > 4 * 64, "quanta until warm or the share is spent: " + share);
+  }
+
+  /**
+   * A class published while a long morsel runs interpreted is warmed at the warm-up points inside
+   * the morsel; the morsel itself stays interpreted.
+   */
+  @Test
+  void aClassPublishedInsideALongMorselIsWarmedWithinIt() {
+    ExpressionStageRegion region = passingFilter();
+    CodegenOptions options = adaptive();
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      adaptive.demand().addNanos(1_000_000_000_000L);
+      int batches = HandOffTap.WARM_POINT_BATCHES + 2;
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state =
+          stage.createLocalState(
+              bench.worker(),
+              oneMorsel(
+                  bench,
+                  batches,
+                  pull -> {
+                    if (pull == 1) {
+                      adaptive.finished(outcome(compiled), 0, StageCache.Status.MISS);
+                    }
+                  }));
+      try {
+        int produced = 0;
+        while (state.getNextTuple()) {
+          produced++;
+        }
+        var profile = bench.worker().profile();
+        assertEquals(batches, produced);
+        assertEquals(0, profile.get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+        assertTrue(profile.get(QueryProfile.Metric.WARMUP_RUNS, 1) > 0, "warmed inside the morsel");
+      } finally {
+        state.close();
+      }
+    }
   }
 
   /** A warm stage that measures slower than the interpreter hands the next morsel back. */

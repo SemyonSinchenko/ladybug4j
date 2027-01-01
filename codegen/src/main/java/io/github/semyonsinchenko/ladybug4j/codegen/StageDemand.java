@@ -158,6 +158,18 @@ final class StageDemand {
       return warm;
     }
 
+    /**
+     * Whether the class passed C2's thresholds and its warm-up runs and only waits, at clock time
+     * {@code now}, for the compile margin: C2 has queued the stage's methods, and evaluations
+     * before the margin passes buy nothing but foreground time.
+     */
+    synchronized boolean waitsForCompile(long now) {
+      return !warm
+          && thresholdReachedAt >= 0
+          && warmRuns >= WARM_RUNS
+          && now - thresholdReachedAt < WARM_COMPILE_NANOS;
+    }
+
     private static long saturatedAdd(long a, long b) {
       long sum = a + b;
       return sum < 0 ? Long.MAX_VALUE : sum;

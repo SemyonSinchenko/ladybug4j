@@ -5,7 +5,8 @@ Status: draft stub, from change 415 (2026-12-31) and, for LSQB q3, split from ch
 q8) and 505 (q3 under moments, with or without closure samples): both are the LSQB losses that keep
 `DegreeMomentEstimates` opt-in after the maintainer's request of 2026-12-31 to turn the moment rules
 on, both are correlation errors that independence estimates cannot see, and both are answered by
-sampling the pattern before the condition. Contains a decision for the maintainer (part B).
+sampling the pattern before the condition. Part B decided by the maintainer on 2027-01-01: moments
+become a default only together with `ClosureSampleEstimates`.
 
 ## Why
 
@@ -61,10 +62,9 @@ the faster plan.
 
 ## What Changes (candidate)
 
-1. Maintainer decision (B): moments become a default only together with `ClosureSampleEstimates`
-   (measure that pair, and the pair with `NegatedEdgeDensity`, on LDBC, LSQB and the shapes), or
-   moments alone must not pick the q3 plan (then a cycle-through-a-shared-node correlation estimate
-   is needed, which is what closure samples are).
+1. Decided (B, maintainer, 2027-01-01): `DegreeMomentEstimates` becomes a default only together
+   with `ClosureSampleEstimates`; measure that pair, and the pair with `NegatedEdgeDensity`, on
+   LDBC, LSQB and the shapes. Moments alone are not required to avoid the q3 plan.
 2. For q8 (A): first attribute the remaining 1.11x (profile the moments-and-density plan against
    the default), so the sample is built only if the share is the cause. If it is: sample the negated
    edge's share over the pattern before it, as `ClosureSampleEstimates` samples cycles (a bounded

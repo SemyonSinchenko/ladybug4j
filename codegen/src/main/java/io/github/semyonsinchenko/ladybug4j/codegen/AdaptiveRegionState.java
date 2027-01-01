@@ -260,7 +260,8 @@ final class AdaptiveRegionState implements OperatorLocalState {
     if (published == null || verify() || demand.warm()) {
       return;
     }
-    if (demand.warmNanos() > WARM_SHARE * demand.nanos()) {
+    if (demand.warmNanos() > WARM_SHARE * demand.nanos()
+        || demand.waitsForCompile(clock.getAsLong())) {
       return;
     }
     long rows = inputRows();
@@ -272,10 +273,12 @@ final class AdaptiveRegionState implements OperatorLocalState {
     }
     boolean more = warmUpQuantum(demand, rows);
     // Under the share rule the boundary keeps warming while the key's share allows: interpreted
-    // time of earlier executions buys warm-up quanta now.
+    // time of earlier executions buys warm-up quanta now. Once C2 has queued the class, it only
+    // waits for the compile: a later warm-up point checks whether its time per row settled.
     while (more
         && options.warmUp().spendsShare()
-        && demand.warmNanos() <= WARM_SHARE * demand.nanos()) {
+        && demand.warmNanos() <= WARM_SHARE * demand.nanos()
+        && !demand.waitsForCompile(clock.getAsLong())) {
       more = warmUpQuantum(demand, rows);
     }
   }

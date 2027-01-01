@@ -139,10 +139,11 @@ public final class AggregateDefinitions {
   /**
    * The sum word of a compensated {@code double} sum plus {@code term}; {@link
    * #compensatedCompensation} gives the compensation word of the same step, computed from the words
-   * before it.
+   * before it. A NaN sum stays that NaN, quieted, whatever the term, as native's {@code sum +=
+   * term} keeps its left NaN on x86-64; Java's order of the addition depends on the JIT tier.
    */
   public static double compensatedSum(double sum, double compensation, double term) {
-    return sum + term;
+    return sum != sum ? sum + sum : sum + term;
   }
 
   /**

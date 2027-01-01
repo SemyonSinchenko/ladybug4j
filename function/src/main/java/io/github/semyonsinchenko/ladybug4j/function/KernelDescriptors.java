@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.model.NullRule;
@@ -1796,6 +1797,18 @@ public final class KernelDescriptors {
               constants,
               source));
     }
+    // Remainders of operands widened to 128 bits, one kernel per result width.
+    for (PhysicalTypeId result : DECIMAL_WIDTHS) {
+      table.add(
+          decimalDescriptor(
+              ScalarImplementation.DECIMAL_MODULO,
+              "moduloDecimal128To" + decimalBits(result),
+              List.of(PhysicalTypeId.INT128, PhysicalTypeId.INT128),
+              result,
+              ErrorBehavior.RUNTIME,
+              List.of(KernelConstant.SCALE_DIFFERENCE),
+              source));
+    }
     // Products capped at precision 38: one narrow and one 128-bit operand,
     // checked against the result bound.
     for (PhysicalTypeId narrow :
@@ -1838,6 +1851,10 @@ public final class KernelDescriptors {
               new ArrayList<>(factor(from == PhysicalTypeId.INT128 || to == PhysicalTypeId.INT128));
           constants.addAll(bound(to));
           constants.add(KernelConstant.SOURCE_SCALE);
+          if (rescale == ScalarImplementation.DECIMAL_DOWNSCALE) {
+            constants.addAll(
+                factorReciprocal(from == PhysicalTypeId.INT128 || to == PhysicalTypeId.INT128));
+          }
           table.add(
               decimalDescriptor(
                   rescale,
@@ -1864,7 +1881,9 @@ public final class KernelDescriptors {
                 List.of(from),
                 to,
                 fails ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
-                factor(from == PhysicalTypeId.INT128),
+                FLOATING.contains(to)
+                    ? factor(from == PhysicalTypeId.INT128)
+                    : dividingFactor(from == PhysicalTypeId.INT128),
                 from == PhysicalTypeId.INT128 && to == PhysicalTypeId.UINT128 ? 2 : 1,
                 castSource));
       }
@@ -1977,6 +1996,24 @@ public final class KernelDescriptors {
     return result == PhysicalTypeId.INT128
         ? List.of(KernelConstant.BOUND_LOW, KernelConstant.BOUND_HIGH)
         : List.of(KernelConstant.BOUND);
+  }
+
+  /**
+   * The reciprocal of the factor a definition divides by, after its other constants: a one-word
+   * computation's {@code DivisorMagic} magic number and shift, a two-word one's {@code
+   * int128Reciprocal} and shift.
+   */
+  private static List<KernelConstant> factorReciprocal(boolean wide) {
+    return wide
+        ? List.of(KernelConstant.FACTOR_RECIPROCAL, KernelConstant.FACTOR_RECIPROCAL_SHIFT)
+        : List.of(KernelConstant.FACTOR_MAGIC, KernelConstant.FACTOR_SHIFT);
+  }
+
+  /** The factor of a definition that only divides by it, followed by its reciprocal. */
+  private static List<KernelConstant> dividingFactor(boolean wide) {
+    List<KernelConstant> constants = new ArrayList<>(factor(wide));
+    constants.addAll(factorReciprocal(wide));
+    return constants;
   }
 
   private static List<KernelConstant> factor(boolean wide) {
@@ -2111,6 +2148,11 @@ public final class KernelDescriptors {
               : ScalarImplementation.DECIMAL_MULTIPLY;
     } else if (decimalOutput && implementation == ScalarImplementation.DIVIDE) {
       refined = ScalarImplementation.DECIMAL_DIVIDE;
+    } else if (decimalOutput
+        && implementation == ScalarImplementation.MODULO
+        && !(inputs.get(0).equals(output) && inputs.get(1).equals(output))) {
+      // Operands of the result type take the integer remainder of their physical type.
+      refined = ScalarImplementation.DECIMAL_MODULO;
     } else if (decimalInput && implementation == ScalarImplementation.CAST_TO_DECIMAL) {
       refined =
           scale(output) >= scale(inputs.getFirst())
@@ -2182,8 +2224,23 @@ public final class KernelDescriptors {
             case FACTOR -> Int128Math.pow10Low(factorExponent(descriptor, source, result));
             case FACTOR_LOW -> Int128Math.pow10Low(factorExponent(descriptor, source, result));
             case FACTOR_HIGH -> Int128Math.pow10High(factorExponent(descriptor, source, result));
+            case FACTOR_MAGIC ->
+                DivisorMagic.magic(Int128Math.pow10Low(factorExponent(descriptor, source, result)));
+            case FACTOR_SHIFT ->
+                DivisorMagic.shift(Int128Math.pow10Low(factorExponent(descriptor, source, result)));
+            case FACTOR_RECIPROCAL -> {
+              int exponent = factorExponent(descriptor, source, result);
+              yield DivisorMagic.int128Reciprocal(
+                  Int128Math.pow10Low(exponent), Int128Math.pow10High(exponent));
+            }
+            case FACTOR_RECIPROCAL_SHIFT -> {
+              int exponent = factorExponent(descriptor, source, result);
+              yield DivisorMagic.int128Shift(
+                  Int128Math.pow10Low(exponent), Int128Math.pow10High(exponent));
+            }
             case SOURCE_SCALE -> scale(source);
             case EXPONENT -> scale(result) - scale(inputs.get(0)) + scale(inputs.get(1));
+            case SCALE_DIFFERENCE -> scale(inputs.get(1)) - scale(inputs.get(0));
             case LEFT_FACTOR_LOW -> Int128Math.pow10Low(scaleGap(inputs.get(1), inputs.get(0)));
             case LEFT_FACTOR_HIGH -> Int128Math.pow10High(scaleGap(inputs.get(1), inputs.get(0)));
             case RIGHT_FACTOR_LOW -> Int128Math.pow10Low(scaleGap(inputs.get(0), inputs.get(1)));
@@ -3284,7 +3341,7 @@ public final class KernelDescriptors {
                 List.of(width),
                 width,
                 ErrorBehavior.NEVER,
-                factor(width == PhysicalTypeId.INT128),
+                dividingFactor(width == PhysicalTypeId.INT128),
                 "src/function/vector_arithmetic_functions.cpp"));
       }
     }
@@ -3344,12 +3401,18 @@ public final class KernelDescriptors {
             "has no operand, so no row domain; the binder folds every call to a constant",
             source,
             List.of()));
+    // Version 2: two NaN operands give the right one's NaN, as glibc's atan2 does.
     table.add(
-        math(
+        descriptor(
             ScalarImplementation.ATAN2,
-            "atan2Double",
+            new KernelMethod("MathDefinitions", "atan2Double"),
             List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.DOUBLE),
             PhysicalTypeId.DOUBLE,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.SCALAR_ONLY,
+            2,
+            2,
             source));
     table.add(
         math(
@@ -3737,6 +3800,7 @@ public final class KernelDescriptors {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
