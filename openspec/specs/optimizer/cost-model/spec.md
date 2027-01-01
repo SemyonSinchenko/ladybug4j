@@ -202,7 +202,11 @@ The statistics snapshot collected for a statement SHALL cover every node table a
 - **THEN** the snapshot contains the `knows` relationship statistics, read once per stored direction
 
 ### Requirement: Intersection candidates
-Cost-based enumeration SHALL plan each exact level's intersections before its inner joins. An intersection whose build rooted at its bound node is not retained for the one-relationship subgraph SHALL plan that build, when the relationship's scan directions allow it.
+Cost-based enumeration SHALL plan each exact level's intersections before its inner joins. An intersection whose build rooted at its bound node is not retained for the one-relationship subgraph SHALL plan that build, when the relationship's scan directions allow it. An intersection SHALL list its builds, each with its key, ordered by the key's variable name and then by the build's join encoding, not by the order the query writes its patterns in.
+
+#### Scenario: Intersection builds do not follow pattern order
+- **WHEN** benchmark query q30 is optimized with the statistics of a seeded graph, once as written and once with the comma-separated patterns of its first `MATCH` reversed
+- **THEN** both plans have the same join encoding and return the same rows
 
 #### Scenario: A directed triangle closes through an intersection
 - **WHEN** the directed triangle `(a)-[:knows]->(b)-[:knows]->(c)-[:knows]->(a)` is enumerated with a cost model and fixture statistics, where each one-relationship subgraph retains one scan direction

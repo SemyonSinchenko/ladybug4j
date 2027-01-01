@@ -3318,3 +3318,16 @@ an often-empty list sits among unflat extensions of one flat node (q4, bi05) and
 discount tips a join shape (bi06). Reopen with a joint non-empty statistic (pairs of directions) or
 a cost model that prices bi06's Post-first probe; then the rule may fold into
 `DegreeMomentEstimates`.
+
+### 501 — the measured scan predicate order's bookkeeping on types-medium (2027-01-01)
+
+Probe, not a gate: AWS c7i.4xlarge, cpuidle C1E/C6 off, types-medium (10M nodes, built on the host), 4 rounds interleaved, warm windows 10-40 s warm-up and 3-40 s measure, 1 worker on CPUs 2-3 and 8 workers on 2-9. One jar of the tree after 411-9's archived version (decode time per column, fastest timed call per flush window); "off" is the same jar with a scratch system property that never creates the statement's measured order (no timing, counting or flush; the planned order), the closest same-tree stand-in for the base on queries whose order never switches. Checksums equal in every cell. Warm medians on/off:
+
+| Query | adaptive t1 | interpreted t1 | adaptive t8 | twin/on adaptive t1 |
+|---|---|---|---|---|
+| u64-expr | 0.999 (209.1 ms) | 0.992 | 1.019 (27.1 ms) | 1.000 |
+| i64-expr | 0.931 | 0.983 | 0.951 | 1.004 |
+| i8-expr | 0.980 | 0.969 | 0.944 | 0.981 |
+| u32-expr | 0.976 | 0.971 | 1.024 (17.7 ms) | 1.010 |
+
+u64-expr's 1.02-1.05x of the 411-9 gate (first version, against the base tree) does not reproduce in the archived version at 1 worker; at 8 workers its rounds overlap (on 26.6-27.6 ms, off 24.7-26.7 ms) and no twin was run there. Laptop check (i5-1335U, types-small, interpreted, 1 worker, 3 forks): u64-expr on/off 1.009, twin 0.995. Re-open with a gate that shows a loss beyond a HEAD-vs-HEAD twin at 8 workers.

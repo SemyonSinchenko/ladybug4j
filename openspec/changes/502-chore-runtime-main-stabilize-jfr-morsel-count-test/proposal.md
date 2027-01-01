@@ -34,3 +34,10 @@ never raise the budget.
 with "AggregateFunction::countStarsInArea reached C2" and passed 2 of 2 runs alone; 494 touches no
 aggregate or loop code. Candidate: the test's C2 observation depends on how long the JVM runs the
 loop under host load; bound what it counts, not when C2 arrives.
+
+## Also seen (gate of 504, 2027-01-01)
+
+Under host load (laptop load average 6-13) the test failed in `slowCheck` and then 6 times in a row
+alone with the same counts (`OperatorMorsel` 42 against 37, `Morsel` 9 against 8), passed 4 of 4 on
+a copy of the tree without 504 at the same time, then passed 3 of 3 on both trees interleaved. The
+two trees plan the test's query identically, so the streak was scheduling, not the change.

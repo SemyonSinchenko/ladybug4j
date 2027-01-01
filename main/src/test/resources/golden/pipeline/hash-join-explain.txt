@@ -21,28 +21,28 @@ PIPELINE 1 source=#0 sink=#8 dependsOn=[0]
 PHYSICAL PLAN: 25 operators, 6 pipelines, columns=[a.ID, b.ID, o.ID]
 PIPELINE 0 source=#8 sink=#12 dependsOn=[] capacity=1024
   #12 RESULT_COLLECTOR accumulate columns=[_2_b._ID, _2_b.ID, _6_o._ID] payloads=[0:0, 0:1, 1:0] factorized flat=[0, 1] lists=[[2]]
-  #11 SEMI_MASKER key=b._ID at 0:0 tables=[3] targets=[6] targetType=SCAN_NODE sip=PROBE_TO_BUILD
-  #10 SEMI_MASKER key=o._ID at 1:0 tables=[2] targets=[4] targetType=SCAN_NODE sip=PROBE_TO_BUILD
+  #11 SEMI_MASKER key=o._ID at 1:0 tables=[2] targets=[6] targetType=SCAN_NODE sip=PROBE_TO_BUILD
+  #10 SEMI_MASKER key=b._ID at 0:0 tables=[3] targets=[4] targetType=SCAN_NODE sip=PROBE_TO_BUILD
   #9 SCAN_REL_TABLE rel= direction=FWD scans=[workAt:fwd[0]] bound=0:0 flatBound out=chunk 1
   #8 SCAN_NODE_TABLE tables=[Person] alias=b columns=[-1, 0] pushedPredicates=0 out=chunk 0
   chunk 0 flat [_2_b._ID, _2_b.ID]
   chunk 1 unflat [_6_o._ID]
 PIPELINE 1 source=#6 sink=#16 dependsOn=[0] capacity=1024
-  #16 INTERSECT_BUILD keys=[b._ID] at [0:0] payloads=[] at [] lists=[[1:0]] sorted=0 intersect=#17
-  #7 SCAN_REL_TABLE rel= direction=BWD scans=[knows:bwd[0]] bound=0:0 flatBound out=chunk 1
-  #6 SCAN_NODE_TABLE tables=[Person] alias=b columns=[-1] pushedPredicates=0 out=chunk 0 maskedBy=[11]
-  chunk 0 flat [_2_b._ID]
+  #16 INTERSECT_BUILD keys=[o._ID] at [0:0] payloads=[] at [] lists=[[1:0]] sorted=0 intersect=#17
+  #7 SCAN_REL_TABLE rel= direction=BWD scans=[workAt:bwd[0]] bound=0:0 flatBound out=chunk 1
+  #6 SCAN_NODE_TABLE tables=[Organisation] alias=o columns=[-1] pushedPredicates=0 out=chunk 0 maskedBy=[11]
+  chunk 0 flat [_6_o._ID]
   chunk 1 unflat [_0_a._ID]
 PIPELINE 2 source=#4 sink=#15 dependsOn=[0] capacity=1024
-  #15 INTERSECT_BUILD keys=[o._ID] at [0:0] payloads=[] at [] lists=[[1:0]] sorted=0 intersect=#17
-  #5 SCAN_REL_TABLE rel= direction=BWD scans=[workAt:bwd[0]] bound=0:0 flatBound out=chunk 1
-  #4 SCAN_NODE_TABLE tables=[Organisation] alias=o columns=[-1] pushedPredicates=0 out=chunk 0 maskedBy=[10]
-  chunk 0 flat [_6_o._ID]
+  #15 INTERSECT_BUILD keys=[b._ID] at [0:0] payloads=[] at [] lists=[[1:0]] sorted=0 intersect=#17
+  #5 SCAN_REL_TABLE rel= direction=BWD scans=[knows:bwd[0]] bound=0:0 flatBound out=chunk 1
+  #4 SCAN_NODE_TABLE tables=[Person] alias=b columns=[-1] pushedPredicates=0 out=chunk 0 maskedBy=[10]
+  chunk 0 flat [_2_b._ID]
   chunk 1 unflat [_0_a._ID]
 PIPELINE 3 source=#13 sink=#19 dependsOn=[1, 2, 0]
   #19 HASH_JOIN_BUILD keys=[a._ID] at [2:0] payloads=[b._ID, b.ID, o._ID] at [0:0, 0:1, 1:0] lists=[] probe=#20
   #18 SEMI_MASKER key=a._ID at 2:0 tables=[3] targets=[2] targetType=SCAN_NODE sip=BUILD_TO_PROBE
-  #17 INTERSECT a._ID -> [2:0] keys=[o._ID at [1:0], b._ID at [0:0]] builds=[#15, #16] sip=PROBE_TO_BUILD
+  #17 INTERSECT a._ID -> [2:0] keys=[b._ID at [0:0], o._ID at [1:0]] builds=[#15, #16] sip=PROBE_TO_BUILD
   #14 FLATTEN chunk 1
   #13 TABLE_FUNCTION_CALL accumulated table of #12 columns=[_2_b._ID, _2_b.ID, _6_o._ID] out=chunks [0, 0, 1] one tuple per batch
   chunk 0 single-state [_2_b._ID, _2_b.ID]

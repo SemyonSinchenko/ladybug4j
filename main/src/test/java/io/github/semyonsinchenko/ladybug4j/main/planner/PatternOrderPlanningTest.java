@@ -35,11 +35,11 @@ class PatternOrderPlanningTest {
 
   /**
    * Queries whose reversed patterns still plan differently on the seeded test graph, for reasons
-   * other than labels: equal-cost plans whose tie the text order breaks (q07, q19, q24, q30) and
-   * enumerations that keep different candidates (q18, q28). Draft 503 owns them; each fix removes
-   * its queries, and a listed query that plans alike fails, so the list only shrinks.
+   * other than labels: equal-cost plans whose tie the enumeration order breaks (q07, q19, q24, q28)
+   * and an equal-cost hash join the subgraph's maximum cost gates out in one order only (q18). Each
+   * fix removes its queries, and a listed query that plans alike fails, so the list only shrinks.
    */
-  private static final Set<Integer> ORDER_SENSITIVE = Set.of(7, 18, 19, 24, 28, 30);
+  private static final Set<Integer> ORDER_SENSITIVE = Set.of(7, 18, 19, 24, 28);
 
   /** {@code query} with the comma-separated patterns of its first {@code MATCH} reversed. */
   private static Optional<String> reversedPatterns(String query) {

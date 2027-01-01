@@ -26,8 +26,8 @@ import org.junit.jupiter.api.TestFactory;
 /**
  * The projection push-down requirement on intermediate projections: each benchmark query with a
  * {@code WITH *} before its {@code RETURN} join-orders as the original, reads the same properties
- * in its scans and extensions, projects below its result no property the original does not, and
- * returns the original's rows.
+ * in its scans and extensions, projects below its result no property and no relationship ID the
+ * original does not, and returns the original's rows.
  */
 class WithStarPlanningTest {
 
@@ -60,8 +60,8 @@ class WithStarPlanningTest {
                           readProperties(originalPlan.root()),
                           readProperties(variantPlan.root()),
                           label);
-                      Set<String> projected = projectedProperties(variantPlan.root());
-                      projected.removeAll(projectedProperties(originalPlan.root()));
+                      Set<String> projected = projectedColumns(variantPlan.root());
+                      projected.removeAll(projectedColumns(originalPlan.root()));
                       assertEquals(Set.of(), projected, label);
                       PlanEquivalenceTest.assertSameResult(
                           lastPart(original).projectionBody(),
@@ -86,20 +86,37 @@ class WithStarPlanningTest {
     return result;
   }
 
-  /** The non-ID properties projections list. */
-  private static Set<String> projectedProperties(LogicalOperator operator) {
+  /** The non-ID properties and the relationship IDs projections list. */
+  private static Set<String> projectedColumns(LogicalOperator root) {
+    Set<String> rels = new TreeSet<>();
+    extendedRels(root, rels);
     Set<String> result = new TreeSet<>();
+    projectedColumns(root, rels, result);
+    return result;
+  }
+
+  private static void projectedColumns(
+      LogicalOperator operator, Set<String> rels, Set<String> result) {
     if (operator instanceof Projection projection) {
       for (BoundExpression expression : projection.expressions()) {
-        if (expression instanceof PropertyExpression property && !property.isInternalId()) {
+        if (expression instanceof PropertyExpression property
+            && (!property.isInternalId() || rels.contains(property.variableUniqueName()))) {
           result.add(property.uniqueName());
         }
       }
     }
     for (LogicalOperator child : operator.children()) {
-      result.addAll(projectedProperties(child));
+      projectedColumns(child, rels, result);
     }
-    return result;
+  }
+
+  private static void extendedRels(LogicalOperator operator, Set<String> rels) {
+    if (operator instanceof Extend extend) {
+      rels.add(extend.rel().uniqueName());
+    }
+    for (LogicalOperator child : operator.children()) {
+      extendedRels(child, rels);
+    }
   }
 
   private static LogicalPlan optimize(BoundStatement statement, PlannerStatistics statistics) {
