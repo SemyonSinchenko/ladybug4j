@@ -141,6 +141,12 @@ public final class RelTableScanState implements RelTableScan {
   // its in-range positions are the window's positions [rangeCursor, rangeCount).
   private final TemporalAdjacencyWindow window;
   private boolean rangedParent;
+  // Whether scan predicates run before the neighbor IDs are decoded: a row filter none of whose
+  // stages reads the neighbor slot. In a batch whose group keeps every row (no row versions, no
+  // neighbor mask), the expansion then records only data rows, and the neighbor IDs of the rows
+  // the predicates keep decode afterwards, so dropped rows never decode their neighbor.
+  private final boolean defersNeighbors;
+  private boolean batchDefersNeighbors;
   private int rangeCursor;
   private int rangeCount;
   private int[] keptScratch;
@@ -239,6 +245,7 @@ public final class RelTableScanState implements RelTableScan {
       streams += layouts.get(i) == null ? 0 : NodeGroupScanState.streams(layouts.get(i));
     }
     this.neighborSlot = slot;
+    this.defersNeighbors = slot >= 0 && rowFilter != null && readsNoSlot(rowFilter, slot);
     int capacity = Math.max(PagePins.DEFAULT_CAPACITY, 4 * streams);
     this.frames = new PagePins(cache, capacity, metrics);
     try {
@@ -247,6 +254,15 @@ public final class RelTableScanState implements RelTableScan {
       frames.close();
       throw failure;
     }
+  }
+
+  private static boolean readsNoSlot(ScanRowFilter rowFilter, int slot) {
+    for (int stage = 0; stage < rowFilter.stages(); stage++) {
+      if (rowFilter.reads(stage, slot)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -615,6 +631,9 @@ public final class RelTableScanState implements RelTableScan {
         output.reset(0);
         expand(output);
       }
+      if (batchDefersNeighbors) {
+        decodeDeferredNeighbors(output);
+      }
       if (childCount == 0 && parentCursor >= boundCount) {
         return -1;
       }
@@ -676,6 +695,7 @@ public final class RelTableScanState implements RelTableScan {
       // different groups' column sets. The cursor stays on the first parent of the next group.
       if (childCount == 0) {
         batchGroup = group;
+        batchDefersNeighbors = defersNeighbors && rowFilter.active() && keepsEveryRow(group);
       } else if (group != batchGroup) {
         break;
       }
@@ -852,6 +872,15 @@ public final class RelTableScanState implements RelTableScan {
    * semantics of visibility and neighbor masks, not a selection compaction).
    */
   private void expandRun(CsrGroup group, VectorView neighbors, long row0, int take) {
+    if (batchDefersNeighbors) {
+      final long[] rows = rowScratch;
+      final int first = childCount;
+      for (int i = 0; i < take; i++) {
+        rows[first + i] = row0 + i;
+      }
+      childCount = first + take;
+      return;
+    }
     Column neighbor = columns[neighborSlot];
     MemorySegment offsets = neighbors.idOffsets();
     MemorySegment tableIds = neighbors.tableIds();
@@ -1245,6 +1274,10 @@ public final class RelTableScanState implements RelTableScan {
       return;
     }
     System.arraycopy(stageOrigins, 0, keptScratch, 0, passing);
+    if (batchDefersNeighbors) {
+      compactDeferredRows(passing);
+      return;
+    }
     VectorView neighbors = output.vector(neighborSlot).openWriteView(0, childCount);
     MemorySegment offsets = neighbors.idOffsets();
     MemorySegment tableIds = neighbors.tableIds();
@@ -1273,6 +1306,53 @@ public final class RelTableScanState implements RelTableScan {
     }
     servedCount = served;
     childCount = written;
+  }
+
+  /**
+   * The final compaction of {@link #applyRowFilter} while the neighbor IDs are deferred: only the
+   * data rows and the served parents' prefix offsets move.
+   */
+  private void compactDeferredRows(int passing) {
+    int next = 0;
+    int written = 0;
+    int served = 0;
+    for (int parent = 0; parent < servedCount; parent++) {
+      long end = prefixOffsets[parent + 1];
+      int first = written;
+      while (next < passing && keptScratch[next] < end) {
+        rowScratch[written++] = rowScratch[keptScratch[next++]];
+      }
+      if (written > first) {
+        servedParents[served] = servedParents[parent];
+        prefixOffsets[served + 1] = written;
+        served++;
+      }
+    }
+    servedCount = served;
+    childCount = written;
+  }
+
+  /**
+   * Decodes the neighbor IDs of the batch's kept data rows {@code rowScratch[0, childCount)} into
+   * the neighbor vector and validates them, as the expansion does for rows it decodes directly.
+   */
+  private void decodeDeferredNeighbors(DataChunk output) {
+    batchDefersNeighbors = false;
+    if (childCount == 0) {
+      return;
+    }
+    ValueVector vector = output.vector(neighborSlot);
+    columns[neighborSlot].scan(rowScratch, childCount, vector);
+    VectorView neighbors = vector.openWriteView(0, childCount);
+    MemorySegment offsets = neighbors.idOffsets();
+    long base = neighbors.base();
+    final long rowLimit = neighborRowCount;
+    for (int i = 0; i < childCount; i++) {
+      long neighborOffset = offsets.get(NativeLayouts.LE_LONG, (base + i) << 3);
+      if (neighborOffset < 0 || neighborOffset >= rowLimit) {
+        throw neighborOutOfRange(columnsGroup, rowScratch[i], neighborOffset);
+      }
+    }
   }
 
   /**
@@ -1421,6 +1501,7 @@ public final class RelTableScanState implements RelTableScan {
           chunk.segments().get(0).dataType(),
           chunk,
           frames,
+          scratch,
           group.numRows(),
           metrics,
           columnId == 0 ? data.neighborTableId() : data.relTableId(),

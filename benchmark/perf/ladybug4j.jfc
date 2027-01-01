@@ -24,6 +24,11 @@
     <setting name="stackTrace">false</setting>
   </event>
 
+  <event name="ladybug4j.StageMethod">
+    <setting name="enabled">true</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
   <event name="ladybug4j.PipelineTask">
     <setting name="enabled">true</setting>
     <setting name="threshold">0 ms</setting>

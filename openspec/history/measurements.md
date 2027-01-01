@@ -3164,6 +3164,69 @@ AWS c7i.4xlarge host C, cpuidle C1E/C6 off; base = `ee405bb9` (411-17, 444). Col
 | LSQB SF1, head / base (twin) | 0.999 (0.987) | |
 | LDBC SF1, head / base, 1 round | 1.004 | |
 
+### 411-2 — split of stage methods to the method size (2027-01-01)
+
+AWS c7i.4xlarge host C, cpuidle C1E/C6 off, JDK 25.0.4, 1 worker on CPUs 2,3, matrix kit (warm-up 10-12 s, 10
+runs, 3-4 s measured, 3 rounds; median of the round medians, ms). Base: the tree without this change (411-8 and
+411-13 included), head: this change, twin: head again (noise cell); `s2500`: head with a split size of 2,500
+bytes; interpreted: base in interpreted mode. Workloads: `split` (the filter ladder `flt-k<k>` =
+`MATCH (n:T) WHERE (t1 + ... + tk) % 3 = 0 RETURN count(*)`, and 411-13's fused `sum-k014`/`sum-k016`, over
+types-small), `compute` (411-13's LDBC-shaped cold set over LDBC SF1). Checksums equal in every cell.
+
+| query | interpreted | base eager | head eager | s2500 eager | base adaptive | head adaptive |
+|---|---|---|---|---|---|---|
+| flt-k008 | 36.48 | 26.63 | 26.66 | 40.05 | 27.43 | 27.26 |
+| flt-k012 | 48.18 | 43.71 | 44.00 | 51.61 | 43.96 | 43.49 |
+| flt-k016 | 58.36 | 117.62 | 57.46 | 65.19 | 58.74 | 58.11 |
+| flt-k020 | 69.90 | 166.76 | 69.23 | 83.37 | 70.51 | 69.77 |
+| flt-k024 | 80.99 | 286.17 | 137.01 | 94.68 | 81.75 | 81.10 |
+| flt-k032 | 106.18 | 106.65 (fallback) | 190.31 | 117.10 | 106.48 | 107.11 |
+| flt-k048 | 159.93 | 160.14 (fallback) | 330.26 | 164.25 | 158.45 | 161.62 |
+| sum-k014 | 46.69 | 36.54 | 36.40 | 36.34 | 37.19 | 37.32 |
+| sum-k016 | 52.43 | 73.07 | 73.28 | 72.51 | 73.28 | 73.37 |
+| b1-bool-knows | 191.73 | 122.63 | 117.69 | 115.71 | 125.32 | 117.96 |
+| b3-bool-work | 215.03 | 105.17 | 107.42 | 96.40 | 105.11 | 105.35 |
+| m1-math-filter | 84.66 | 47.68 | 48.17 | 48.42 | 50.98 | 51.15 |
+| p2-sparse-1pct | 43.35 | 35.89 | 35.84 | 35.32 | 35.63 | 36.16 |
+
+Head twin against head 0.98-1.02 on every query. Base falls back to the interpreter on flt-k032 and flt-k048 (a method of 8,544 and 9,250 bytes with the set-bit loop).
+
+### 411-13 — stage method size against C2 time (2027-01-01)
+
+AWS c7i.4xlarge host C, cpuidle C1E/C6 off, JDK 25.0.4, 1 worker on CPUs 2,3, 4 cold forks per step and mode, cold run plus 200 timed runs. Query `MATCH (n:T) RETURN sum(t1 + ... + tk)` over types-small (1,000,000 nodes), `ti = CAST(n.<column> AS INT64) % (7 + i)` over seven integer columns; `reduce0` of the fused aggregate update. C2 = level-4 compile time of `reduce0` (range over forks); settled = median of the last 20 runs.
+
+| terms | bytes | C2 ms | C2 ms, OSR | first L4 end s, eager / adaptive | first / settled run ms, eager |
+|---|---|---|---|---|---|
+| 1 | 524 | 27-38 | 33-39 | 1.4 / 2.1 | 29 / 7.9 |
+| 4 | 1,487 | 58-63 | 56-80 | 1.6 / 2.3 | 50 / 20.2 |
+| 8 | 2,897 | 130-136 | 157-187 | 1.8 / 2.7 | 66 / 32.4 |
+| 12 | 4,197 | 144-154 | 197-330 | 1.8 / 2.8 | 63 / 38.3 |
+| 14 | 4,843 | 161-167 | 226-280 | 1.9 / 2.9 | 63 / 40.3 |
+| 16 | 5,524 | 263-273 | 314-364 | 2.0 / 3.1 | 98 / 77.4 |
+| 18 | 6,180 | 368-382 | 286-341 | 2.0 / 3.1 | 165 / 148.4 |
+| 20 | 6,828 | 2,673-2,763 | 2,148-2,294 | 4.0 / 5.0 | 1,043 / 206.8 |
+| 22 | 7,511 | 3,983-4,151 | 3,919-4,203 | 5.7 / 6.9 | 1,287 / 284.6 |
+
+Real stages, same session (3 cold forks, 40 runs): LDBC SF1 compute b1 `run0` 5,508 bytes 414-436 ms, b3 `run0` 3,930 bytes 211-239 ms; generated methods under 500 bytes median 2.4 ms, 500-1,000 bytes 17.8 ms, 1,000-2,000 bytes 54 ms.
+
+### 411-8 — predicates before neighbour IDs (2027-01-01)
+
+Audit (laptop container, JFR execution samples, 1 worker, one fork, warm; indicative): share of the extend's samples in the expansion (CSR headers, neighbour-ID decode, row bookkeeping) / bit-packed predicate decode / predicate evaluation, interpreted: a01 0.28 / 0.21 / 0.15, a02 0.26 / 0.15 / 0.25, a11 0.38 / 0.17 / 0.24, a12 0.39 / 0.20 / 0.17, a14 0.39 / 0.17 / 0.19, a15 0.21 / 0.21 / 0.28, fan-out `filter-10` d0001-d1024 0.31-0.43 / 0.04-0.10 / 0.09-0.28; a03 (half the rows kept) spends 0.62 on output decode instead.
+
+AWS g8a/g8b: c7i.4xlarge host C, cpuidle C1E/C6 off, warm windows 10-12 s warm-up and 3-4 s measure; base = `2ac0ce24`, head = base plus 411-8. Median of round medians, head/base; identical unordered checksums.
+
+| Cell | adaptive | interpreted |
+|---|---|---|
+| temporal-medium (9), 1 worker, 3 rounds | 0.886 | 0.896 |
+| a12 / a14 / a11 / a15 / a01 | 0.726 / 0.727 / 0.879 / 0.869 / 0.912 | 0.757 / 0.755 / 0.881 / 0.876 / 0.918 |
+| a02 / a03 / a06 / a08 | 0.951 / 1.002 / 0.994 / 0.969 | 0.968 / 0.983 / 0.995 / 0.969 |
+| fan-out `filter-10` d0001 / d0016 / d0256 / d1024, 1 worker | 0.974 / 0.945 / 0.921 / 0.918 | 0.976 / 0.967 / 0.957 / 0.938 |
+| fan-out `count` (no predicate; noise), 1 worker | 0.984-1.026 | 0.948-1.001 |
+| temporal-medium (9), 8 workers, 2 rounds | 0.875 | |
+| fan-out (8), 8 workers, 2 rounds | 0.959 | |
+| LDBC SF1 regression (30), 1 worker, 2 rounds | 0.980 (q22 1.082, q14 0.832) | |
+| LSQB SF1 (9), 1 worker, 2 rounds | 1.001 | |
+
 ### 411-9 — measured order of scan predicates (2026-12-31)
 
 Gate g9: AWS c7i.4xlarge host C, cpuidle C1E/C6 off, 4 rounds, warm windows 10-12 s warm-up and 3-4 s measure; base = `f8709fc5`, head = the first version of 411-9 (decode charged to the first stage, every timed call kept), twin = head. Geomean head/base; head/twin at 1 worker. The archived version (decode per column, fastest timed call per window) was not gated.

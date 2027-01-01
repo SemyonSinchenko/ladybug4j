@@ -31,3 +31,10 @@ vector flavours only once warm, and one kernel per operator.
 ## Capabilities
 
 expression/scalar-engine or codegen/kernel-emitter, decided after the measurement.
+
+## Input from 411-2 (2027-01-01)
+
+411-2's item 3 (one compare method per operator and width instead of `VectorFlavors.compareInt64Word` and
+`compareInt32Word` taking the operator as an `int`) moved here: 411-1 did not measure it, and its gate (the
+first execution of a dense `INT64` filter query no slower than with `SCALAR_FLAVORS`) is a cold-kernel
+question.

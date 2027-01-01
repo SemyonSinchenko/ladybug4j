@@ -226,6 +226,27 @@ class FusedArgumentQueriesTest {
         2);
   }
 
+  /**
+   * Scenario "Bytecode budget exceeded": one fused argument of 48 terms gives the update's reduce
+   * method more code than the budget with one aggregate per method and the set-bit loop, which no
+   * smaller node cap per run changes; the region falls back and returns the interpreted rows.
+   */
+  @Test
+  void aFusedArgumentOverTheBudgetFallsBackWithBytecodeBudget() {
+    StringBuilder sum = new StringBuilder("t.amount % 7");
+    for (int term = 1; term < 48; term++) {
+      sum.append(" + t.x % ").append(7 + term);
+    }
+    String query = "MATCH (t:T) RETURN sum(" + sum + ")";
+    InMemoryQueries.Outcome interpreted =
+        run(query, ParameterValues.empty(), CodegenOptions.Mode.INTERPRETED, 1);
+    InMemoryQueries.Outcome eager =
+        run(query, ParameterValues.empty(), CodegenOptions.Mode.EAGER, 1);
+    assertEquals(sorted(interpreted.rows()), sorted(eager.rows()));
+    String report = eager.codegenReport();
+    assertTrue(report.contains("BYTECODE_BUDGET"), report);
+  }
+
   /** Scenario "Shared column stays materialized": a key that is also an argument is written. */
   @Test
   void aColumnThatIsAlsoAKeyStaysWritten() {

@@ -574,7 +574,8 @@ public final class StatementStages implements StageBackend.Prepared {
     }
     out.append('\n');
     if (region.partition != null && region.eligible()) {
-      Partition partition = region.partition;
+      // A bound class may have been emitted for a partition with fewer nodes per run.
+      Partition partition = region.stage != null ? region.stage.partition : region.partition;
       for (Partition.Run run : partition.runs()) {
         out.append("    run ")
             .append(run.index())

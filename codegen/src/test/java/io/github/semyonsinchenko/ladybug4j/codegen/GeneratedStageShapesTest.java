@@ -658,6 +658,45 @@ class GeneratedStageShapesTest {
     checkAll(cases);
   }
 
+  /**
+   * Gate of the split to the method size: a filter and a projection over one sum of 24 fallible
+   * terms, whose run method exceeds the split size at 64 nodes per run, compile under the default
+   * options from a partition with fewer nodes per run and keep their dense loops; values, validity,
+   * selection, counters and the first error equal the scalar evaluators'.
+   */
+  @Test
+  void aRegionSplitToTheMethodSizeEqualsScalar() {
+    ExpressionDescription total = null;
+    for (int t = 0; t < 24; t++) {
+      ExpressionDescription term =
+          call("%", call("+", call("*", x(), y()), int64(t)), int64(7 + t));
+      total = total == null ? term : call("+", total, term);
+    }
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(1, call("GREATER_THAN", total, int64(-40)), 0),
+            projection(2, out(total, OUT_LONG)));
+    RegionCompilation analyzed = RegionCompilation.analyze(null, region);
+    int unsplit =
+        StageCompiler.largestMethod(
+            StageBytecodeEmitter.emit(analyzed.ir, analyzed.partition, "Stage_unsplit", true));
+    assertTrue(unsplit > CodegenOptions.SPLIT_METHOD_BYTES, unsplit + " bytes");
+    RegionCompilation split = TestStages.compile(region);
+    assertTrue(split.stage.partition.runs().size() > analyzed.partition.runs().size());
+    byte[] dense =
+        StageBytecodeEmitter.emit(split.ir, split.stage.partition, split.key.className(), true);
+    assertEquals(dense.length, split.classBytes);
+    assertTrue(StageCompiler.largestMethod(dense) <= CodegenOptions.SPLIT_METHOD_BYTES);
+    Case c = mixed("sum of 24 fallible terms", 41, region);
+    for (int n = 0; n < c.batches().size(); n++) {
+      RegionHarness.Spec spec =
+          new RegionHarness.Spec(c.region(), c.chunks(), List.of(c.batches().get(n)), c.watched());
+      RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1, -1, c.parameters());
+      assertSameRun(spec, scalar, run(spec, split, c.parameters()), c.name() + " batch " + n);
+    }
+  }
+
   /** A literal stays in its slot: the class bytes do not contain its text. */
   @Test
   void aHostileLiteralNeverEntersTheClassBytes() {

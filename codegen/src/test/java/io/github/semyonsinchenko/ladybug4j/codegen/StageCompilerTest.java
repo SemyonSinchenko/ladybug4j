@@ -103,16 +103,38 @@ class StageCompilerTest {
     assertEquals(FallbackReason.BYTECODE_BUDGET, region.fallback());
   }
 
-  /** Spec scenario "Bytecode budget exceeded", under the default budget. */
+  /**
+   * Spec scenario "Stage split to the method size": the 128-node projection, whose methods exceed
+   * the budget even with the set-bit loop at 64 nodes per run, compiles under the default options
+   * from a partition with fewer nodes per run, with its dense loops, every method within the split
+   * size.
+   */
   @Test
-  void aDeliberatelyOversizedRegionFallsBackWithBytecodeBudgetByDefault() {
+  void anOversizedRegionIsPartitionedAgainWithFewerNodesPerRun() {
     int setBit = StageCompiler.largestMethod(emit(oversizedRegion(), false));
     assertTrue(setBit > CodegenOptions.HUGE_METHOD_LIMIT, setBit + " bytes");
     RegionCompilation region = RegionCompilation.analyze(null, oversizedRegion());
     region.compile(
         new StageCache(4), CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
-    assertEquals(FallbackReason.BYTECODE_BUDGET, region.fallback(), region.compileDetail);
-    assertFalse(region.generated());
+    assertTrue(region.generated(), region.compileDetail);
+    Partition bound = region.stage.partition;
+    assertTrue(
+        bound.runs().size() > region.partition.runs().size(),
+        bound.runs().size() + " runs against " + region.partition.runs().size());
+    byte[] dense = StageBytecodeEmitter.emit(region.ir, bound, region.key.className(), true);
+    assertEquals(dense.length, region.classBytes);
+    int largest = StageCompiler.largestMethod(dense);
+    assertTrue(largest <= CodegenOptions.SPLIT_METHOD_BYTES, largest + " bytes");
+  }
+
+  /** A region whose methods fit the split size binds the partition made at analysis. */
+  @Test
+  void aRegionWithinTheSplitSizeKeepsItsAnalyzedPartition() {
+    RegionCompilation region = RegionCompilation.analyze(null, simpleRegion());
+    region.compile(
+        new StageCache(4), CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+    assertTrue(region.generated(), region.compileDetail);
+    assertTrue(region.stage.partition == region.partition);
   }
 
   @Test

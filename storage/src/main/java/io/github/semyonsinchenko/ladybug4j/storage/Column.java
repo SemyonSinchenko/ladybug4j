@@ -542,6 +542,7 @@ final class Column {
       LogicalTypeFrame type,
       StorageMetadata.ColumnChunk chunk,
       PagePins frames,
+      DecodeScratch scratch,
       long expectedRows,
       ScanMetrics metrics,
       long commonTableId,
@@ -585,7 +586,7 @@ final class Column {
         pairing.valueWidth(),
         pairing.signed(),
         frames,
-        null,
+        scratch,
         metrics,
         segments,
         total,
@@ -1276,15 +1277,18 @@ final class Column {
 
   /** The scan state's bit-packed block staging, or null for a column opened without scratch. */
   private UnpackScratch unpackScratch() {
-    return scratch == null ? null : scratch.unpack();
+    // Internal-ID columns take decode scratch only for span windows; their runs unpack directly.
+    return scratch == null || form == ValueForm.INTERNAL_ID ? null : scratch.unpack();
   }
 
   /** Whether sparse ascending positions of this column may decode as dense spans. */
   private boolean decodesSpans() {
-    return form == ValueForm.INTEGER
-        || form == ValueForm.FLOATING
-        || form == ValueForm.WIDE
-        || form == ValueForm.INTERVAL;
+    return scratch != null
+        && (form == ValueForm.INTEGER
+            || form == ValueForm.FLOATING
+            || form == ValueForm.WIDE
+            || form == ValueForm.INTERVAL
+            || form == ValueForm.INTERNAL_ID);
   }
 
   /**
@@ -1381,7 +1385,12 @@ final class Column {
       done += step;
     }
     long row = (long) out.base() + outRow;
-    gatherSpanValues(values, out.data(), row, offsets, count);
+    if (form == ValueForm.INTERNAL_ID) {
+      gatherSpanValues(values, out.idOffsets(), row, offsets, count);
+      fillTableIds(out.tableIds(), row, count);
+    } else {
+      gatherSpanValues(values, out.data(), row, offsets, count);
+    }
     metrics.recordBytesCopied(CopyReason.DECODE, (long) count * valueWidth);
     if (!nullable) {
       return;

@@ -294,7 +294,7 @@ Each runner SHALL write one JSON document, whole or not at all, with schema `lad
 - **THEN** the sample has exactly the documented fields with mode `native` and null JVM, code generation and C2 facts, and both engines' documents share the schema identifier, fields, and row count and checksum definitions
 
 ### Requirement: Code generation and JIT facts
-Per query and mode the Java runner SHALL record generated regions, fallen-back regions with reasons, total compile time, cache hits, misses and timeouts, and C2 compilations of generated classes per cold, warm-up and measured phase with the time from fork start to the first. Per fork it SHALL record JIT time in warm-up and in the measured window, measured-window C2 count, deoptimizations by method and reason, most-compiled methods, compile failures and recompilation storms. Native records null.
+Per query and mode the Java runner SHALL record generated regions, fallen-back regions with reasons, total compile time, cache hits, misses and timeouts, and C2 compilations of generated classes per cold, warm-up and measured phase with the time from fork start to the first. Per fork it SHALL list every JIT compilation of a generated stage method with its tier, whether it is an on-stack replacement, its machine-code size, its compile time, its end as time from fork start, and the method's bytecode length, which the engine records per method when it defines a stage class (JFR event `ladybug4j.StageMethod`, disabled unless a recording enables it). Per fork it SHALL record JIT time in warm-up and in the measured window, measured-window C2 count, deoptimizations by method and reason, most-compiled methods, compile failures and recompilation storms. Native records null.
 
 #### Scenario: Eager and interpreted modes
 - **WHEN** a query with an eligible region runs in mode `eager`, and in mode `interpreted`
@@ -307,6 +307,10 @@ Per query and mode the Java runner SHALL record generated regions, fallen-back r
 #### Scenario: Compilation in the measured window and storms
 - **WHEN** a method is compiled while measured executions run, and a kernel method is recompiled at the top tier more than the configured storm count in one fork
 - **THEN** that fork's measured-window compilation time is above zero, a fact the JVM does not expose is recorded as absent, never as zero, and the document names the kernel method under the fork's recompilation storms
+
+#### Scenario: Stage method compilations carry their bytecode length
+- **WHEN** a query with an eligible region runs in mode `eager`
+- **THEN** each listed compilation of a generated stage method has a bytecode length above zero, and the recording holds one `ladybug4j.StageMethod` event per method of each defined stage class, `run0` among them
 
 ### Requirement: Memory and process facts
 Per query and mode the document SHALL hold `memory`: peak resident set size, heap bytes allocated by all threads per measured execution, GC count and time during measurement, and the native high-water mark when the public API exposes it, else null; the native runner records only peak resident set size. Per fork the Java runner SHALL record context switches over all threads with the thread count read, page faults, peak threads and safepoints. Sampling SHALL stay outside timed executions.
