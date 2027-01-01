@@ -2627,6 +2627,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "AggregateOptionalMatches",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-aggregate-optional-matches",
+      "ownership": [],
+      "supportedScope": "built-in rule, on by default, switched off by name, before ProjectionPushDownOptimizer: an aggregate over a left join whose keys come from the outer rows and whose counts, integer sums, minima and maxima read only properties of variables the optional side binds, not COUNT(*) alone, aggregates the optional side by the join keys first and merges the partial results above the join, an unmatched outer row counting zero for a count and one for COUNT(*); preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "BatchAndByteJoinCost",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-batch-and-byte-join-cost",
@@ -2744,6 +2752,14 @@
       "diagnosticId": "LBJ-optimizer-rule-multi-table-rel-counts",
       "ownership": [],
       "supportedScope": "built-in rule, on by default, switched off by name, before ForeignJoinPushDownOptimizer: a keyless COUNT(*), count of the relationship ID or constant SUM over the shape CountRelTableOptimizer's basic rewrite takes, whose relationship spans several tables, becomes one COUNT_REL_TABLE over every table whose ends belong to the pattern's node tables, summing their edge counts; preserves results"
+    },
+    {
+      "area": "optimizer",
+      "contract": "NegatedEdgeDensity",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-negated-edge-density",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before JoinOrder: join order estimates a filter NOT(mark) whose mark join's build is one extension without predicates between the join's two key nodes over a node scan as keeping 1 - extensionRate / |neighbour tables| of its input, clamped to [0, 1], instead of native's 0.1; estimates attached to the final plan stay native's; preserves results"
     },
     {
       "area": "optimizer",

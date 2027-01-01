@@ -20,6 +20,7 @@ context: |
 
 rules:
   proposal:
+    - Name the change directory <number>-<type>-<label>-<subsystem>[-<subsystem>...]-<description> as AGENTS.md defines it (type bug, perf, feat or chore; one label; single-word subsystems, most affected first; a two-to-six-word description), all lowercase, hyphen-separated.
     - Start with a "Depends on:" line naming earlier changes in the order table.
     - Never reference or revive the withdrawn stages 22-24.
     - State the support-matrix delta (which entries change status) under Impact.

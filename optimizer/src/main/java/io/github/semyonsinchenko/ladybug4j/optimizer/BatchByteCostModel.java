@@ -127,7 +127,7 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
 
   @Override
   public long cardinality(LogicalOperator plan) {
-    return estimator.cardinality(plan);
+    return estimator.nativeTuples(plan);
   }
 
   @Override

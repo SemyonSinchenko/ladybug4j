@@ -58,7 +58,7 @@ public final class SemiMaskedNativeCostModel implements JoinOrderCostModel {
 
   @Override
   public long cardinality(LogicalOperator plan) {
-    return estimator.cardinality(plan);
+    return estimator.nativeTuples(plan);
   }
 
   /**

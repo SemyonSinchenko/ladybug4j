@@ -1,12 +1,16 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.QueryGraph;
@@ -14,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CycleShape;
@@ -26,9 +31,12 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.SecondaryIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.SeedDegrees;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.StatisticsProvider;
+import io.github.semyonsinchenko.ladybug4j.parser.model.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
@@ -46,6 +54,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,6 +112,8 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
   private final Map<Long, DegreeMoments> momentCache = new HashMap<>();
   private final boolean degreeMoments;
   private final Map<String, Double> cycleCache = new HashMap<>();
+  // Keyed by table, columns and values; an absent sample is cached as an empty optional.
+  private final Map<String, Optional<SeedDegrees>> seedCache = new HashMap<>();
   private final boolean cycleCounts;
   private final ReentrantLock lock = new ReentrantLock();
   private final Duration lockWait;
@@ -111,6 +122,7 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
   private int directionPasses;
   private int momentPasses;
   private int cyclePasses;
+  private int seedPasses;
 
   /**
    * A collector over open storage handles; {@code nodeTables} must have their index store attached,
@@ -305,6 +317,7 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
     TreeSet<Long> nodeIds = new TreeSet<>();
     TreeSet<Long> groupIds = new TreeSet<>();
     Map<String, CycleShape> shapes = new TreeMap<>();
+    List<SeedCandidate> seedCandidates = new ArrayList<>();
     BoundRegularQuery query =
         switch (statement) {
           case BoundRegularQuery regular -> regular;
@@ -319,6 +332,12 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
             for (NodeExpression node : graph.nodes()) {
               for (PropertyInfo info : node.internalId().infos()) {
                 nodeIds.add(info.tableId());
+              }
+              if (degreeMoments) {
+                SeedCandidate candidate = seedCandidate(node, clause);
+                if (candidate != null) {
+                  seedCandidates.add(candidate);
+                }
               }
             }
             for (RelExpression rel : graph.rels()) {
@@ -421,16 +440,54 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
         afterCollectionReads.run();
         file.requireUnchanged();
       }
+      Map<String, SeedDegrees> seeds = new TreeMap<>();
+      Map<String, Optional<SeedDegrees>> newSeeds = new HashMap<>();
+      for (SeedCandidate candidate : seedCandidates) {
+        Optional<SeedDegrees> sampled = seedCache.get(candidate.key());
+        if (sampled == null) {
+          sampled = newSeeds.get(candidate.key());
+        }
+        if (sampled == null) {
+          file.requireNotStale();
+          seedPasses++;
+          sampled =
+              SeedDegreeSampler.sample(
+                  candidate.key(),
+                  nodeTables.get(candidate.tableId()),
+                  candidate.equalities(),
+                  seedSources(candidate.tableId()),
+                  file.acquireReadSnapshot(),
+                  governor,
+                  scope);
+          newSeeds.put(candidate.key(), sampled);
+        }
+        // The cache is keyed by values, the statistics by the pattern node reading them.
+        sampled.ifPresent(
+            found ->
+                seeds.put(
+                    candidate.nodeId(),
+                    new SeedDegrees(
+                        candidate.nodeId(),
+                        candidate.predicates(),
+                        found.nodes(),
+                        found.degreeSums())));
+      }
+      if (!newSeeds.isEmpty()) {
+        afterCollectionReads.run();
+        file.requireUnchanged();
+      }
       Map<Long, Map<Integer, ValueRange>> relationshipRanges = new TreeMap<>();
       for (long id : groups.keySet()) {
         relationshipRanges.put(id, relRangeCache.computeIfAbsent(id, this::relationshipRanges));
       }
       PlannerStatistics statistics =
-          new PlannerStatistics(snapshotId, nodes, groups, relationshipRanges, moments, cycles);
+          new PlannerStatistics(
+              snapshotId, nodes, groups, relationshipRanges, moments, cycles, seeds);
       nodeCache.putAll(newNodes);
       relCache.putAll(newGroups);
       momentCache.putAll(newMoments);
       cycleCache.putAll(newCycles);
+      seedCache.putAll(newSeeds);
       return statistics;
     } finally {
       lock.unlock();
@@ -475,6 +532,118 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
     } finally {
       lock.unlock();
     }
+  }
+
+  /** How many seed-degree samples were taken, published or not. */
+  int seedPasses() {
+    lock();
+    try {
+      return seedPasses;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * A pattern node whose conjuncts in {@code clause} equate properties of its single table with
+   * string or integer literals: the columns and values a seed-degree sample matches. Null for a
+   * node over several tables or without such conjuncts.
+   */
+  private record SeedCandidate(
+      String nodeId, long tableId, List<SeedDegreeSampler.Equality> equalities, String key) {
+    List<String> predicates() {
+      List<String> names = new ArrayList<>();
+      for (SeedDegreeSampler.Equality equality : equalities) {
+        names.add(equality.predicate());
+      }
+      return names;
+    }
+  }
+
+  private SeedCandidate seedCandidate(NodeExpression node, BoundMatchClause clause) {
+    if (clause.predicate().isEmpty() || node.internalId().infos().size() != 1) {
+      return null;
+    }
+    long tableId = node.internalId().infos().getFirst().tableId();
+    NodeTable table = nodeTables.get(tableId);
+    CatalogEntry entry = catalog.tableEntriesById().get(tableId);
+    if (table == null || entry == null) {
+      return null;
+    }
+    CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) entry.payload();
+    List<SeedDegreeSampler.Equality> equalities = new ArrayList<>();
+    StringBuilder key = new StringBuilder().append(tableId);
+    for (BoundExpression conjunct : PredicateForms.conjuncts(clause.predicate().get())) {
+      if (conjunct.expressionType() != ExpressionType.EQUALS || conjunct.children().size() != 2) {
+        continue;
+      }
+      BoundExpression left = conjunct.children().get(0);
+      BoundExpression right = conjunct.children().get(1);
+      PropertyExpression property =
+          left instanceof PropertyExpression p
+              ? p
+              : right instanceof PropertyExpression p ? p : null;
+      BoundExpression other = property == left ? right : left;
+      if (property == null
+          || !(other instanceof LiteralExpression literal)
+          || !property.variableUniqueName().equals(node.uniqueName())
+          || property.infos().size() != 1
+          || !property.infos().getFirst().exists()) {
+        continue;
+      }
+      int column = payload.properties().columnIdOf(property.infos().getFirst().propertyId());
+      if (column < 0 || column >= table.columnCount()) {
+        continue;
+      }
+      LogicalTypeId stored = table.columnType(column).type().id();
+      SeedDegreeSampler.Equality equality;
+      if (literal.value() instanceof BoundValue.StringValue string
+          && stored == LogicalTypeId.STRING) {
+        equality =
+            SeedDegreeSampler.Equality.string(
+                conjunct.uniqueName(), column, string.value().copyBytes());
+      } else if (literal.value() instanceof BoundValue.IntegerValue integer
+          && (stored == LogicalTypeId.INT64 || stored == LogicalTypeId.SERIAL)) {
+        equality =
+            SeedDegreeSampler.Equality.integer(conjunct.uniqueName(), column, integer.value());
+      } else {
+        continue;
+      }
+      equalities.add(equality);
+      key.append('|').append(column).append('=');
+      if (equality.isString()) {
+        key.append('s').append(HexFormat.of().formatHex(equality.utf8()));
+      } else {
+        key.append('i').append(equality.integer());
+      }
+    }
+    return equalities.isEmpty()
+        ? null
+        : new SeedCandidate(node.internalId().uniqueName(), tableId, equalities, key.toString());
+  }
+
+  /** Every stored direction of every relationship table bound to node table {@code tableId}. */
+  private List<SeedDegreeSampler.Source> seedSources(long tableId) {
+    List<SeedDegreeSampler.Source> sources = new ArrayList<>();
+    for (RelGroup group : new TreeMap<>(relGroups).values()) {
+      for (RelTable table : group.tables()) {
+        for (RelDirection direction : table.storedDirections()) {
+          long bound = direction == RelDirection.FWD ? table.srcTableId() : table.dstTableId();
+          if (bound == tableId) {
+            sources.add(
+                new SeedDegreeSampler.Source(
+                    table,
+                    direction,
+                    new DegreeSlot(
+                        group.groupId(),
+                        direction == RelDirection.FWD
+                            ? ExtendDirection.FWD
+                            : ExtendDirection.BWD)));
+          }
+        }
+      }
+    }
+    return sources;
   }
 
   /** How many node tables and relationship groups have published statistics. */

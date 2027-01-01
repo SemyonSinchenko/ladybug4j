@@ -3175,7 +3175,7 @@ Gate g9: AWS c7i.4xlarge host C, cpuidle C1E/C6 off, 4 rounds, warm windows 10-1
 | temporal-medium (8) | 0.964 | 0.959 | 0.955 | 1.001 |
 | LDBC SF1 q20 (1) | 1.006 | 0.996 | 1.014 | 1.003 |
 
-Per query: scenario hub-sparse-1e-1-d16 0.67-0.75, temporal a11_sparse_amount_1pct 0.84-0.87 and a14_sparse_two_hop_0p1pct 0.82-0.87, aml-relay 0.93-0.94, dt-expr 0.96, i64-expr 0.93-0.99; u64-expr 1.019 / 1.017 / 1.045 (twin 1.000, never switches; draft 492); hub-sparse-1e-3-d16 noisy (twin 1.10).
+Per query: scenario hub-sparse-1e-1-d16 0.67-0.75, temporal a11_sparse_amount_1pct 0.84-0.87 and a14_sparse_two_hop_0p1pct 0.82-0.87, aml-relay 0.93-0.94, dt-expr 0.96, i64-expr 0.93-0.99; u64-expr 1.019 / 1.017 / 1.045 (twin 1.000, never switches; draft 501); hub-sparse-1e-3-d16 noisy (twin 1.10).
 
 Audit 2 (laptop, 1 worker, 2 forks, forced / planned warm median, interpreted / adaptive, indicative): hub-sparse-1e-1-d16 selective predicate first 0.661 / 0.662; node-bool reversed 0.948 / 0.840; i8-expr modulo last 0.891 / 0.959; i64-expr modulo last 0.835 / 0.986; dt-expr `<>` last 0.972 / 0.905; u64-expr modulo first 1.060 / 1.046; edge-aml-math arithmetic first 1.142 / 1.102; temporal b01_relay_pair_ctl filters reversed 0.992 / 1.032.
 
@@ -3224,3 +3224,76 @@ cell. Native was not run in this session.
 Average intersect build list lengths (one profiled run, 16 workers): lsqb-q2 knows 42.5 and
 `Message_hasCreator_Person` forward 1.0 (3,809,607 entries, 299 MB, unmasked; the binary plan builds
 1,260,767 masked edges); lsqb-q3 8.2 / 42.5 / 57.8; LDBC q30 at SF10 260.6 / 5.2.
+
+### 414, 415 — anti-edge counts in any join order, negated edge density (2026-12-31)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, matrix plan `gate-414-415-anti-edges-and-negated-density`, LSQB SF1 (`hf-lsqb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms). One tree with both changes; the rule sets differ per cell. Unordered checksums equal in every cell (q8 6,907,213, q9 1,596,153,418, as native). Only q8 and q9 hold a negated pattern in the repository's workloads; `NegatedEdgeDensity` alone changes no plan of LSQB q1-q9 (plans compared on the laptop), so it has no cell of its own.
+
+| Query | workers | default | noise twin | moments | moments + density |
+|---|---|---|---|---|---|
+| q8 | 1 | 8,274 | | 12,636 | 9,105 |
+| q8 | 8 | 1,265 | 1,283 | 2,164 | 1,405 |
+| q9 | 1 | 113.8 | | 114.9 | 114.6 |
+| q9 | 8 | 22.9 | 22.6 | 22.9 | 22.9 |
+
+q9 is the anti-edge count in every cell (414; under moments it was 235x slower in 322's gate). Laptop, same tree, two runs each: q9 under moments 80 ms against about 24 s before 414.
+
+### 433 — aggregating optional matches before their left join (2026-12-31)
+
+Laptop smoke, not a gate: the maintainer's laptop dev container (shared with other containers),
+JDK 25, LDBC SNB SF0.1 built from the repository's dataset pin, 4 workers, interpreted, warm median
+of each fork (ms), two forks per cell, interleaved default, rule and noise cells. pl1, pl2 and j2 are
+the spill-suite queries of the ladybug4j-benchmark repository with labels translated to the
+repository's LDBC schema; q7 is LSQB q7 written over the same schema. Rows and unordered checksums are
+equal in every cell.
+
+| Query | default | noise | `AggregateOptionalMatches` | execution pool high water default / rule |
+|---|---|---|---|---|
+| pl1 | 113.8 / 113.5 | 110.7 / 112.6 | 9.3 / 8.6 | 546 / 6 MB |
+| pl2 | 38.0 / 33.4 | 33.7 / 47.2 | 13.0 / 12.9 | 110 / 6 MB |
+| j2 (rule does not fire) | 125.2 / 134.4 | 138.0 / 160.0 | 132.0 / 141.9 | 301 / 301 MB |
+| q7 (second session) | 159.4 / 153.6 | 173.0 / 334.7 | 163.4 / 175.2 | about 214 MB either way |
+
+### 495 — AggregateOptionalMatches gate (2026-12-31)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, eu-west-1), C1E and C6 idle states disabled by the matrix
+harness, JDK 25.0.4.1, interpreted, cpus 2,3 (1 worker) and 2-9 (8 workers), 4 rounds of one fork
+each, warm median of the per-round medians (ms); matrix plan `gate-489-aggregate-optional-matches` (named before the renumbering),
+tree of change 433 (rule opt-in, not yet narrowed). pl1 and pl2 are the spill-suite queries of the
+ladybug4j-benchmark repository over the repository's LDBC schema on `ldbc-snb-sf1`; "2 GiB" cells
+pass `--memory-budget 2g`; LSQB q7 runs on `hf-lsqb-sf1`. Rows and unordered checksums equal native's
+in every cell that ran.
+
+| Query | workers | default | noise | rule | native | execution pool default / rule |
+|---|---|---|---|---|---|---|
+| pl1 | 1 / 8 | 9,829 / 1,884 | 9,791 / 1,889 | 210 / 38.0 | 7,858 / 1,670 | 14.6 GB / 13-27 MB |
+| pl1, 2 GiB | 1 / 8 | fails (memory limit) | fails | 210 / 38.3 | | |
+| pl2 | 1 / 8 | 2,158 / 316 | 2,152 / 340 | 332 / 55.6 | 1,610 / 351 | 2.1-2.6 GB / 12-26 MB |
+| pl2, 2 GiB | 1 / 8 | 2,175 / 498 | 2,086 / 506 | 331 / 55.6 | | |
+| lsqb-q7 | 1 / 8 | 7,183 / 1,260 | 7,155 / 1,260 | 7,783 / 1,285 | 5,609 / 890 | 2.5-2.8 GB / 2.4-2.7 GB |
+
+The narrowing that followed (no rewrite when every aggregate is `COUNT(*)`) leaves q7's plan equal
+to the default one; it was not re-measured.
+
+### 493 — degree moments with row costs, seed degrees and scan charges (2026-12-31)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, LDBC SNB SF1 (`ldbc-snb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms), unordered checksums equal in every cell. Ratios to the default rules of the same session; noise twin at 8 workers. Queries: those whose SF1 plan `DegreeMomentEstimates` changes. Plan `gate-493-moments-row-costs` on the tree before the index-seek exemption; plan `gate-493-ldbc-after-index-seek-fix` after it (the exemption changed 8 LDBC regression plans and no shape, LSQB or temporal plan).
+
+| Query | workers | default | noise twin | moments |
+|---|---|---|---|---|
+| shape ic12 | 1 / 8 | 144.6 / 135.6 | - / 0.99 | 0.54 / 0.47 |
+| shape ic03 | 1 / 8 | 377.2 / 58.6 | - / 1.01 | 0.38 / 0.38 |
+| shape ic04 | 1 / 8 | 67.8 / 28.3 | - / 1.00 | 0.45 / 0.55 |
+| shape ic05 | 1 / 8 | 1,710.9 / 246.1 | - / 0.99 | 0.37 / 0.48 |
+| shape ic06 | 1 / 8 | 1,849.8 / 322.5 | - / 0.98 | 0.61 / 0.63 |
+| shape ic09 | 1 / 8 | 265.2 / 87.7 | - / 0.91 | 1.19 / 0.75 |
+| shape bi06 | 1 / 8 | 776.1 / 111.2 | - / 1.00 | 0.68 / 0.72 |
+| q27, before the exemption | 1 / 8 | 0.3 / 0.3 | - / 1.01 | 5.03 / 5.00 |
+| q27 | 1 / 8 | 0.2 / 0.2 | - / 0.98 | 0.87 / 0.86 |
+| q07 | 1 / 8 | 0.5 / 0.5 | - / 1.00 | 0.23 / 0.22 |
+| q01 | 1 / 8 | 0.2 / 0.2 | - / 0.99 | 0.57 / 0.61 |
+| q26 | 1 / 8 | 0.2 / 0.2 | - / 1.00 | 0.58 / 0.58 |
+| q23 | 1 / 8 | 0.2 / 0.2 | - / 1.02 | 0.73 / 0.72 |
+| q21 | 1 / 8 | 0.1 / 0.1 | - / 1.00 | 1.03 / 1.04 |
+
+Before this change the 2026-12-31 rerun of the moments gate had ic12 at 2.49 / 2.68. LSQB q3, q4 and q8 were not gated (quick timing, one process, 8 workers: 1.46, 1.83, 1.75, plans unchanged by this change; draft 494).

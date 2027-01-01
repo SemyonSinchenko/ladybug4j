@@ -335,6 +335,18 @@ public final class OptimizerContracts {
                 + " results"),
         implemented(
             "optimizer",
+            "AggregateOptionalMatches",
+            "LBJ-optimizer-rule-aggregate-optional-matches",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before"
+                + " ProjectionPushDownOptimizer: an aggregate over a left join whose keys come from"
+                + " the outer rows and whose counts, integer sums, minima and maxima read only"
+                + " properties of variables the optional side binds, not COUNT(*) alone, aggregates"
+                + " the optional side by the join keys first and merges the partial results above"
+                + " the join, an unmatched outer row counting zero for a count and one for"
+                + " COUNT(*); preserves results"),
+        implemented(
+            "optimizer",
             "CountExtendTrees",
             "LBJ-optimizer-rule-count-extend-trees",
             Set.of(),
@@ -481,6 +493,16 @@ public final class OptimizerContracts {
                 + " builds, by the sampled count of each cycle it closes over the cycle's"
                 + " independence estimate; estimates attached to the final plan stay native's;"
                 + " preserves results"),
+        implemented(
+            "optimizer",
+            "NegatedEdgeDensity",
+            "LBJ-optimizer-rule-negated-edge-density",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order estimates a filter"
+                + " NOT(mark) whose mark join's build is one extension without predicates between"
+                + " the join's two key nodes over a node scan as keeping 1 - extensionRate /"
+                + " |neighbour tables| of its input, clamped to [0, 1], instead of native's 0.1;"
+                + " estimates attached to the final plan stay native's; preserves results"),
         implemented(
             "optimizer",
             "GreedyJoinOrderBound",

@@ -25,6 +25,7 @@ public final class OptimizerRules {
           new TimeRespectingOrderedSteps(),
           new GeneratedTopK(),
           new AggregateKeysByNodeId(),
+          new AggregateOptionalMatches(),
           new CountExtendTrees(),
           new AdaptiveConjunctOrder(),
           new BatchFlatMatches(),
@@ -39,6 +40,7 @@ public final class OptimizerRules {
           new SeedDegreeEstimates(),
           new DegreeMomentEstimates(),
           new ClosureSampleEstimates(),
+          new NegatedEdgeDensity(),
           new GreedyJoinOrderBound(),
           new UncappedCorrelatedDomains(),
           new MaskedCorrelatedDomains(),
@@ -52,6 +54,7 @@ public final class OptimizerRules {
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
       Set.of(
+          "AggregateOptionalMatches",
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
           "MaskedCorrelatedDomains",
@@ -286,6 +289,10 @@ public final class OptimizerRules {
     if (used.contains("ClosureSampleEstimates")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withCycleCounts());
+    }
+    if (used.contains("NegatedEdgeDensity")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withNegatedEdges());
     }
     if (used.contains("GreedyJoinOrderBound")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {

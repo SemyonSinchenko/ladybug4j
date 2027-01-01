@@ -1,6 +1,6 @@
 # Proposal: Explain the u64-expr loss of the measured scan predicate order
 
-Status: draft stub, from the gate of 411-9 (2026-12-31); not implemented; unplaced.
+Status: draft stub, from the gate of 411-9 (2026-12-31; numbered 492 until the merge of 2027-01-01 that brought main's 492); not implemented; unplaced.
 
 ## Why
 

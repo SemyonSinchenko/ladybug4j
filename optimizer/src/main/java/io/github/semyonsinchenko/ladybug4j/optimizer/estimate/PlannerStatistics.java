@@ -30,6 +30,10 @@ import java.util.TreeMap;
  * whole tables, estimated from a bounded sample of its start nodes, for the cycles of the
  * statement's query graphs, collected only when a rule that reads them is enabled; empty otherwise.
  *
+ * <p>{@code seedDegrees}: per pattern node's internal-ID unique name, the exact degrees of the few
+ * nodes that equality conjuncts with literal values pin it to ({@link SeedDegrees}), collected only
+ * when a rule that reads them is enabled; empty otherwise.
+ *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
 public record PlannerStatistics(
@@ -38,7 +42,8 @@ public record PlannerStatistics(
     Map<Long, RelGroupStatistics> relGroups,
     Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges,
     Map<Long, DegreeMoments> degreeMoments,
-    Map<String, Double> cycleCounts) {
+    Map<String, Double> cycleCounts,
+    Map<String, SeedDegrees> seedDegrees) {
 
   /** Whether a value came from native data or from a disclosed heuristic. */
   public enum StatisticsSource {
@@ -73,16 +78,58 @@ public record PlannerStatistics(
     this(snapshotId, nodeTables, relGroups, relationshipPropertyRanges, degreeMoments, Map.of());
   }
 
+  /** Statistics without seed degrees. */
+  public PlannerStatistics(
+      long snapshotId,
+      Map<Long, NodeTableStatistics> nodeTables,
+      Map<Long, RelGroupStatistics> relGroups,
+      Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges,
+      Map<Long, DegreeMoments> degreeMoments,
+      Map<String, Double> cycleCounts) {
+    this(
+        snapshotId,
+        nodeTables,
+        relGroups,
+        relationshipPropertyRanges,
+        degreeMoments,
+        cycleCounts,
+        Map.of());
+  }
+
   /** These statistics with {@code moments} as their degree moments. */
   public PlannerStatistics withDegreeMoments(Map<Long, DegreeMoments> moments) {
     return new PlannerStatistics(
-        snapshotId, nodeTables, relGroups, relationshipPropertyRanges, moments, cycleCounts);
+        snapshotId,
+        nodeTables,
+        relGroups,
+        relationshipPropertyRanges,
+        moments,
+        cycleCounts,
+        seedDegrees);
   }
 
   /** These statistics with {@code counts} as their sampled cycle counts. */
   public PlannerStatistics withCycleCounts(Map<String, Double> counts) {
     return new PlannerStatistics(
-        snapshotId, nodeTables, relGroups, relationshipPropertyRanges, degreeMoments, counts);
+        snapshotId,
+        nodeTables,
+        relGroups,
+        relationshipPropertyRanges,
+        degreeMoments,
+        counts,
+        seedDegrees);
+  }
+
+  /** These statistics with {@code seeds} as their seed degrees. */
+  public PlannerStatistics withSeedDegrees(Map<String, SeedDegrees> seeds) {
+    return new PlannerStatistics(
+        snapshotId,
+        nodeTables,
+        relGroups,
+        relationshipPropertyRanges,
+        degreeMoments,
+        cycleCounts,
+        seeds);
   }
 
   public PlannerStatistics {
@@ -95,6 +142,12 @@ public record PlannerStatistics(
     relationshipPropertyRanges = Collections.unmodifiableMap(ranges);
     degreeMoments = Collections.unmodifiableMap(new TreeMap<>(degreeMoments));
     cycleCounts = Collections.unmodifiableMap(new TreeMap<>(cycleCounts));
+    seedDegrees = Collections.unmodifiableMap(new TreeMap<>(seedDegrees));
+    for (Map.Entry<String, SeedDegrees> entry : seedDegrees.entrySet()) {
+      if (!entry.getKey().equals(entry.getValue().nodeId())) {
+        throw new IllegalArgumentException("seed degrees keyed by another node");
+      }
+    }
     for (double count : cycleCounts.values()) {
       if (!(count >= 0) || count == Double.POSITIVE_INFINITY) {
         throw new IllegalArgumentException("a cycle count is finite and not negative");
@@ -290,6 +343,37 @@ public record PlannerStatistics(
      */
     public double avgDegree() {
       return average(numRows, numActiveBoundNodes);
+    }
+  }
+
+  /**
+   * The nodes a pattern node's equality conjuncts with literal values match, when they are few: how
+   * many, and their summed degree per degree slot of the node's table. Not native: native estimates
+   * an extension from such a node at its table's average degree.
+   *
+   * @param nodeId the pattern node's internal-ID unique name
+   * @param predicates the unique names of the conjuncts the nodes satisfy; an estimate reads the
+   *     degrees only below a filter that applies all of them
+   * @param nodes the matching visible nodes, at least one
+   * @param degreeSums per slot, the summed degree of the matching nodes
+   */
+  public record SeedDegrees(
+      String nodeId, List<String> predicates, long nodes, Map<DegreeSlot, Long> degreeSums) {
+    public SeedDegrees {
+      Objects.requireNonNull(nodeId, "nodeId");
+      predicates = List.copyOf(predicates);
+      degreeSums = Map.copyOf(degreeSums);
+      if (predicates.isEmpty()) {
+        throw new IllegalArgumentException("seed degrees name the conjuncts they hold under");
+      }
+      if (nodes < 1) {
+        throw new IllegalArgumentException("seed degrees cover at least one node");
+      }
+      for (long sum : degreeSums.values()) {
+        if (sum < 0) {
+          throw new IllegalArgumentException("a seed degree sum is not negative");
+        }
+      }
     }
   }
 
