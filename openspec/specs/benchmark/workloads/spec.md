@@ -229,3 +229,18 @@ The dataset manifest SHALL pin the scenario generator, query file and mechanism 
 #### Scenario: Count mismatch
 - **WHEN** a `medium` build's native `Transfer` count differs from the generator's
 - **THEN** the build fails naming both counts
+
+### Requirement: Compute query set and native results
+The workload `benchmark/harness/workload/compute` SHALL hold CPU-bound expression queries for code-generation gates, written by a stdlib-only generator: a query file on `ldbc-snb-sf1` (boolean logic, arithmetic, transcendental and date-part functions, a regular expression, sparse time windows inside joins, a selective extend, and `-ctl` controls without a string result), a query file on `types-small` (a filter over one sum of 8 to 48 fallible terms and fused sums of 14 and 16 terms), and the mechanism each query stresses. Every query SHALL return the same result with 1 and 4 native threads and in Ladybug4j at any worker count; a query whose result depends on the order of a parallel floating-point sum, or on a semantic where Ladybug4j departs from native by specification, is written in a form that both give alike. The manifest SHALL pin the files and record each query's native result with 1 and 4 threads, captured with the released `liblbug`; the offline check in `check` SHALL fail on a file that differs from a regeneration or from its pin, a query without a capture or captured from another text, and captures that disagree between thread counts. Committed matrix plans SHALL run both query files with native and Ladybug4j interpreted, eager and adaptive cells at 1 and 8 workers.
+
+#### Scenario: A query edited without a capture
+- **WHEN** the text of `m1-math-filter` changes in the generator and the query file is regenerated, but no capture is taken
+- **THEN** the offline check fails naming the changed pins and saying that `m1-math-filter` was captured from another text
+
+#### Scenario: A parallel double sum
+- **WHEN** a compute query sums `sqrt` of a column and runs natively with 1 and 4 threads
+- **THEN** both captures are equal, because the query rounds the sum to one decimal
+
+#### Scenario: Day of week across numberings
+- **WHEN** `ts2-date-week` runs natively (Sunday 0) and in Ladybug4j (Sunday 1)
+- **THEN** both return the same rows, since the query uses only comparisons and differences of two days of the week

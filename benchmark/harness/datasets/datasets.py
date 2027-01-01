@@ -30,6 +30,8 @@ Subcommands:
     scenario --scale S     generate and build the scenario dataset of change 006 (small, medium)
     pin-scenario           rewrite the scenario query file, mechanism list and CSV pins
     pin-ldbc-shapes        rewrite the pins of the LDBC-shaped query set (change 005)
+    capture-compute --dataset ldbc-snb-sf1|types-small --db <path>
+                           capture the compute workload natively and pin its files
     --check-offline        the `./gradlew check` gate: pins, checksums, and coverage, no network
 
 Outputs go to .build-cache/datasets/<dataset>/ (git-ignored): archive/, csv/, db, and
@@ -2030,6 +2032,131 @@ def ldbc_shapes_problems(manifest: dict) -> list[str]:
     return problems
 
 
+COMPUTE = WORKLOAD / "compute"
+# Query file -> the dataset its queries run on.
+COMPUTE_QUERY_FILES = {"compute.queries.json": "ldbc-snb-sf1", "compute-types.queries.json": "types-small"}
+
+
+def load_compute_generator():
+    """The compute workload's generator."""
+    return load_generator("compute_generate", COMPUTE / "generate.py")
+
+
+def compute_files() -> list[Path]:
+    return sorted([*COMPUTE.glob("*.json"), COMPUTE / "generate.py"])
+
+
+def compute_queries() -> list[tuple[str, str, dict]]:
+    """(query file, dataset, query) for every query of the compute workload."""
+    return [(name, dataset, query)
+            for name, dataset in COMPUTE_QUERY_FILES.items()
+            for query in json.loads((COMPUTE / name).read_text())["queries"]]
+
+
+def capture_compute(db: Path, dataset: str) -> None:
+    """Captures every compute query of one dataset with 1 and 4 native threads: its result, or the
+    native error; keeps the other dataset's captures and rewrites the file pins."""
+    if dataset not in COMPUTE_QUERY_FILES.values():
+        raise Failure(f"the compute workload has no queries on {dataset}")
+    if not db.is_file():
+        raise Failure(f"no database file at {db}")
+    if pending_artifacts(db):
+        raise Failure("pending files next to the database: " +
+                      ", ".join(map(str, pending_artifacts(db))))
+    manifest = read_manifest()
+    try:
+        library = native_runner.pinned_library()
+        version = native_runner.probe_version(library)
+    except native_runner.Invalid as invalid:
+        raise Failure(str(invalid)) from None
+    before = sha256(db)
+    options = {"db": db.resolve(), "bufferPool": 0, "warmupMin": 0, "warmupMax": 0, "window": 1,
+               "spread": 0.0, "runs": 0, "measureMin": 0, "measureMax": 1,
+               "forkTimeout": CAPTURE_TIMEOUT_SECONDS * 1_000_000_000, "cpus": None}
+    previous = manifest.get("compute", {}).get("results", {}).get("entries", {})
+    entries = {name: entry for name, entry in previous.items() if entry.get("dataset") != dataset}
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="compute-capture-") as workers_name:
+        workers = Path(workers_name)
+        selected = [query for _, query_dataset, query in compute_queries() if query_dataset == dataset]
+        for index, query in enumerate(selected):
+            captured = {}
+            for threads in (1, 4):
+                outcome = native_runner.run_fork({**options, "threads": threads}, library, workers,
+                                                 index, query, threads)
+                if outcome["status"] == "ok":
+                    captured[threads] = {"rows": outcome["rows"], "firstValue": outcome["firstValue"],
+                                         "unorderedChecksum": outcome["unorderedChecksum"]}
+                elif outcome["status"] == "failed" and outcome.get("columnTypes") is None:
+                    captured[threads] = {"error": outcome.get("message")}
+                else:
+                    raise Failure(f"compute query {query['name']} with {threads} threads: "
+                                  f"{outcome['status']}: {outcome.get('message')}")
+            entry = {"dataset": dataset,
+                     "querySha256": hashlib.sha256(query["cypher"].encode()).hexdigest(),
+                     "threads1": captured[1], "threads4": captured[4]}
+            failures += [f"compute query {query['name']}: {problem}"
+                         for problem in lsqb_entry_problems(entry)]
+            print(f"{query['name']}: {captured[1]}", flush=True)
+            entries[query["name"]] = entry
+    if sha256(db) != before or pending_artifacts(db):
+        raise Failure(f"the read-only capture changed {db}")
+    if failures:
+        raise Failure("; ".join(failures))
+    manifest["compute"] = {
+        "files": [{"path": relative(path), "sha256": sha256(path)} for path in compute_files()],
+        "results": {
+            "oracle": {"asset": ORACLE_ASSET["asset"], "assetSha256": ORACLE_ASSET["assetSha256"],
+                       "reportedVersion": version,
+                       "entryPoint": "native_runner.py worker: lbug_connection_prepare and "
+                                     "lbug_connection_execute on the read-only database, the "
+                                     "change 102 checksum over typed C API values"},
+            "entries": dict(sorted(entries.items())),
+        },
+    }
+    write_manifest(manifest)
+    print(f"wrote the compute captures for {dataset} to {relative(MANIFEST)}")
+
+
+def compute_problems(manifest: dict) -> list[str]:
+    """The compute workload's offline check: its files against a regeneration and their pins, and a
+    native capture from the current text of every query, with 1 and 4 threads agreeing."""
+    compute = manifest.get("compute")
+    if compute is None:
+        return ["the manifest has no compute section; run `make compute-capture`"]
+    problems = []
+    generator = load_compute_generator()
+    for path, text in generator.documents().items():
+        if not path.is_file() or path.read_text(encoding="utf-8") != text:
+            problems.append(f"compute: {relative(path)} differs from the generator; run make compute-queries")
+    pinned = {pin["path"]: pin["sha256"] for pin in compute.get("files", [])}
+    actual = {relative(path): sha256(path) for path in compute_files()}
+    if pinned != actual:
+        changed = sorted({path for path, _ in set(pinned.items()) ^ set(actual.items())})
+        problems.append(f"compute: files differ from their pins ({', '.join(changed)}); "
+                        "run `make compute-capture`")
+    results = compute.get("results", {})
+    entries = results.get("entries", {})
+    if entries and results.get("oracle", {}).get("assetSha256") != ORACLE_ASSET["assetSha256"]:
+        problems.append("the compute results were captured with a different liblbug")
+    names = set()
+    for _, dataset, query in compute_queries():
+        name = query["name"]
+        names.add(name)
+        entry = entries.get(name)
+        if entry is None:
+            problems.append(f"compute query {name} has no native capture; run "
+                            f"`make compute-capture DATASET={dataset} DB=<its database>`")
+            continue
+        if entry.get("dataset") != dataset or \
+                entry.get("querySha256") != hashlib.sha256(query["cypher"].encode()).hexdigest():
+            problems.append(f"the compute capture {name} was taken from another query text or dataset")
+        problems += [f"compute capture {name}: {problem}" for problem in lsqb_entry_problems(entry)]
+    for name in sorted(entries.keys() - names):
+        problems.append(f"the compute capture {name} names no workload query")
+    return problems
+
+
 def matrix_plan_problems() -> list[str]:
     """The matrix kit's committed plans (change 005): workloads, cells and window floors."""
     sys.path.insert(0, str(REPO / "benchmark/harness/matrix"))
@@ -2118,6 +2245,7 @@ def check_offline() -> int:
     problems += fanout_problems(manifest)
     problems += scenario_problems(manifest)
     problems += ldbc_shapes_problems(manifest)
+    problems += compute_problems(manifest)
     problems += matrix_plan_problems()
     for problem in problems:
         print(f"FAIL {problem}")
@@ -2163,6 +2291,9 @@ def main() -> int:
     scenario.add_argument("--scale", required=True, choices=["small", "medium"])
     commands.add_parser("pin-scenario", help="rewrite the scenario query file and its pins")
     commands.add_parser("pin-ldbc-shapes", help="rewrite the LDBC-shaped query set's pins")
+    compute = commands.add_parser("capture-compute", help="capture the compute workload natively")
+    compute.add_argument("--dataset", required=True, choices=sorted(set(COMPUTE_QUERY_FILES.values())))
+    compute.add_argument("--db", required=True, type=Path)
     capture_temporal_command = commands.add_parser(
         "capture-temporal", help="record native results of the temporal workload")
     capture_temporal_command.add_argument("--db", required=True, type=Path)
@@ -2203,6 +2334,8 @@ def main() -> int:
             capture_ldbc_counts(arguments.scale)
         elif arguments.command == "capture-lsqb":
             capture_lsqb(arguments.db)
+        elif arguments.command == "capture-compute":
+            capture_compute(arguments.db, arguments.dataset)
         else:
             fetch_hf(arguments.name)
     except Failure as failure:

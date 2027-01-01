@@ -300,7 +300,7 @@ In adaptive mode a region or operator stage SHALL start interpreted and request 
 - **THEN** no compilation is requested for the probe's stage, and the profile shows only the probe's own measured time
 
 ### Requirement: Measured time without per-row cost
-The measured time SHALL be sampled: one region call or operator batch in a fixed number per path (16, and the first two of each path in a worker's execution) is timed with one clock read pair around the running path and one per input pull, with its input rows (a region over flat values only counts one row per batch); untimed calls read no clock and count no rows. Samples accumulate in worker-local primitives per path and are added to the shared averages at most once per morsel or per flush interval (default 1,024 batches). The first timed call of each path in a worker's execution is a warm-in: its time counts for the compile trigger and the profile but SHALL NOT reach the path choice's averages. The interpreted time, with every untimed call priced at the worker's average timed call, SHALL also feed the compile trigger. The profile SHALL report each adaptive region's interpreted and generated measured time and its switches back.
+The measured time SHALL be sampled: one region call or operator batch in a fixed number per path (16, and the first two of each path in a worker's execution) is timed with one clock read pair around the running path and one per input pull, with its input rows (a region over flat values only counts one row per batch); untimed calls read no clock and count no rows. Samples accumulate in worker-local primitives per path and are added to the shared averages at most once per morsel or per flush interval (default 1,024 batches). A fused aggregate argument unit's timed call SHALL also cover the aggregate update of the same batch on either path (the fused update on the generated path, the plain update on the interpreted path), because the generated path evaluates the argument inside that update; this time SHALL reach only the path choice's averages, not the compile trigger or the profile. The first timed call of each path in a worker's execution is a warm-in: its time counts for the compile trigger and the profile but SHALL NOT reach the path choice's averages. The interpreted time, with every untimed call priced at the worker's average timed call, SHALL also feed the compile trigger. The profile SHALL report each adaptive region's interpreted and generated measured time and its switches back.
 
 #### Scenario: Measured time in the profile
 - **WHEN** an adaptive region runs interpreted batches under a test clock
@@ -313,6 +313,10 @@ The measured time SHALL be sampled: one region call or operator batch in a fixed
 #### Scenario: Warm-in call not judged
 - **WHEN** an adaptive operator stage measures 90 ticks per batch against 100 interpreted under a test clock, and the first call of every stage instance costs 1,000 ticks, with 1 and 4 workers
 - **THEN** the generated path stays preferred with no switch back, and the averages are exactly 90 and 100 per batch
+
+#### Scenario: Fused argument time judged with its update
+- **WHEN** an adaptive fused aggregate argument unit's timed interpreted batch spends 1 s in the plain aggregate update under a test clock
+- **THEN** the path choice's interpreted average includes that second, and the profile's interpreted time and the compile trigger do not
 
 ### Requirement: One stable stage binding per execution
 In interpreted, eager and tiered modes one execution SHALL use one fixed choice of compiled or scalar stage per region for all workers and batches, and a compilation completing during an execution MUST NOT affect it. In adaptive mode the choice SHALL be fixed per worker and morsel. A fused aggregate argument region and its aggregate stage SHALL be compiled, bound and switched as one unit; a region that falls back makes the unit interpreted.

@@ -1,0 +1,95 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "compute-types",
+ "description": "Compute ladder on types-small: a filter over one sum of 8-48 fallible terms and a fused sum of 14 and 16 terms, which size generated methods. Native and Ladybug4j interpreted, eager and adaptive at 1 and 8 workers, with an adaptive noise cell at each.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "30s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "30s",
+  "forkTimeout": "900s"
+ },
+ "jvmArgs": [
+  "--add-opens=java.base/java.nio=ALL-UNNAMED"
+ ],
+ "workloads": {
+  "compute-types": {
+   "dataset": "types-small",
+   "queries": "benchmark/harness/workload/compute/compute-types.queries.json"
+  }
+ },
+ "cells": [
+  {
+   "workload": "compute-types",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "noise"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute-types",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "noise"
+  }
+ ]
+}

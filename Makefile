@@ -27,7 +27,7 @@ LOAD_WARMUP = $(if $(WARMUP),$(WARMUP),5)
 	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
 	types-dataset types-queries fanout-dataset fanout-queries scenario-dataset scenario-queries \
-	bench-matrix bench-report
+	compute-queries compute-capture bench-matrix bench-report
 
 help:
 	@echo "Build and test"
@@ -98,6 +98,9 @@ help:
 	@echo "  fanout-queries                  regenerate the fan-out query file and pins"
 	@echo "  scenario-dataset [SCALE=small]  the scenario database: hub accounts, transfers, typed columns"
 	@echo "  scenario-queries                regenerate the scenario query file and pins"
+	@echo "  compute-queries                 regenerate the compute query files (CPU-bound expressions)"
+	@echo "  compute-capture DATASET=ldbc-snb-sf1|types-small DB=<path>"
+	@echo "                                  record native results of the compute queries on that database"
 	@echo "                          generate and build the timestamped transfers database"
 	@echo "  temporal-capture DB=<file>"
 	@echo "                          record the reference results of the timestamped transfers queries"
@@ -256,6 +259,13 @@ scenario-dataset:
 
 scenario-queries:
 	$(TIMEOUT) 1800s $(PYTHON) benchmark/harness/datasets/datasets.py pin-scenario
+
+compute-queries:
+	$(TIMEOUT) 60s $(PYTHON) benchmark/harness/workload/compute/generate.py
+
+compute-capture:
+	@test -n "$(DATASET)" -a -n "$(DB)" || { echo "usage: make compute-capture DATASET=ldbc-snb-sf1|types-small DB=<path>"; exit 2; }
+	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py capture-compute --dataset $(DATASET) --db $(DB)
 
 # A plan bounds every fork itself; MATRIX_TIMEOUT bounds the whole plan.
 MATRIX_TIMEOUT ?= 86400s

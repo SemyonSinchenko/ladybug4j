@@ -96,6 +96,11 @@ final class AdaptiveRegionState implements OperatorLocalState {
   private final long[] pathRows = new long[2];
   // Whether the running call is timed for the path choice, which then counts its input rows.
   private boolean choiceCall;
+  // Whether the sink's update of the batch the last call produced is timed for the path choice,
+  // and that batch's path: with fused aggregate arguments the two paths split the work between
+  // the region and the sink differently.
+  private boolean sinkTimed;
+  private int sinkPath;
   private final long[] windowCalls = new long[2];
   private final long[] windowTimed = new long[2];
   // Per path, every call so far: the sampling schedule; every timed call and its time, the average
@@ -137,6 +142,23 @@ final class AdaptiveRegionState implements OperatorLocalState {
   /** Sets the fused update the adopted generated state attaches to; before {@link #start()}. */
   void fusedUpdate(FusedAggregateUpdate update) {
     this.fusedUpdate = update;
+    update.owner(this);
+  }
+
+  /**
+   * A clock reading before the sink updates the batch the region just produced, when that batch was
+   * timed for the path choice; else {@code -1}.
+   */
+  long sinkStart() {
+    return sinkTimed ? clock.getAsLong() : -1;
+  }
+
+  /** Adds the sink's update time since {@code start} to the path choice of the batch's path. */
+  void sinkEnd(long start) {
+    long nanos = clock.getAsLong() - start;
+    if (nanos > 0) {
+      choiceNanos[sinkPath] += nanos;
+    }
   }
 
   /** The clock the tap measures its input pulls with. */
@@ -198,6 +220,8 @@ final class AdaptiveRegionState implements OperatorLocalState {
         }
         throw failure;
       }
+      sinkTimed = produced && choiceCall;
+      sinkPath = running;
       if (produced) {
         if (dry != null && current == scalarLast) {
           compare();

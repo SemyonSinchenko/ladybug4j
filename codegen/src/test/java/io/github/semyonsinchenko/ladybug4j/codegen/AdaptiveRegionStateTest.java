@@ -357,6 +357,51 @@ class AdaptiveRegionStateTest {
     }
   }
 
+  /**
+   * The sink's update of a batch the region timed for its path choice counts for that batch's path,
+   * since with fused aggregate arguments the two paths split their work between the region and the
+   * sink differently.
+   */
+  @Test
+  void theSinksUpdateOfATimedBatchCountsForItsPath() {
+    ExpressionStageRegion region = passingFilter();
+    CodegenOptions options = adaptive();
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      AdaptiveRegionState state =
+          (AdaptiveRegionState)
+              stage.createLocalState(bench.worker(), passingMorsels(bench, 3, pull -> {}));
+      try {
+        assertTrue(state.getNextTuple());
+        assertEquals(-1, state.sinkStart(), "the warm-in batch is not timed for the choice");
+        assertTrue(state.getNextTuple());
+        long start = state.sinkStart();
+        assertTrue(start >= 0, "the second batch is timed for the choice");
+        // A sink update of one second on this batch of 2 048 rows.
+        state.sinkEnd(start - 1_000_000_000L);
+        while (state.getNextTuple()) {
+          assertEquals(-1, state.sinkStart());
+        }
+        assertTrue(
+            adaptive.choice().average(AdaptiveRegion.INTERPRETED) > 100_000,
+            "the interpreted average includes the sink's update");
+        assertTrue(
+            adaptive.demand().nanos() < 1_000_000_000L,
+            "the compile demand does not include the sink's update");
+      } finally {
+        state.close();
+      }
+    }
+  }
+
   /** A filter's and a projection's pull after the hand-off returns false without publishing. */
   @Test
   void aPullAfterTheHandOffPublishesAndFinalizesNothing() {

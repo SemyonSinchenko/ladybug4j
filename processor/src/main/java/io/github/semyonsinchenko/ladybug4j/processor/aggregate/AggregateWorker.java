@@ -405,7 +405,11 @@ final class AggregateWorker implements AutoCloseable {
    * as {@code updateAll} does.
    */
   void update(int count, AggregateStage stage) {
-    if (fused != null && fused.active()) {
+    if (fused == null) {
+      unfusedUpdate(count, stage);
+      return;
+    }
+    if (fused.active()) {
       stageArguments(count);
       fused.update(
           entries,
@@ -417,6 +421,14 @@ final class AggregateWorker implements AutoCloseable {
           stageMultiplicities);
       return;
     }
+    // The region's path choice sees this update too, as the fused path's update includes the
+    // arguments' evaluation.
+    long start = fused.unfusedStart();
+    unfusedUpdate(count, stage);
+    fused.unfusedEnd(start);
+  }
+
+  private void unfusedUpdate(int count, AggregateStage stage) {
     if (stage != null) {
       stageArguments(count);
       if (stage.verifies()) {

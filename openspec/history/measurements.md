@@ -3507,3 +3507,30 @@ LSQB q8 (SF1), join-order trace estimates against exact counts: `tag1<-message<-
 2,580,332-2,684,582 / 8,694,715; `message<-comment->tag2` 2,580,332-2,684,582 / 3,148,317; the
 chain 2,580,332-2,793,043 / 15,276,319; with `tag1.TagId <> tag2.TagId` (true share 0.905) and
 `NOT (comment)-[:Message_hasTag_Tag]->(tag1)` (true share 0.50) 26,845-27,930 / 6,907,213.
+
+## 446: measured path choice with fused aggregate arguments (2027-01-01)
+
+AWS c7i host C, cpuidle C1E/C6 disabled, JDK 25.0.4, 1 worker (cpus 2,3), runner 2 forks, warm-up 10-15 s,
+measure 3-6 s, warm medians in ms; head = 446, base = the tree before it, twin = a second head run.
+
+| cell (types-small) | base adaptive | head adaptive | twin | interpreted | eager |
+|---|---|---|---|---|---|
+| sum-k014 | 36.14 | 36.43 | 36.17 | 45.16 | 35.70 |
+| sum-k016 | 69.58 | 50.99 | 51.14 | 50.70 | 69.57 |
+| flt-k008 | 26.94 | 26.94 | - | 35.44 | 26.56 |
+| flt-k048 | 155.35 | 153.60 | - | 153.66 | 316.48 |
+
+Geomeans head/base: compute-types 0.965 (twin 0.969), compute 0.991 (twin 0.995), LDBC SF1 30 queries 1.001.
+
+Attribution of the other cases on the same host, types-medium, 8 workers, 2 forks (ms):
+
+| query | interpreted | eager | adaptive |
+|---|---|---|---|
+| i8-filter-10 | 3.621 | 2.786 | 2.831 |
+| u8-filter-10 | 3.536 | 2.790 | 2.824 |
+| i32-filter-10 | 5.157 | 3.238 | 3.305 |
+| i64-filter-10 | 5.711 | 3.828 | 3.866 |
+
+Warm loops per mode, LDBC SF1, µs per execution: q27 1 worker interpreted 790-847, eager 903-974, adaptive
+762-805; q16 362-440, 380-463, 357-424; q28 1 worker 152-172, 162-175, 179-197; q28 2 workers 140-144,
+155-179, 159-177.
