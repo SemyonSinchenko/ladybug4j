@@ -3608,3 +3608,31 @@ original) for the residuals; rows equal the original's except bi01 without `c`'s
 Residuals (all count the unlabelled variable's key): q22 1.79, q14 1.66, q12 1.58, q13 1.43, q19
 1.39, q28 1.38, q11 1.35, q26 1.28, q18 1.24, q16 1.18, q24 0.87, q27 0.85, q29 0.84, q20 0.74, q25
 0.68, q15 0.42. No unmodified LDBC (30), shapes (21) or LSQB (9) text changes plan.
+
+### 399 — path mask on the relationship build's extension (2027-01-01)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, idle states not changed,
+default workers, plan cache off, warm. Per cell 4 JVM launches, before and after interleaved, each
+of 10 warm and 30 measured runs; the value is the median over launches of each launch's median,
+ms, with the launch range. Before is the tree without 399, after the same tree with it; no
+HEAD-vs-HEAD cell. Hub database: synthetic, built with the v0.22.1 CLI, 200,000 `Account` nodes
+and 1,600,000 `Transfer` relationships (amount DOUBLE, ts INT64); node 0 has 500,000 outgoing and
+500,000 incoming relationships; paths 1 -> 0 -> 2 and 1 -> 5 -> 2. SNB: LDBC SNB SF0.1, `knows`
+paths from Person 26388279067534 (hub) and 619 (mid). Every cell returned the same row count
+before and after. The relationship build is the wall time of its pipeline (profile), median.
+
+| database | query | rows | before | after | rel build before -> after |
+|---|---|---|---|---|---|
+| hub | `(a {id: 1})-[* SHORTEST 1..3]->(b {id: 2}) RETURN p` | 1 | 23.7 (22.7-24.3) | 15.2 (13.8-15.6) | 2.25 -> 1.01 |
+| hub | `(a {id: 1})-[*1..2]->(b {id: 2}) RETURN p` | 2 | 95.8 (85.6-106.5) | 74.0 (73.4-74.5) | 3.71 -> 1.99 |
+| hub | `(a {id: 1})-[*1..2]->(b) RETURN p` | 500,009 | 1,063.7 (1,060.7-1,066.6) | 1,073.0 (1,070.1-1,078.1) | 31.2 -> 33.5 |
+| SNB | hub `*1..2` undirected | 9,172 | 24.3 (23.5-25.1) | 24.7 (24.2-25.9) | 1.29 -> 1.33 |
+| SNB | hub `*1..3` undirected | 552,881 | 1,714.2 (1,694.8-1,758.9) | 1,729.8 (1,701.5-1,741.3) | 1.44 -> 1.52 |
+| SNB | mid `*1..3` undirected | 30,016 | 95.5 (94.0-96.2) | 95.8 (94.6-97.2) | 1.40 -> 1.46 |
+| SNB | mid to hub `SHORTEST 1..10` | 1 | 5.3 (5.2-5.6) | 5.2 (5.0-5.3) | - |
+| SNB | `a.id % 10 = 3`, `*1..2` undirected | 159,958 | 306.0 (303.0-313.4) | 308.2 (303.0-319.0) | 1.42 -> 1.39 |
+
+The wide hub path (every path through the hub, the mask filters almost nothing) is 0.9% slower with
+non-overlapping launch ranges: the mask pipeline 39.5 -> 42.8 ms and the relationship build 31.2 ->
+33.5 ms. Skipping the mask there is draft 526. FinBench was not run (no data in the agent's
+container).

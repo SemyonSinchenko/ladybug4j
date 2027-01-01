@@ -665,7 +665,8 @@ public sealed interface LogicalOperator {
     /**
      * This probe with a path mask over {@code tables}: native {@code visitPathPropertyProbe}'s
      * {@code NODE_ID_LIST} semi masker, which marks every emitted path's node IDs and its bound and
-     * neighbour IDs, and whose targets are {@link #pathMaskTargets()}. Empty removes the mask.
+     * neighbour IDs, and whose targets are {@link #pathMaskTargets()} and {@link
+     * #pathMaskExtends()}. Empty removes the mask.
      */
     public PathPropertyProbe withPathMaskTables(List<Long> tables) {
       return new PathPropertyProbe(
@@ -683,6 +684,28 @@ public sealed interface LogicalOperator {
         collectPlainScans(build, node, targets);
       }
       return List.copyOf(targets);
+    }
+
+    /**
+     * The extensions a path mask filters by neighbour: those of the relationship build side from
+     * the recursive node to its copy. A relationship on an emitted path has both endpoints on that
+     * path, so the mask keeps every relationship the probe can look up.
+     */
+    public List<Extend> pathMaskExtends() {
+      PropertyExpression node = recursive().node().internalId();
+      List<Extend> extensions = new ArrayList<>();
+      relBuild.ifPresent(build -> collectExtends(build, node, extensions));
+      return List.copyOf(extensions);
+    }
+
+    private static void collectExtends(
+        LogicalOperator operator, PropertyExpression node, List<Extend> out) {
+      if (operator instanceof Extend extend && extend.boundNode().internalId().equals(node)) {
+        out.add(extend);
+      }
+      for (LogicalOperator child : operator.children()) {
+        collectExtends(child, node, out);
+      }
     }
 
     private static void collectPlainScans(

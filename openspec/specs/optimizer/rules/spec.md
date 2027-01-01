@@ -321,11 +321,15 @@ The semi-mask pass MUST NOT place a mask on a scan or extension below a limit, a
 - **THEN** the result is the persons 5 and 10, with 1 and 3 workers
 
 ### Requirement: Path-property build masks
-The SIP pass SHALL give a path-property probe a path mask when one of its build sides holds a plain scan of the recursive node, as native `visitPathPropertyProbe` does, without a cost check. The mask holds every intermediate node ID of every path the recursive extend emits, plus each path's bound and neighbour node IDs, and it is complete before any build pipeline of the probe starts. Its targets are the build sides' plain scans of the recursive node, and it covers their node tables only. A probe without such a scan gets no mask, and the trace names the reason.
+The SIP pass SHALL give a path-property probe a path mask when one of its build sides holds a plain scan of the recursive node, as native `visitPathPropertyProbe` does, without a cost check. The mask holds every intermediate node ID of every path the recursive extend emits, plus each path's bound and neighbour node IDs, and it is complete before any build pipeline of the probe starts. Its targets are the build sides' plain scans of the recursive node, which it filters by node, and the relationship build side's extensions from the recursive node, which it filters by neighbour, so the relationship build reads only relationships whose both endpoints are in the mask; it covers the recursive node's tables only. A probe without such a scan gets no mask, and the trace names the reason and otherwise counts the masked build scans and extensions.
 
 #### Scenario: Build scans read the path nodes only
 - **WHEN** a query returns a named variable-length path with node and relationship properties, anchored on one node, over a graph where most nodes are on no path
 - **THEN** the probe has a path mask over the recursive node's tables, both build scans read only nodes on emitted paths or their endpoints, and the result equals the plan without the mask for 1 and 4 workers in every execution tier
+
+#### Scenario: The relationship build reads relationships between path nodes only
+- **WHEN** a query returns a named variable-length path with relationship properties, anchored on one node, over a graph where most relationships join nodes on no emitted path
+- **THEN** the relationship build side's extension is a target of the path mask, it reads only relationships whose both endpoints are path nodes or their endpoints, and the result equals the plan without the mask for 1 and 4 workers in every execution tier
 
 #### Scenario: Every path shape keeps its values
 - **WHEN** undirected, zero-length, empty-result and multi-table-node path queries run with and without the mask
