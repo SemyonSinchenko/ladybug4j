@@ -69,7 +69,7 @@ final class StageBytecodeEmitter {
    * The emitter version, part of every stage cache key. Version 3 is the first bytecode emitter;
    * versions 1 and 2 were the source renderer's, so no key of a source-rendered stage can match.
    */
-  static final int VERSION = 4;
+  static final int VERSION = 5;
 
   /** A stage this emitter cannot emit; the region falls back with {@code EMIT_FAILED}. */
   static final class EmitFailure extends RuntimeException {

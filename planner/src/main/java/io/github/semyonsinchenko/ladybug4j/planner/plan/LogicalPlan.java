@@ -175,6 +175,11 @@ public final class LogicalPlan {
     return PlanPrinter.encodeJoin(root);
   }
 
+  /** {@link #encodeJoin()} of the plan rooted at {@code root}. */
+  public static String encodeJoin(LogicalOperator root) {
+    return PlanPrinter.encodeJoin(root);
+  }
+
   @Override
   public boolean equals(Object other) {
     return other instanceof LogicalPlan that

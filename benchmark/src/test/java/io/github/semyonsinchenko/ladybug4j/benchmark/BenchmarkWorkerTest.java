@@ -273,6 +273,8 @@ class BenchmarkWorkerTest {
     assertTrue(number(map(regions.getFirst()).get("classBytes")) > 0);
     for (Object method : (List<?>) c2.get("stageMethods")) {
       assertTrue(number(map(method).get("endNanosFromForkStart")) > 0, method.toString());
+      // The engine's stage-method event gives each compiled generated method its bytecode length.
+      assertTrue(number(map(method).get("bytecodeBytes")) > 0, method.toString());
     }
   }
 

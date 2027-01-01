@@ -610,7 +610,7 @@ A recursive extend SHALL carry its bound and neighbour nodes, relationship table
 - **THEN** the recursive extend prints `*1..3 ALL_WEIGHTED_SHORTEST(w)` and its schema holds the cost of `e`
 
 ### Requirement: Path tracking plans
-When a query uses a recursive relationship's value, directly or through a named path or path function, its recursive extend SHALL track paths with a `PATH_PROPERTY_PROBE` above it outputting the RECURSIVE_REL value; otherwise it SHALL have no probe. The probe SHALL have a node build side (intermediate node tables keyed by `_ID`) only when the node value has a property field, and a relationship build side only when the relationship value has a field beyond its base fields or the pattern is undirected. When the recursive pattern's relationship predicate is built only from `AND`, `OR`, `XOR`, `NOT`, comparisons and null tests over the relationship's own properties, literals and parameters, the relationship build side SHALL keep only relationships that pass it; any other predicate leaves the build side unfiltered, because the build evaluates it on relationships the extend never visits.
+When a query uses a recursive relationship's value, directly or through a named path or path function, its recursive extend SHALL track paths with a `PATH_PROPERTY_PROBE` above it outputting the RECURSIVE_REL value; otherwise it SHALL have no probe. A `WITH` that neither deduplicates nor aggregates and only carries the value, which neither its own predicate or order nor any later clause reads, is not a use: the `WITH` SHALL leave the value out. The probe SHALL have a node build side (intermediate node tables keyed by `_ID`) only when the node value has a property field, and a relationship build side only when the relationship value has a field beyond its base fields or the pattern is undirected. When the recursive pattern's relationship predicate is built only from `AND`, `OR`, `XOR`, `NOT`, comparisons and null tests over the relationship's own properties, literals and parameters, the relationship build side SHALL keep only relationships that pass it; any other predicate leaves the build side unfiltered, because the build evaluates it on relationships the extend never visits.
 
 #### Scenario: Tracked path plan
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE a.id = 0 RETURN p` is planned
@@ -619,6 +619,10 @@ When a query uses a recursive relationship's value, directly or through a named 
 #### Scenario: Length only
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN length(p)` is planned, or a pattern whose path is not used
 - **THEN** the plan has no path-property probe, its recursive extend does not track paths, and results equal the reference interpreter's
+
+#### Scenario: Carried path read only by length
+- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * RETURN length(p)` and the same with `WITH * WITH *` are planned, and `… WITH * RETURN p`, `… WITH * RETURN nodes(p)` and `… WITH * WHERE is_trail(p) RETURN b.id`
+- **THEN** the first two have no path-property probe and their recursive extends do not track paths, and each of the others tracks
 
 #### Scenario: Build sides
 - **WHEN** a path whose comprehension projection lists are `| {}, {}` is planned, and `MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN e` over a `KNOWS` with properties

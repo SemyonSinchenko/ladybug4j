@@ -212,15 +212,15 @@ A `CASE` with another result type SHALL run on the scalar evaluators with a stat
 - **THEN** the region runs on the scalar evaluators with the reason `CASE branch can fail outside the rows it produces`, and a batch whose left operand is false at every row raises no error although `f` is not a date
 
 ### Requirement: Eligibility, bytecode budget and scalar fallback
-A region SHALL run as a generated stage only when every node has a supported class and no method of its class exceeds the bytecode budget (default 8,000 bytes, the size above which C2 does not compile a method). Any other region SHALL run on the scalar evaluators unchanged with a recorded fallback reason. A region that evaluates no expression SHALL compile nothing and report `EMPTY`. Fallback MUST never change results or fail the query.
+A region SHALL run as a generated stage only when every node has a supported class and no method of its class, split to the method size, exceeds the bytecode budget (default 8,000 bytes, the size above which C2 does not compile a method). Any other region SHALL run on the scalar evaluators unchanged with a recorded fallback reason. A region that evaluates no expression SHALL compile nothing and report `EMPTY`. Fallback MUST never change results or fail the query.
 
 #### Scenario: Unsupported node
 - **WHEN** a region contains a node classified `UNSUPPORTED`
 - **THEN** the region runs on the scalar evaluators, and the explain report names the node and the fallback reason
 
 #### Scenario: Bytecode budget exceeded
-- **WHEN** a run method of a region's stage exceeds the bytecode budget even with its set-bit loop only
-- **THEN** the region runs on the scalar evaluators with the fallback reason `BYTECODE_BUDGET`
+- **WHEN** a method of a region's stage exceeds the bytecode budget under every node cap per run, even with its set-bit loop only, such as the update method of one fused aggregate argument of 48 terms
+- **THEN** the region runs on the scalar evaluators with the fallback reason `BYTECODE_BUDGET`, and the query returns the interpreted rows
 
 #### Scenario: Region without expressions
 - **WHEN** a region evaluates no expression, such as a projection that only passes references through
@@ -679,3 +679,14 @@ The `codegen` module SHALL ship a stage seed: the sorted lowercase hex SHA-256 d
 #### Scenario: A seeded key at its first execution
 - **WHEN** a database runs each LDBC benchmark query once under a budget none reaches, with the seed on and with it off
 - **THEN** with the seed some execution requests a compilation, and without it none does
+
+### Requirement: Split to the method size
+A stage class with a method over the split size (5,000 bytes, or the budget when smaller) SHALL be emitted again, first with half the aggregates per update group method, then from the region's partition under each smaller node cap per run (32, 16 and 8 nodes) that changes its runs, until its largest method fits the split size. The emitted form with the smallest largest method SHALL be kept, the first on a tie; only when every such form exceeds the budget SHALL the same be tried with the set-bit loop only. A region SHALL bind its class with the partition the class was emitted for, and the explain report SHALL show that partition's runs. Splitting MUST never change results.
+
+#### Scenario: Stage split to the method size
+- **WHEN** a region's run method exceeds the split size at 64 nodes per run, and fits it under a smaller node cap
+- **THEN** the region runs generated with its dense loops from the partition under that cap, every method of its class within the split size, and its values, validity, selection, counters and first error equal the scalar evaluators'
+
+#### Scenario: Region within the split size
+- **WHEN** every method of a region's class fits the split size
+- **THEN** the region binds the partition made at analysis

@@ -13,13 +13,16 @@ import java.lang.reflect.InvocationTargetException;
  * @param classBytes the size of the class file in bytes
  * @param renderNanos the bytecode emission time
  * @param compileNanos the constant-pool check, hidden-class definition and audit time
+ * @param nodesPerRun the node cap per run of the partition the class was emitted for; a region
+ *     binds the class with its partition under this cap
  */
 record CompiledStageFactory(
     Class<?> type,
     Constructor<?> constructor,
     int classBytes,
     long renderNanos,
-    long compileNanos) {
+    long compileNanos,
+    int nodesPerRun) {
 
   /** An operator stage instance; operator stages have no constants. */
   CompiledOperatorStage createOperator() {

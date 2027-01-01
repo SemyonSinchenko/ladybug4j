@@ -83,13 +83,35 @@ class PathValuePlanTest {
         List.of(
             "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN length(p)",
             "MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN b.id",
-            "MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN count(*)")) {
+            "MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN count(*)",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * RETURN length(p)",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH p, b RETURN length(p), b.id",
+            "MATCH (a:P)-[e:KNOWS*1..2]->(b:P) WITH * RETURN length(e)",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * WITH * RETURN length(p)")) {
       LogicalOperator root = plan(query).root();
       assertTrue(find(root, LogicalOperator.PathPropertyProbe.class).isEmpty(), query);
       for (LogicalOperator.RecursiveExtend extend :
           find(root, LogicalOperator.RecursiveExtend.class)) {
         assertFalse(extend.trackPath(), query);
       }
+    }
+  }
+
+  @Test
+  void aCarriedPathTracksWhenALaterClauseReadsItsValue() {
+    for (String query :
+        List.of(
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * RETURN p",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * RETURN nodes(p)",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * WITH * RETURN rels(p)",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WITH * WHERE is_trail(p) RETURN b.id",
+            "MATCH (a:P)-[e:KNOWS*1..2]->(b:P) WITH * RETURN e")) {
+      boolean tracked = false;
+      for (LogicalOperator.RecursiveExtend extend :
+          find(plan(query).root(), LogicalOperator.RecursiveExtend.class)) {
+        tracked |= extend.trackPath();
+      }
+      assertTrue(tracked, query);
     }
   }
 

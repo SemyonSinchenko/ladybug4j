@@ -70,6 +70,38 @@ class RelScanRowFilterTest {
     }
   }
 
+  /**
+   * {@link PropertyFilter} that also declares the neighbor slot read, so the scan must decode
+   * neighbor IDs before the predicates; the filter itself reads only slot 2.
+   */
+  private record NeighborReadingFilter(LongPredicate keep) implements ScanRowFilter {
+
+    @Override
+    public boolean active() {
+      return true;
+    }
+
+    @Override
+    public int stages() {
+      return 1;
+    }
+
+    @Override
+    public boolean reads(int stage, int slot) {
+      return reads(slot);
+    }
+
+    @Override
+    public boolean reads(int slot) {
+      return slot == 0 || slot == 2;
+    }
+
+    @Override
+    public int filter(int stage, DataChunk output, int count, int[] kept) {
+      return new PropertyFilter(keep).filter(stage, output, count, kept);
+    }
+  }
+
   /** Two stages over the int64 property in slot 2; a null value fails both. */
   private record TwoStageFilter(LongPredicate first, LongPredicate second)
       implements ScanRowFilter {
@@ -182,6 +214,9 @@ class RelScanRowFilterTest {
         }
       }
       compacted[0] = scan.metrics().bytesCopied(CopyReason.COMPACT);
+      if (compacted.length > 1) {
+        compacted[1] = scan.metrics().valuesDecoded();
+      }
       return rows;
     } finally {
       bound.close();
@@ -215,6 +250,38 @@ class RelScanRowFilterTest {
       }
       assertTrue(scan(table, governor, scope, new PropertyFilter(value -> false)).isEmpty());
       assertEquals(all, scan(table, governor, scope, new PropertyFilter(value -> true)));
+    }
+  }
+
+  @Test
+  void neighborIdsDecodeOnlyAtTheRowsThePredicatesKeep(@TempDir Path tempDir) {
+    try (MemoryScope scope = MemoryScope.create("rel-row-filter-late-neighbors", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("rowfilter4", 18, 2, 3)
+                .direction(RelDirection.FWD, lists())
+                .rows(5, DST_ROWS)
+                .property("w", SyntheticScanTable.INT64_TYPE)
+                .nextRelOffset(3007)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(256L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      for (long modulus : new long[] {4, 1_000_000}) {
+        LongPredicate keep = value -> value % modulus == 1;
+        long[] late = new long[2];
+        long[] early = new long[2];
+        List<String> lateRows = scan(table, governor, scope, new PropertyFilter(keep), late);
+        List<String> earlyRows =
+            scan(table, governor, scope, new NeighborReadingFilter(keep), early);
+        assertEquals(earlyRows, lateRows);
+        assertTrue(early[1] > late[1], "modulus " + modulus + ": fewer values decoded");
+      }
+      // Without a stage reading them, the neighbor IDs of dropped rows are never decoded.
+      long[] late = new long[2];
+      long[] early = new long[2];
+      assertTrue(scan(table, governor, scope, new PropertyFilter(value -> false), late).isEmpty());
+      assertTrue(
+          scan(table, governor, scope, new NeighborReadingFilter(value -> false), early).isEmpty());
+      assertTrue(early[1] - late[1] >= 3007, early[1] + " vs " + late[1]);
     }
   }
 

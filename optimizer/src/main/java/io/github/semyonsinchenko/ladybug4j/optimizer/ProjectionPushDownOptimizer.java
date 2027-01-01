@@ -46,9 +46,11 @@ import java.util.Set;
  * extension reads but no operator above it uses are dropped; native keeps scan properties, so this
  * part is a Ladybug4j divergence. As native does, a hash join's build side gets a projection that
  * drops payload properties no operator above the join uses. Node internal IDs are schema entries
- * rather than listed properties, so joins, masks, and results keep them; a listed property, a
- * relationship ID included, stays only while an operator above uses it. Like native, the properties
- * in use restart at every projection, which bounds what operators above it can read.
+ * rather than listed properties, so joins, masks, and results keep them; a listed property, and the
+ * internal ID of a relationship an extension binds, stays only while an operator above uses it
+ * (reading a relationship value reads its ID, and relationship uniqueness does not span query
+ * parts). Like native, the properties in use restart at every projection, which bounds what
+ * operators above it can read.
  */
 final class ProjectionPushDownOptimizer implements OptimizerRule {
 
@@ -68,11 +70,27 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
    * every item; projections below it keep the items an operator above reads.
    */
   static LogicalOperator prune(LogicalOperator operator, Set<String> used, RuleContext context) {
-    return prune(operator, used, context, true);
+    Set<String> rels = new HashSet<>();
+    extendedRels(operator, rels);
+    return prune(operator, used, context, true, rels);
+  }
+
+  /** The unique names of the relationships the extensions under {@code operator} bind. */
+  private static void extendedRels(LogicalOperator operator, Set<String> out) {
+    if (operator instanceof Extend extend) {
+      out.add(extend.rel().uniqueName());
+    }
+    for (LogicalOperator child : operator.children()) {
+      extendedRels(child, out);
+    }
   }
 
   private static LogicalOperator prune(
-      LogicalOperator operator, Set<String> used, RuleContext context, boolean result) {
+      LogicalOperator operator,
+      Set<String> used,
+      RuleContext context,
+      boolean result,
+      Set<String> rels) {
     return switch (operator) {
       case ScanNodeTable scan -> {
         List<PropertyExpression> kept = kept(scan.properties(), used);
@@ -92,7 +110,7 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
       }
       case Extend extend -> {
         List<PropertyExpression> kept = kept(extend.properties(), used);
-        LogicalOperator child = prune(extend.child(), used, context, result);
+        LogicalOperator child = prune(extend.child(), used, context, result, rels);
         if (kept.size() == extend.properties().size() && child == extend.child()) {
           yield extend;
         }
@@ -112,7 +130,8 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
             null);
       }
       case Projection projection -> {
-        List<BoundExpression> items = result ? projection.expressions() : read(projection, used);
+        List<BoundExpression> items =
+            result ? projection.expressions() : read(projection, used, rels);
         if (items.size() != projection.expressions().size()) {
           context.reason(Describe.operator(projection) + ": projects " + names(items));
         }
@@ -120,7 +139,7 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
         for (BoundExpression expression : items) {
           OperatorReads.collect(expression, inUse);
         }
-        LogicalOperator child = prune(projection.child(), inUse, context, false);
+        LogicalOperator child = prune(projection.child(), inUse, context, false, rels);
         yield items.size() == projection.expressions().size()
             ? projection.withChildren(List.of(child))
             : new Projection(items, child);
@@ -133,15 +152,15 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
           OperatorReads.collect(condition.buildKey(), inUse);
           OperatorReads.collect(condition.buildKey(), buildKeys);
         }
-        LogicalOperator probe = prune(join.probe(), inUse, context, result);
-        LogicalOperator build = prune(join.build(), inUse, context, result);
+        LogicalOperator probe = prune(join.probe(), inUse, context, result, rels);
+        LogicalOperator build = prune(join.build(), inUse, context, result, rels);
         // Native projects no payload of a mark join's build side: it materializes none.
         yield join.withChildren(
             List.of(
                 probe,
                 join.joinType() == JoinType.MARK
                     ? build
-                    : prunedPayload(join, build, buildKeys, context)));
+                    : prunedPayload(join, build, buildKeys, context, rels)));
       }
       // Native visitAccumulate leaves a non-regular accumulate alone.
       case Accumulate accumulate when accumulate.accumulateType() != AccumulateType.REGULAR ->
@@ -177,7 +196,12 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
         List<LogicalOperator> children = new ArrayList<>();
         for (LogicalOperator child : operator.children()) {
           children.add(
-              prune(child, inUse, context, result || operator instanceof LogicalOperator.Union));
+              prune(
+                  child,
+                  inUse,
+                  context,
+                  result || operator instanceof LogicalOperator.Union,
+                  rels));
         }
         yield operator.withChildren(children);
       }
@@ -189,13 +213,15 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
    * some payload property is not.
    */
   private static LogicalOperator prunedPayload(
-      HashJoin join, LogicalOperator build, Set<String> used, RuleContext context) {
+      HashJoin join,
+      LogicalOperator build,
+      Set<String> used,
+      RuleContext context,
+      Set<String> rels) {
     List<BoundExpression> payload = build.schema().expressionsInScope();
     List<BoundExpression> kept = new ArrayList<>();
     for (BoundExpression expression : payload) {
-      boolean property =
-          expression instanceof PropertyExpression candidate && !candidate.isInternalId();
-      if (!property || used.contains(expression.uniqueName())) {
+      if (!prunable(expression, rels) || used.contains(expression.uniqueName())) {
         kept.add(expression);
       }
     }
@@ -207,21 +233,29 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
   }
 
   /**
-   * The items of a projection below the result that an operator above reads: a property (other than
-   * an internal ID) no operator in {@code used} reads is dropped, as an explicit {@code WITH} would
-   * not list it; a projection keeps its rows whatever it lists, so only columns change. Other items
-   * stay.
+   * The items of a projection below the result that an operator above reads: a {@link #prunable}
+   * item no operator in {@code used} reads is dropped, as an explicit {@code WITH} would not list
+   * it; a projection keeps its rows whatever it lists, so only columns change. Other items stay.
    */
-  private static List<BoundExpression> read(Projection projection, Set<String> used) {
+  private static List<BoundExpression> read(
+      Projection projection, Set<String> used, Set<String> rels) {
     List<BoundExpression> kept = new ArrayList<>();
     for (BoundExpression expression : projection.expressions()) {
-      if (!(expression instanceof PropertyExpression property)
-          || property.isInternalId()
-          || used.contains(property.uniqueName())) {
+      if (!prunable(expression, rels) || used.contains(expression.uniqueName())) {
         kept.add(expression);
       }
     }
     return kept;
+  }
+
+  /**
+   * Whether {@code expression} is a column only its readers need: a property other than an internal
+   * ID, or the internal ID of a relationship in {@code rels}. A node's internal ID identifies its
+   * rows for joins, masks and factorization, so it stays.
+   */
+  private static boolean prunable(BoundExpression expression, Set<String> rels) {
+    return expression instanceof PropertyExpression property
+        && (!property.isInternalId() || rels.contains(property.variableUniqueName()));
   }
 
   private static List<PropertyExpression> kept(

@@ -74,6 +74,8 @@ class JoinOrderEnumerationTest {
    * an extension only when a filter sits inside the chain, so unfiltered chains of two or more hops
    * leave the space (the seeded reference plan stays). Recomputed for q30 once each exact level
    * planned its intersections before its inner joins: the same 79 plans, intersections earlier.
+   * Recomputed for q30 once intersection builds were ordered by their key's variable name: the same
+   * 79 plans, builds reordered.
    */
   private static final Map<Integer, String> PLAN_LIST_DIGESTS =
       Map.ofEntries(
@@ -106,7 +108,7 @@ class JoinOrderEnumerationTest {
           Map.entry(27, "13e3e6f84b26fb20ebbe3a3b225fa8fb0a99668be1583b6654bcc56462abd541"),
           Map.entry(28, "9577f7ee25afce7f2176c3ca2fbbfbf24014ced8874b858bff0741128e35e942"),
           Map.entry(29, "c0c71d596ec014d2bb2d1c72d813ef8ec9694c932f177002420f13f465dd6324"),
-          Map.entry(30, "067115da84ea09ecdc45aa31151da2795512f971bfc7f16aab71f48d68a0ecbb"));
+          Map.entry(30, "a82d6661531003be190fdd7e8a37a3b136d602627d7de401e4da9dfd8474b489"));
 
   private static final BoundStatementResult EMPTY = new BoundStatementResult(List.of());
 
