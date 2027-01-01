@@ -208,7 +208,6 @@ The batch does not change `codegen` stage selection, the `benchmark` module or t
 - From the maintainer's benchmark run of 2026-12-29: `432-perf-execution-optimizer-planner-price-intersections-against-closing-joins` (custom/cycles under change 428's credit).
 - From change 436 (2027-01-01): `525-perf-execution-processor-memory-sort-runs-without-per-buffer-arenas` (with a spill directory, sort runs in spillable scopes pay per-buffer arena checks in the radix sort: a large top-k ran 2.6x its in-memory time with room to spare).
 - From the spill-suite analysis against DuckDB (2026-12-29): `434-keep-vectors-into-cross-group-aggregates-and-sorts`, `435-partition-hash-aggregates-by-key-hash`.
-- From the review of the SystemML fusion-plan paper (2026-12-29): `437-perf-execution-storage-processor-evaluate-strings-once-per-dictionary-entry`.
 - From change 438 (2026-12-30): `474-perf-execution-processor-optimizer-scatter-variable-width-to-one-properties` (variable-width properties, pushed predicates and OPTIONAL in to-one extensions).
 - From change 439 (2026-12-30): `475-perf-execution-optimizer-planner-unroll-short-ranged-walks` (custom/temporal c04-c09 ctl).
 - From change 403 (2026-12-30): `479-stabilize-the-nested-pool-shell-allowance-test` (an absolute allocation-budget assertion 40 bytes over, 1 of 3 runs alone).
