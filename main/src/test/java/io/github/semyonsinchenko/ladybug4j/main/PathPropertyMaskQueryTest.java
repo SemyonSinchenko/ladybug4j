@@ -204,6 +204,14 @@ class PathPropertyMaskQueryTest {
           long scanned = masked.profile().get(QueryProfile.Metric.OUTPUT_ROWS, target);
           assertTrue(scanned <= maxScanned, what + ": target #" + target + " read " + scanned);
         }
+        for (int id = 0; id < masked.plan().operatorCount(); id++) {
+          if (masked.plan().operator(id).type() == PhysicalOperatorType.PATH_PROPERTY_PROBE) {
+            assertEquals(
+                expected.size(),
+                masked.profile().get(QueryProfile.Metric.OUTPUT_ROWS, id),
+                what + ": the probe's output rows");
+          }
+        }
       }
     }
   }

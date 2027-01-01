@@ -80,7 +80,9 @@ an exact fact: no sampling, no exploration.
   since its share of the domain reaches the limit only near the end. Two other places own the rest:
   the plan-time estimate that placed the mask (the probe counted by flat tuples, not join keys) is
   fixed in 432, and a statement whose mask measured fully dense in an earlier execution is planned
-  again without it by re-planning on observed facts (430).
+  again without it by re-planning on observed facts (draft 527, which replaced
+  430; its maintainer-chosen form re-plans within the execution, so this next-execution trigger is
+  an open item there).
 
 ### Step 2: an extend gives its weak predicates back
 
@@ -159,8 +161,8 @@ boundary between the two places keeps the late filter on until it is drained; th
 
 - **Re-planning the join order.** The estimator gives most relationship predicates a selectivity of
   0.1; a filter seen to keep 95 % means the join order rests on a tenfold error. Feeding observed pass
-  rates back to the planner is worth more than this change on such queries, and belongs to 430. This
-  change reports the rates so 430 can read them.
+  rates back to the planner is worth more than this change on such queries, and belongs to draft 527
+  (which replaced 430). This change reports the rates so 527 can read them.
 - Moving a filter across a pipeline breaker, and moving filters that may raise.
 
 ## Earlier decisions
@@ -217,8 +219,9 @@ Scenarios:
 - **A filter turns selective.** WHEN the first morsels keep 99 % and later ones 1 %, THEN the owned form
   returns within a bounded number of morsels.
 - **A dense mask is not planned again.** WHEN a statement's probe-to-build mask measured fully dense in
-  an earlier execution, THEN a later execution of the statement is planned without it (through 430's
-  re-planning; this change only reports the measured density where 430 can read it).
+  an earlier execution, THEN a later execution of the statement is planned without it (through draft 527's
+  re-planning, which replaced 430 and lists this trigger as open; this change only reports the
+  measured density where 527 can read it).
 - **A full mask among several.** WHEN two maskers target one scan and one mask is full, THEN the scan
   runs unmasked and no row is lost.
 - **A guard stays.** WHEN `e.w > 0` keeps 99 % and `10 / e.w > 1` is evaluated above it, THEN `e.w > 0`
