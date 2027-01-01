@@ -732,6 +732,20 @@ public sealed interface BoundExpression {
           uniqueName);
     }
 
+    /** The same property over {@code newInfos}, the tables its variable now binds. */
+    public PropertyExpression withInfos(List<PropertyInfo> newInfos) {
+      return new PropertyExpression(
+          propertyName,
+          variableUniqueName,
+          rawVariableName,
+          type,
+          newInfos,
+          alias,
+          span,
+          optionalVariable,
+          uniqueName);
+    }
+
     /** The same property bound at another source location. */
     public PropertyExpression at(SourceSpan newSpan) {
       return new PropertyExpression(

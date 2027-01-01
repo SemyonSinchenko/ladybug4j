@@ -23,7 +23,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
@@ -390,12 +389,21 @@ class TimestampBindingTest {
   }
 
   @Test
-  void timestampCastsThatStayUnsupported() {
-    for (String query : List.of("MATCH (p:Person) RETURN CAST(p.creationDate AS STRING)")) {
-      assertEquals(
-          "LBJ-binder-unsupported-casts",
-          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query).diagnosticId());
-    }
+  void temporalCastsToAndFromStringBind() {
+    assertEquals(
+        List.of(
+            "CAST(n.ts, STRING) : STRING",
+            "CAST(n.tz, STRING) : STRING",
+            "CAST(n.ns, STRING) : STRING",
+            "CAST(n.ms, STRING) : STRING",
+            "CAST(n.sec, STRING) : STRING",
+            "CAST(n.str, TIMESTAMP) : TIMESTAMP",
+            "TIMESTAMP(n.str) : TIMESTAMP",
+            "CAST(n.str, DATE) : DATE"),
+        columns(
+            "MATCH (n:T) RETURN CAST(n.ts AS STRING), CAST(n.tz AS STRING), CAST(n.ns AS STRING),"
+                + " CAST(n.ms AS STRING), CAST(n.sec AS STRING), CAST(n.str AS TIMESTAMP),"
+                + " timestamp(n.str), CAST(n.str AS DATE)"));
   }
 
   @Test

@@ -26,4 +26,4 @@ Unit tests around the epoch, the type ranges and BC dates.
 
 ## Scope
 
-function (temporal kernels and casts). Runtime casts of temporal and DECIMAL values to STRING are draft 396's.
+function (temporal kernels and casts). Runtime casts of temporal and DECIMAL values to STRING exist since change 396.

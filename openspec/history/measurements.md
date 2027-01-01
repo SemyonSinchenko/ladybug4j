@@ -3338,6 +3338,26 @@ in every cell that ran.
 The narrowing that followed (no rewrite when every aggregate is `COUNT(*)`) leaves q7's plan equal
 to the default one; it was not re-measured.
 
+### 396 — casts between STRING and numbers, kernel smoke (2026-12-31)
+
+`TextCastBenchmark` (function JMH source set), smoke preset: 1 fork, 2 × 1 s warm-up, 3 × 1 s
+measurement, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread, no
+pinning, idle states not changed. One operation casts 2,048 values (seed 396): `short` is integers
+below 10^5, doubles with three fraction digits, `DECIMAL(18, 2)` below 10^3; `long` is 18-digit
+integers, 17-significant-digit doubles, 18-digit decimals. Baselines decode a `String` and use
+`Long.parseLong`/`Double.parseDouble`, or `BigDecimal` text into the same writer. µs/op (B/op); the
+engine paths allocate nothing.
+
+| Cast | engine short | baseline short | engine long | baseline long |
+|---|---|---|---|---|
+| `STRING` to `INT64` | 27.2 | 62.7 (229 KB) | 57.4 | 108.9 (295 KB) |
+| `STRING` to `DOUBLE` | 45.2 | 116.1 (344 KB) | 82.5 | 378.3 (838 KB) |
+| `DOUBLE` to `STRING` | 56.1 | 621.8 (2.84 MB) | 56.7 | 656.1 (2.51 MB) |
+| `DECIMAL(18, 2)` to `STRING` | 44.8 | 115.2 (409 KB) | 74.9 | 123.4 (491 KB) |
+
+Before `Int128Math.writeUnsignedWord` counted digits by a power-of-ten table and wrote two digits
+per division, `DECIMAL` long measured 215 µs (slower than `BigDecimal`). A kernel smoke on one host; no query measured.
+
 ### 493 — degree moments with row costs, seed degrees and scan charges (2026-12-31)
 
 AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, LDBC SNB SF1 (`ldbc-snb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms), unordered checksums equal in every cell. Ratios to the default rules of the same session; noise twin at 8 workers. Queries: those whose SF1 plan `DegreeMomentEstimates` changes. Plan `gate-493-moments-row-costs` on the tree before the index-seek exemption; plan `gate-493-ldbc-after-index-seek-fix` after it (the exemption changed 8 LDBC regression plans and no shape, LSQB or temporal plan).
@@ -3360,3 +3380,37 @@ AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, LDBC SNB SF1 (`ldb
 | q21 | 1 / 8 | 0.1 / 0.1 | - / 1.00 | 1.03 / 1.04 |
 
 Before this change the 2026-12-31 rerun of the moments gate had ic12 at 2.49 / 2.68. LSQB q3, q4 and q8 were not gated (quick timing, one process, 8 workers: 1.46, 1.83, 1.75, plans unchanged by this change; draft 494).
+
+### 494 — empty-list extension costs under degree moments (2027-01-01)
+
+Plan `gate-494-empty-list-costs` (AWS c7i.4xlarge, C1E and C6 off, LSQB SF1 and LDBC SF1 shapes,
+adaptive, 4 rounds interleaved, warm medians, checksums equal in every cell, noise twin of the
+moments cell 1.00 on every query). Ratios are moments + `EmptyListCosts` over moments alone:
+
+| Query | 1 worker | 8 workers | 8 workers vs default (moments / with rule) |
+|---|---|---|---|
+| lsqb-q2 | 2,309 -> 2,093 ms, 0.91 | 351 -> 325 ms, 0.93 | 0.95 / 0.88 |
+| lsqb-q4 | 331 -> 124 ms, 0.37 | 45.6 -> 16.8 ms, 0.37 | 1.88 / 0.69 |
+| lsqb-q8 | 13,912 -> 13,849 ms, 1.00 | 2,357 -> 2,325 ms, 0.99 | 1.70 / 1.68 |
+| bi05 | 40.7 -> 24.8 ms, 0.61 | 7.6 -> 5.5 ms, 0.73 | 0.99 / 0.71 |
+| bi06 | 534 -> 779 ms, 1.46 | 81.0 -> 112 ms, 1.38 | 0.72 / 1.00 |
+
+Scope: the five queries whose plans the rule changes in the repository's LSQB and LDBC workloads
+(screened at LSQB SF1 and LDBC SF0.1 on the laptop), one host, 1 and 8 workers. The rule pays where
+an often-empty list sits among unflat extensions of one flat node (q4, bi05) and loses where the
+discount tips a join shape (bi06). Reopen with a joint non-empty statistic (pairs of directions) or
+a cost model that prices bi06's Post-first probe; then the rule may fold into
+`DegreeMomentEstimates`.
+
+### 501 — the measured scan predicate order's bookkeeping on types-medium (2027-01-01)
+
+Probe, not a gate: AWS c7i.4xlarge, cpuidle C1E/C6 off, types-medium (10M nodes, built on the host), 4 rounds interleaved, warm windows 10-40 s warm-up and 3-40 s measure, 1 worker on CPUs 2-3 and 8 workers on 2-9. One jar of the tree after 411-9's archived version (decode time per column, fastest timed call per flush window); "off" is the same jar with a scratch system property that never creates the statement's measured order (no timing, counting or flush; the planned order), the closest same-tree stand-in for the base on queries whose order never switches. Checksums equal in every cell. Warm medians on/off:
+
+| Query | adaptive t1 | interpreted t1 | adaptive t8 | twin/on adaptive t1 |
+|---|---|---|---|---|
+| u64-expr | 0.999 (209.1 ms) | 0.992 | 1.019 (27.1 ms) | 1.000 |
+| i64-expr | 0.931 | 0.983 | 0.951 | 1.004 |
+| i8-expr | 0.980 | 0.969 | 0.944 | 0.981 |
+| u32-expr | 0.976 | 0.971 | 1.024 (17.7 ms) | 1.010 |
+
+u64-expr's 1.02-1.05x of the 411-9 gate (first version, against the base tree) does not reproduce in the archived version at 1 worker; at 8 workers its rounds overlap (on 26.6-27.6 ms, off 24.7-26.7 ms) and no twin was run there. Laptop check (i5-1335U, types-small, interpreted, 1 worker, 3 forks): u64-expr on/off 1.009, twin 0.995. Re-open with a gate that shows a loss beyond a HEAD-vs-HEAD twin at 8 workers.

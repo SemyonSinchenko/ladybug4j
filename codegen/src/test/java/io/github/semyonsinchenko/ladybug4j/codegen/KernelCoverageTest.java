@@ -369,10 +369,10 @@ class KernelCoverageTest {
    * The fusable scalar descriptors outside the decimal kernels: 246 base kernels, 68 INT128 and
    * UINT128 comparison, arithmetic, negation and cast kernels, 26 casts among {@code DATE} and the
    * timestamp types, 12 exact comparisons between {@code INT128} and {@code UINT128}, 19 interval
-   * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, 57 numeric function kernels, and {@code
-   * OFFSET}.
+   * kernels, {@code STARTS_WITH} and {@code ENDS_WITH}, 57 numeric function kernels, {@code
+   * OFFSET}, and 13 casts from STRING to the integer, floating and BOOL types.
    */
-  static final int NON_DECIMAL_FUSABLE = 465;
+  static final int NON_DECIMAL_FUSABLE = 478;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -521,6 +521,8 @@ class KernelCoverageTest {
       operands.add(TestRegions.ref(LogicalType.of(numeric), 0, slots.size()));
       slots.add(numeric);
     }
+    ExpressionDescription text = TestRegions.ref(LogicalType.STRING, 0, slots.size());
+    slots.add(LogicalTypeId.STRING);
     ExpressionDescription x = operands.get(DECIMALS.indexOf(left));
     List<ExpressionDescription> results = new ArrayList<>();
     for (int i = 0; i < DECIMALS.size(); i++) {
@@ -591,6 +593,7 @@ class KernelCoverageTest {
       results.add(TestRegions.cast(x, LogicalType.of(numeric)));
       results.add(TestRegions.cast(operands.get(DECIMALS.size() + i), left));
     }
+    results.add(TestRegions.cast(text, left));
     List<DecimalRegion> regions = new ArrayList<>();
     for (int from = 0; from < results.size(); from += DECIMAL_RESULTS_PER_REGION) {
       List<ExpressionDescription> group =
@@ -652,7 +655,8 @@ class KernelCoverageTest {
 
   /**
    * One batch of 300 rows: decimal operands hold scaled integers 1 to 3, numeric operands 1 to 3 or
-   * 1.5 and 2.5, and every seventh row is null, so no result leaves its type's range.
+   * 1.5 and 2.5, the STRING operand the text of 1.25 to 3.25, and every seventh row is null, so no
+   * result leaves its type's range.
    */
   static RegionHarness.Batch decimalBatch(
       List<LogicalTypeId> slots, int outputs, SelectionForm form) {
@@ -669,6 +673,8 @@ class KernelCoverageTest {
             switch (type) {
               case DOUBLE -> value + 0.5;
               case FLOAT -> value + 0.5f;
+              // Rounds to every decimal of DECIMALS at its scale.
+              case STRING -> " " + value + ".25 ";
               default -> small(type.physicalType(), (int) value - 1);
             };
       }
@@ -794,6 +800,13 @@ class KernelCoverageTest {
             .filter(LogicalTypeId.class::isInstance)
             .count()
         : descriptor.inputTypes().size();
+  }
+
+  /** Whether the descriptor parses STRING text into a number or a BOOL. */
+  static boolean parsesText(KernelDescriptor descriptor) {
+    return !descriptor.definition().isNone()
+        && descriptor.definition().owner().equals("TextCastDefinitions")
+        && descriptor.inputTypes().equals(List.of(PhysicalTypeId.STRING));
   }
 
   static boolean isTemporalFunction(KernelDescriptor descriptor) {
@@ -1130,6 +1143,22 @@ class KernelCoverageTest {
       }
       return batch;
     }
+    if (parsesText(descriptor)) {
+      // Text every target parses, padded with the whitespace the parse trims; the failure paths
+      // have their own tests.
+      for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+        Object[] strings = chunk.values()[slot(LogicalTypeId.STRING)];
+        for (int row = 0; row < strings.length; row++) {
+          if (strings[row] != null) {
+            strings[row] =
+                descriptor.outputType() == PhysicalTypeId.BOOL
+                    ? (row % 3 == 0 ? " TRUE" : row % 3 == 1 ? "0 " : "f")
+                    : " " + (row % 100) + " ";
+          }
+        }
+      }
+      return batch;
+    }
     if (descriptor.implementation() == ScalarImplementation.TO_DATE) {
       for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
         Object[] strings = chunk.values()[1];
@@ -1164,6 +1193,7 @@ class KernelCoverageTest {
       case CAST_TO_FLOAT -> "TO_FLOAT";
       case CAST_TO_INT128 -> "TO_INT128";
       case CAST_TO_UINT128 -> "TO_UINT128";
+      case CAST_TO_BOOL -> "TO_BOOL";
       case DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
@@ -1348,7 +1378,14 @@ class KernelCoverageTest {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
-          INTEGER_TO_TEXT,
+          CAST_TO_STRING,
+          DECIMAL_TO_TEXT,
+          DATE_TO_TEXT,
+          TIMESTAMP_TO_TEXT,
+          TIMESTAMP_TZ_TO_TEXT,
+          TIMESTAMP_NS_TO_TEXT,
+          TIMESTAMP_MS_TO_TEXT,
+          TIMESTAMP_SEC_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,

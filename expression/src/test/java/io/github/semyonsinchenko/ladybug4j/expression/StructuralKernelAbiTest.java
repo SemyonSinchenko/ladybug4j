@@ -30,12 +30,17 @@ class StructuralKernelAbiTest {
         .toList();
   }
 
+  /** The kernel of {@code descriptor}, built over zero constants where it takes any. */
+  private static Kernel kernel(KernelDescriptor descriptor) {
+    return GeneratedKernels.lookup(descriptor, new long[descriptor.constants().size()]);
+  }
+
   @Test
   void structuralKernelsHaveNoFieldsAndBorrowTheirContext() throws ReflectiveOperationException {
     List<KernelDescriptor> descriptors = structural();
     assertTrue(descriptors.size() > 40, "structural descriptors: " + descriptors.size());
     for (KernelDescriptor descriptor : descriptors) {
-      Class<?> kernel = GeneratedKernels.lookup(descriptor).getClass();
+      Class<?> kernel = kernel(descriptor).getClass();
       // A family class holds only its signature index, the decimal constants it was built with,
       // and the static every-lane flags of its dense loops, all final primitives: no buffer, writer
       // or worker state.
@@ -74,7 +79,7 @@ class StructuralKernelAbiTest {
   void eachDefinitionSignatureHasItsOwnKernelLoops() throws ReflectiveOperationException {
     Map<String, KernelDescriptor> seen = new HashMap<>();
     for (KernelDescriptor descriptor : structural()) {
-      String kernel = loops(GeneratedKernels.lookup(descriptor));
+      String kernel = loops(kernel(descriptor));
       KernelDescriptor previous = seen.put(kernel, descriptor);
       // Overloads sharing one definition (LIST_CREATION and ARRAY_VALUE) share its batch loop;
       // the output shape comes from the evaluator's borrowed writer, not from the class.

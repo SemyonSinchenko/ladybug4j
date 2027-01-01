@@ -60,7 +60,7 @@ The timestamp parser SHALL apply the text's UTC offset for every timestamp type,
 - **THEN** binding fails with a binder error naming `TIMESTAMP` and `INT64`
 
 ### Requirement: Explicit temporal casts
-`CAST` SHALL bind between any two of `DATE` and the five timestamp types (`TIMESTAMP_S` names `TIMESTAMP_SEC`), and between STRING and `INTERVAL` both ways, folding constants and evaluating other casts at run time with the same parser and formatter. A cast between `TIMESTAMP_TZ` and `DATE` or a wall-clock type SHALL convert through the session zone. A cast between a temporal type and a number, or `INTERVAL` and a non-STRING type, SHALL fail with a binder error naming the source and target types.
+`CAST` SHALL bind between any two of `DATE` and the five timestamp types (`TIMESTAMP_S` names `TIMESTAMP_SEC`), between STRING and `INTERVAL` both ways, from STRING to `DATE` and the timestamp types, and from `DATE` and the timestamp types to STRING, folding constants and evaluating other casts at run time with the same parser and formatter. The text of a `DATE` SHALL be `YYYY-MM-DD`, the year at least four digits and a year up to 0 written as `1 - y` followed by ` (BC)`; the text of a timestamp SHALL be its date, `HH:MM:SS` and a fraction of microseconds without trailing zeros, a `TIMESTAMP_NS` value truncated to microseconds and a `TIMESTAMP_TZ` value followed by `+00`; the kernels write it without allocating per value. A cast between `TIMESTAMP_TZ` and `DATE` or a wall-clock type SHALL convert through the session zone. A cast between a temporal type and a number, or `INTERVAL` and a non-STRING type, SHALL fail with a binder error naming the source and target types.
 
 #### Scenario: Cast of a column
 - **WHEN** `MATCH (n:T) RETURN CAST(n.ts AS DATE), CAST(n.ns AS TIMESTAMP_MS), CAST(n.d, 'TIMESTAMP_S')` is bound
@@ -82,9 +82,13 @@ The timestamp parser SHALL apply the text's UTC offset for every timestamp type,
 - **WHEN** `CAST('1 day' AS INTERVAL)`, `CAST(interval('1 day') AS STRING)`, `CAST(n.s AS INTERVAL)` and `CAST(n.i AS STRING)` are bound
 - **THEN** the first two fold to an `INTERVAL` constant and the STRING `1 day`, the others bind to run-time casts, and malformed text fails on its row with a conversion error naming the text
 
-#### Scenario: String casts that stay unsupported
-- **WHEN** `CAST(p.firstName AS TIMESTAMP)`, `timestamp(p.firstName)` or `CAST(p.creationDate AS STRING)` is bound over columns
-- **THEN** it fails with `LBJ-binder-unsupported-casts`
+#### Scenario: String casts of dates and timestamps
+- **WHEN** `CAST(n.str AS TIMESTAMP)`, `timestamp(n.str)`, `CAST(n.str AS DATE)` and `CAST(x AS STRING)` over a column of `DATE` and of each timestamp type are bound
+- **THEN** they bind to run-time casts typed `TIMESTAMP`, `TIMESTAMP`, `DATE` and `STRING`, with native's column names
+
+#### Scenario: Date and timestamp text in every tier
+- **WHEN** `CAST(x AS STRING)` runs, in every tier with 1 and 4 workers, over the `DATE` values 2024-01-05, 0001-01-01 and the day before it, the `TIMESTAMP` values 2024-01-05 10:11:12.5 and 1969-12-31 23:59:59.5, the `TIMESTAMP_TZ` value 2024-01-05 10:11:12.5, the `TIMESTAMP_NS` value 1704449472123456789 and -1500, and the `TIMESTAMP_MS` and `TIMESTAMP_SEC` value -1
+- **THEN** it returns `2024-01-05`, `0001-01-01`, `0001-12-31 (BC)`, `2024-01-05 10:11:12.5`, `1969-12-31 23:59:59.5`, `2024-01-05 10:11:12.5+00`, `2024-01-05 10:11:12.123456`, `1969-12-31 23:59:59.999999`, `1969-12-31 23:59:59.999` and `1969-12-31 23:59:59`
 
 ### Requirement: Temporal operator overloads
 `+` and `-` SHALL resolve the native overloads over `DATE`, `TIMESTAMP`, `INTERVAL` and `DATE` with `INT64`; `TIMESTAMP_TZ` SHALL have its own overloads returning `TIMESTAMP_TZ`; other timestamp units and `DATE` reach the `TIMESTAMP` overloads through implicit casts. `DATE - DATE` SHALL return `INT64`, `TIMESTAMP - TIMESTAMP` `INTERVAL`, `/` accepts `(INTERVAL, INT64)` only, `*` `(INTERVAL, INT64)` and `(INT64, INTERVAL)`, registered after the native ones. Each selects its own implementation.

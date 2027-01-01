@@ -246,6 +246,26 @@ public final class ValueWriter implements AutoCloseable {
     textStart = computedLength;
   }
 
+  /**
+   * Makes room for {@code maxLength} more bytes of the string begun by {@link #beginText} and
+   * returns the buffer to write them into, from {@link #textEnd}; {@link #commitText} then sets the
+   * string's end. The buffer is valid only until the next call on this writer.
+   */
+  public byte[] reserveText(int maxLength) {
+    ensureComputed(maxLength);
+    return computed;
+  }
+
+  /** The buffer index after the last byte appended to the string begun by {@link #beginText}. */
+  public int textEnd() {
+    return computedLength;
+  }
+
+  /** Ends the bytes written into {@link #reserveText}'s buffer at index {@code end}. */
+  public void commitText(int end) {
+    computedLength = end;
+  }
+
   /** Appends one byte to the string begun by {@link #beginText}. */
   public void appendByte(byte value) {
     ensureComputed(1);

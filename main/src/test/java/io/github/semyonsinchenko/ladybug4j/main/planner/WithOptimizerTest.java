@@ -157,8 +157,20 @@ class WithOptimizerTest {
   }
 
   @Test
-  void predicateOverAPlainCarriedValue() {
+  void predicateOverAPlainCarriedValueReachesTheScan() {
     BoundRegularQuery statement = bind("MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id");
+    LogicalPlan plan = optimized(statement);
+    ScanNodeTable scan = collect(plan.root(), ScanNodeTable.class).getFirst();
+    assertEquals(1, scan.pushedPredicates().size(), plan.explain());
+    for (Filter filter : collect(plan.root(), Filter.class)) {
+      assertInstanceOf(ScanNodeTable.class, belowFlattens(filter.child()), plan.explain());
+    }
+  }
+
+  @Test
+  void predicateOverAComputedCarriedValue() {
+    BoundRegularQuery statement =
+        bind("MATCH (a:Person) WITH a.ID * 2 AS id WHERE id = 2 RETURN id");
     LogicalPlan plan = optimized(statement);
     Filter filter = collect(plan.root(), Filter.class).getFirst();
     assertInstanceOf(Projection.class, belowFlattens(filter.child()));

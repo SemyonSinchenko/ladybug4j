@@ -79,7 +79,7 @@ String literals SHALL be encoded once into immutable UTF-8 constants with their 
 - **THEN** both columns are typed `INTERVAL` constants holding (0, 1, 0) and (0, 0, 7200000000), and no row is evaluated to produce them
 
 ### Requirement: Node and relationship pattern binding
-Labels and types SHALL resolve case-insensitively to table identities, sorted by table ID; no label binds every node table, several bind their union, and no type binds every relationship table. A relationship SHALL record source and destination by arrow direction (`<-` makes the right node the source). An unknown name or a table of the wrong kind MUST fail with a binder error naming it, with its span. Undirected patterns MUST be rejected unless the storage-direction rule permits them.
+Labels and types SHALL resolve case-insensitively to table identities, sorted by table ID; no label binds every node table, several bind their union, and no type binds every relationship table. A relationship SHALL record source and destination by arrow direction (`<-` makes the right node the source). An unknown name or a table of the wrong kind MUST fail with a binder error naming it, with its span. Undirected patterns MUST be rejected unless the storage-direction rule permits them. A bound node SHALL publish its internal ID with one table info per table its labels name, in table order, and its properties with only the infos of those tables (the property set stays the one of its creation, as native's): a node first written without labels and labelled at a later mention is estimated and read as one labelled at its first mention, not over every node table. Label pruning, which does not depend on pattern order, leaves the infos as created.
 
 #### Scenario: Labelled node
 - **WHEN** `MATCH (p:person) RETURN p.ID` is bound against a catalog with a `Person` node table
@@ -96,6 +96,14 @@ Labels and types SHALL resolve case-insensitively to table identities, sorted by
 #### Scenario: Direction normalization
 - **WHEN** `(p:Person)<-[:postHasCreator]-(post:Post)` is bound
 - **THEN** the relationship records `post` as source and `p` as destination of `postHasCreator`
+
+#### Scenario: A later label narrows the node's ID and properties
+- **WHEN** `MATCH (a), (a:Person) WHERE a.ID = 1 RETURN a.ID` and `MATCH (a), (b:Person)-[:knows]->(a:Person) WHERE a.ID = 1 RETURN a.ID` are bound
+- **THEN** in each query graph `a` binds `Person`, its internal ID has one info, for `Person`, and each of its properties has only `Person`'s info; the first query's returned `a.ID` has one info
+
+#### Scenario: Pattern order does not change the plan
+- **WHEN** each benchmark query with comma-separated patterns in its first `MATCH` is optimized with those patterns reversed, with the statistics of a seeded graph
+- **THEN** it returns the original's rows, and its join encoding equals the original's except for the queries a committed list names as still order-sensitive; a listed query whose encodings agree fails the test
 
 ### Requirement: Named path variables
 A path name SHALL bind a new variable: a name already in scope, from an earlier clause, a `WITH`, or an earlier pattern of the same clause, MUST fail with the binder error `Variable <name> already exists.` with the pattern's span, as openCypher's VariableAlreadyBound; native `v0.22.1` silently keeps the earlier binding. A named path of one node SHALL be a path with no relationships, so every path function accepts it.
@@ -356,8 +364,8 @@ An unsupported construct SHALL bind its children first (their errors take preced
 - **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, a quantifier whose predicate does not use its variable (evaluated per element, as any predicate; native evaluates it from its first row only), and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
 
 #### Scenario: Unsupported casts
-- **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` or `RETURN CAST('1.5' AS DECIMAL(4, 1))` is bound
-- **THEN** it fails with `LBJ-binder-unsupported-casts`, or with a binder error where native rejects the cast at binding
+- **WHEN** `MATCH (p:Person) RETURN list_to_string(',', [p.ID])`, `MATCH (p:Person) RETURN array_contains(array_value(p.ID, 1), 1)` or `MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-casts`, while `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` and `RETURN CAST('1.5' AS DECIMAL(4, 1))` bind as function/numeric "Casts between STRING and the scalar types" says
 
 #### Scenario: Unsupported patterns
 - **WHEN** `MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID`, a partitioned table, or an attached-database relationship type is bound
@@ -650,7 +658,7 @@ A subquery expression SHALL save the scope, bind its pattern, WHERE and the self
 
 #### Scenario: Asymmetric result types
 - **WHEN** `CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END` and `CASE WHEN p.ID > 1 THEN 1 ELSE 'a' END` are bound
-- **THEN** the first is typed `STRING`, or fails with the unsupported-cast diagnostic where the ELSE needs a runtime cast, and the second fails with a binder error naming `a`, `STRING` and `INT64`
+- **THEN** the first is typed `STRING` with its ELSE cast at run time, and the second fails with a binder error naming `a`, `STRING` and `INT64`
 
 #### Scenario: Simple form
 - **WHEN** `MATCH (p:Person) RETURN CASE p.ID WHEN 1 THEN 'one' WHEN 2 THEN 'two' END` is bound
@@ -722,8 +730,12 @@ A parameter SHALL bind with its value's type: `BOOL`, `INT8` to `UINT64`, `DOUBL
 - **THEN** the subquery's comparison refers to the same parameter as any other `$id` of the statement
 
 #### Scenario: Ill-typed parameter
-- **WHEN** a `STRING` `id` is bound in `RETURN [1, $id]`, a `BOOL` `id` in `a.ID = $id`, and a `STRING` `id` in `a.ID = $id`
-- **THEN** the first two fail with binder errors naming the parameter's type, and the third with `LBJ-binder-unsupported-casts`
+- **WHEN** a `STRING` `id` is bound in `RETURN [1, $id]` and a `BOOL` `id` in `a.ID = $id`
+- **THEN** both fail with binder errors naming the parameter's type
+
+#### Scenario: STRING parameter compared with a number
+- **WHEN** a `STRING` `id` is bound in `a.ID = $id` and executed with ` 10 ` and with `x`
+- **THEN** it binds, the parameter is cast to `INT64` on each row, the first matches the row with `ID` 10, and the second fails with `Cast failed. Could not convert "x" to INT64.`
 
 #### Scenario: Missing and unused parameters
 - **WHEN** `RETURN $b, $a` is bound without values, and `RETURN $a` with values for `a` and `z`

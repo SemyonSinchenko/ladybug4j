@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.PathProp
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.IntersectCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.PackedExtendCandidate;
@@ -683,13 +684,32 @@ public final class PlanBuilder {
     return hashJoin(probe, build, keys, List.of(new IntersectCandidate(intersectNode)));
   }
 
-  /** Native {@code appendIntersect} with its probe and build key flattens. */
+  /**
+   * Native {@code appendIntersect} with its probe and build key flattens. The builds, with their
+   * keys, are ordered by the key's variable name and then the build's join encoding, not by the
+   * order the query writes its patterns in; the order does not change the result.
+   */
   static LogicalOperator intersect(
       LogicalOperator probe,
       List<LogicalOperator> builds,
       PropertyExpression intersectNodeId,
       List<PropertyExpression> keyNodeIds) {
-    return FlattenRules.flattenChildren(new Intersect(intersectNodeId, keyNodeIds, probe, builds));
+    Integer[] order = new Integer[builds.size()];
+    for (int i = 0; i < order.length; i++) {
+      order[i] = i;
+    }
+    java.util.Arrays.sort(
+        order,
+        java.util.Comparator.<Integer, String>comparing(i -> keyNodeIds.get(i).render())
+            .thenComparing(i -> LogicalPlan.encodeJoin(builds.get(i))));
+    List<LogicalOperator> sortedBuilds = new ArrayList<>(builds.size());
+    List<PropertyExpression> sortedKeys = new ArrayList<>(builds.size());
+    for (int i : order) {
+      sortedBuilds.add(builds.get(i));
+      sortedKeys.add(keyNodeIds.get(i));
+    }
+    return FlattenRules.flattenChildren(
+        new Intersect(intersectNodeId, sortedKeys, probe, sortedBuilds));
   }
 
   /** The scan at the bottom of a single-child chain, or {@code null}. */

@@ -447,8 +447,11 @@ class KernelDescriptorsTest {
           && descriptor.definition().owner().equals("DecimalDefinitions")) {
         actual.append(' ').append(descriptor.outputType());
       }
-      // The temporal casts of one target share inputs and differ in their definition.
-      if (descriptor.implementation().isTemporalCast()) {
+      // The temporal casts of one target, and the casts from and to text, share inputs and differ
+      // in their definition.
+      if (descriptor.implementation().isTemporalCast()
+          || (!descriptor.definition().isNone()
+              && descriptor.definition().owner().equals("TextCastDefinitions"))) {
         actual.append(' ').append(descriptor.definition().method());
       }
       actual.append('\n');
@@ -987,14 +990,14 @@ class KernelDescriptorsTest {
         .append("COPY_TEXT[STRING] -> v1\n")
         .append("OCTET_LENGTH[STRING] -> v1\n")
         .append("DECODE[STRING] -> v1\n")
-        .append("INTEGER_TO_TEXT[INT8] -> v1\n")
-        .append("INTEGER_TO_TEXT[INT16] -> v1\n")
-        .append("INTEGER_TO_TEXT[INT32] -> v1\n")
-        .append("INTEGER_TO_TEXT[INT64] -> v1\n")
-        .append("INTEGER_TO_TEXT[UINT8] -> v1\n")
-        .append("INTEGER_TO_TEXT[UINT16] -> v1\n")
-        .append("INTEGER_TO_TEXT[UINT32] -> v1\n")
-        .append("INTEGER_TO_TEXT[UINT64] -> v1\n");
+        .append("CAST_TO_STRING[INT8] -> v1\n")
+        .append("CAST_TO_STRING[INT16] -> v1\n")
+        .append("CAST_TO_STRING[INT32] -> v1\n")
+        .append("CAST_TO_STRING[INT64] -> v1\n")
+        .append("CAST_TO_STRING[UINT8] -> v1\n")
+        .append("CAST_TO_STRING[UINT16] -> v1\n")
+        .append("CAST_TO_STRING[UINT32] -> v1\n")
+        .append("CAST_TO_STRING[UINT64] -> v1\n");
 
     // The regex functions, after every earlier descriptor.
     expected
@@ -1007,9 +1010,43 @@ class KernelDescriptorsTest {
         .append("REGEXP_EXTRACT_ALL[STRING, STRING] -> v2\n")
         .append("REGEXP_EXTRACT_ALL[STRING, STRING, INT64] -> v2\n")
         .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v2\n");
+    // The casts from and to text, after the regex functions.
+    expected
+        .append("CAST_TO_INT8[STRING] -> v1 castStringToInt8\n")
+        .append("CAST_TO_INT16[STRING] -> v1 castStringToInt16\n")
+        .append("CAST_TO_INT32[STRING] -> v1 castStringToInt32\n")
+        .append("CAST_TO_INT64[STRING] -> v1 castStringToInt64\n")
+        .append("CAST_TO_UINT8[STRING] -> v1 castStringToUInt8\n")
+        .append("CAST_TO_UINT16[STRING] -> v1 castStringToUInt16\n")
+        .append("CAST_TO_UINT32[STRING] -> v1 castStringToUInt32\n")
+        .append("CAST_TO_UINT64[STRING] -> v1 castStringToUInt64\n")
+        .append("CAST_TO_INT128[STRING] -> v1 castStringToInt128\n")
+        .append("CAST_TO_UINT128[STRING] -> v1 castStringToUInt128\n")
+        .append("CAST_TO_DOUBLE[STRING] -> v1 castStringToDouble\n")
+        .append("CAST_TO_FLOAT[STRING] -> v1 castStringToFloat\n")
+        .append("CAST_TO_BOOL[STRING] -> v1 castStringToBool\n")
+        .append("CAST_TO_DECIMAL[STRING] -> v1 castStringToDecimal16\n")
+        .append("CAST_TO_DECIMAL[STRING] -> v1 castStringToDecimal32\n")
+        .append("CAST_TO_DECIMAL[STRING] -> v1 castStringToDecimal64\n")
+        .append("CAST_TO_DECIMAL[STRING] -> v1 castStringToDecimal128\n")
+        .append("CAST_TO_STRING[BOOL] -> v1 boolToText\n")
+        .append("CAST_TO_STRING[FLOAT] -> v1 floatToText\n")
+        .append("CAST_TO_STRING[DOUBLE] -> v1 doubleToText\n")
+        .append("CAST_TO_STRING[INT128] -> v1 int128ToText\n")
+        .append("CAST_TO_STRING[UINT128] -> v1 uint128ToText\n")
+        .append("DATE_TO_TEXT[INT32] -> v1 dateToText\n")
+        .append("TIMESTAMP_TO_TEXT[INT64] -> v1 timestampToText\n")
+        .append("TIMESTAMP_TZ_TO_TEXT[INT64] -> v1 timestampTzToText\n")
+        .append("TIMESTAMP_NS_TO_TEXT[INT64] -> v1 timestampNsToText\n")
+        .append("TIMESTAMP_MS_TO_TEXT[INT64] -> v1 timestampMsToText\n")
+        .append("TIMESTAMP_SEC_TO_TEXT[INT64] -> v1 timestampSecToText\n")
+        .append("DECIMAL_TO_TEXT[INT16] -> v1 decimal16ToText\n")
+        .append("DECIMAL_TO_TEXT[INT32] -> v1 decimal32ToText\n")
+        .append("DECIMAL_TO_TEXT[INT64] -> v1 decimal64ToText\n")
+        .append("DECIMAL_TO_TEXT[INT128] -> v1 decimal128ToText\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=072a62ef161c3111d33e3b0ad8e0fdc1408242f12f449503367c0735cfe0105d\n");
+    expected.append("bodies=9748ae54a0ced2640e0923b41779af311e5b569c0fd7212da611f87e708fc9f6\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

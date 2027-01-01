@@ -202,8 +202,10 @@ class WithQueriesTest {
 
   @Test
   void plainWithStreams() {
-    String with = "MATCH (a:P)-[:K]->(b:P) WITH a, b WHERE b.id > 1 RETURN a.id, b.id";
-    // The WITH projection and filter add no pipeline: apart from the result collector's, every
+    String with = "MATCH (a:P)-[:K]->(b:P) WITH a, b, abs(b.id) AS k WHERE k > 1 RETURN a.id, b.id";
+    // The predicate reads a computed item, so it stays on the WITH (a predicate over variables
+    // alone is planned with the match). The WITH projection and filter add no pipeline: apart from
+    // the result collector's, every
     // pipeline ends at a sink of the first part's graph plan, and the filter streams into the
     // result collector.
     PhysicalPlan plan = map(with);

@@ -113,7 +113,7 @@ public final class FunctionContracts {
               + " and pattern text; without the optional regex module every regex call fails while"
               + " binding");
 
-  /** Native text forms of BLOB, UUID and the 8- to 64-bit integers. */
+  /** Native text forms of BLOB, UUID and the scalar types, and native's parsing of STRING casts. */
   public static final SupportEntry BLOB_UUID_TEXT =
       implemented(
           "function",
@@ -122,7 +122,15 @@ public final class FunctionContracts {
           Set.of(),
           "v0.22.1 Blob::toString and fromString with native's conversion messages, and"
               + " UUID::toString and fromString over the stored INT128 with its top bit flipped;"
-              + " CastToString of the 8- to 64-bit integers (IntegerText), signed and unsigned");
+              + " CastToString of BOOL, every integer width, INT128, UINT128, FLOAT (widened) and"
+              + " DOUBLE (%f, the exact value rounded half-even), DECIMAL(p, s) with its trailing"
+              + " zeros, DATE with its (BC) suffix and the timestamp types, written without"
+              + " allocation (IntegerText, ValueText); the casts of STRING to BOOL, the integers,"
+              + " DECIMAL(p, s) (rounded by the first dropped digit, half away from zero), FLOAT"
+              + " and DOUBLE (correctly rounded, Eisel-Lemire with the JDK parser for the rare text"
+              + " longer than 19 digits it cannot decide) with native's grammar and conversion"
+              + " messages (TextToNumber); native's acceptance of a lone sign or point, a second"
+              + " point and trailing text in decimal text is a recorded defect, not copied");
 
   /** Native utf8proc 2.4.0 case and grapheme tables. */
   public static final SupportEntry UTF8PROC_TABLES =
@@ -281,7 +289,8 @@ public final class FunctionContracts {
               + " TO_DATE/DATE, + - * / % ^ and NEGATE with every native overload in native order"
               + " and native's + mismatch message (the overloads of + - * / % and NEGATE over every"
               + " integer width from INT8 to UINT64 and SERIAL implemented), the CAST and"
-              + " TO_<integer> casts between those types, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM"
+              + " TO_<integer> casts between those types and from STRING, CAST and TO_BOOL from"
+              + " STRING, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM"
               + " over the signed integer widths and SERIAL, AVG over every integer width and"
               + " SERIAL, and MIN and MAX over BOOL, every integer width, SERIAL, DATE, and STRING,"
               + " each aggregate with its DISTINCT form and native result type; INT128, UINT128 and"

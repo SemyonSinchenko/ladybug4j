@@ -291,7 +291,9 @@ public final class Planner {
   /** The regular query of {@code statement}. */
   static BoundRegularQuery supportedQuery(BoundStatement statement) {
     return switch (statement) {
-      case BoundRegularQuery regular -> TimeRespectingRewrite.apply(regular);
+      case BoundRegularQuery regular ->
+          TimeRespectingRewrite.apply(
+              PassThroughFilterRewrite.apply(UnreadPathRewrite.apply(regular)));
     };
   }
 

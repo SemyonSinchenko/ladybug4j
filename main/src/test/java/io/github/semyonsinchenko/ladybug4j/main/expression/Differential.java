@@ -26,6 +26,8 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationExcept
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
@@ -174,7 +176,11 @@ final class Differential {
               List.of(
                   new ExpressionStageRegion.FilterStep(1, description, flat ? -1 : 0, List.of(0))),
               flatChunks);
-      RegionStage stage = codegen.compile(filter).orElseThrow(() -> new AssertionError(context));
+      Optional<RegionStage> compiled = codegen.compile(filter);
+      if (compiled.isEmpty() && holdsUnfusableKernel(shape)) {
+        return;
+      }
+      RegionStage stage = compiled.orElseThrow(() -> new AssertionError(context));
       DataChunk chunk = batch.chunks().get(0);
       SelectionVector before = chunk.state().selection();
       long beforeCount = before.selectedCount();
@@ -239,7 +245,11 @@ final class Differential {
                     List.of(),
                     List.of(0))),
             flatChunks);
-    RegionStage stage = codegen.compile(projection).orElseThrow(() -> new AssertionError(context));
+    Optional<RegionStage> compiled = codegen.compile(projection);
+    if (compiled.isEmpty() && holdsUnfusableKernel(shape)) {
+      return;
+    }
+    RegionStage stage = compiled.orElseThrow(() -> new AssertionError(context));
     WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3, parameters);
     try (OperatorLocalState state = stage.createLocalState(worker, oneBatch())) {
       try {
@@ -257,6 +267,32 @@ final class Differential {
             context + " (projection) row " + positions[i]);
       }
     }
+  }
+
+  /**
+   * Whether a function of {@code expression} runs on a kernel the fused stage cannot hold, such as
+   * a cast to {@code STRING}: its region falls back to the interpreted evaluators, which the scalar
+   * leg already compared.
+   */
+  private static boolean holdsUnfusableKernel(BoundExpression expression) {
+    if (expression instanceof BoundExpression.ScalarFunctionExpression function) {
+      List<LogicalType> inputs = new ArrayList<>();
+      for (BoundExpression child : function.children()) {
+        inputs.add(child.type());
+      }
+      Optional<KernelDescriptor> descriptor =
+          KernelDescriptors.forTypes(
+              function.overload().scalarImplementation(), inputs, function.type());
+      if (descriptor.isPresent() && !descriptor.get().unfusableReason().isEmpty()) {
+        return true;
+      }
+    }
+    for (BoundExpression child : expression.children()) {
+      if (holdsUnfusableKernel(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean readsChunk(ExpressionDescription description, int chunk) {

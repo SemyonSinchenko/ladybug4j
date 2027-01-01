@@ -581,19 +581,19 @@ PIPELINE 0 source=#0 sink=#2 dependsOn=[] capacity=1024
   #0 SCAN_NODE_TABLE tables=[Person] alias=creator columns=[-1] pushedPredicates=0 out=chunk 0
   chunk 0 flat [_2_creator._ID]
   chunk 1 unflat [_6_post._ID]
-== q30 #13 EXTEND ops=3 scope=[post._ID, c._ID]
-PHYSICAL PLAN: 3 operators, 1 pipelines, columns=[_6_post._ID, _0_c._ID]
-PIPELINE 0 source=#0 sink=#2 dependsOn=[] capacity=1024
-  #2 RESULT_COLLECTOR root columns=[_6_post._ID, _0_c._ID] payloads=[0:0, 1:0] expand=[0, 1]
-  #1 SCAN_REL_TABLE rel= direction=BWD scans=[replyOfPost:bwd[0]] bound=0:0 flatBound out=chunk 1
-  #0 SCAN_NODE_TABLE tables=[Post] alias=post columns=[-1] pushedPredicates=0 out=chunk 0
-  chunk 0 flat [_6_post._ID]
-  chunk 1 unflat [_0_c._ID]
-== q30 #16 EXTEND ops=3 scope=[creator._ID, c._ID]
+== q30 #13 EXTEND ops=3 scope=[creator._ID, c._ID]
 PHYSICAL PLAN: 3 operators, 1 pipelines, columns=[_2_creator._ID, _0_c._ID]
 PIPELINE 0 source=#0 sink=#2 dependsOn=[] capacity=1024
   #2 RESULT_COLLECTOR root columns=[_2_creator._ID, _0_c._ID] payloads=[0:0, 1:0] expand=[0, 1]
   #1 SCAN_REL_TABLE rel= direction=BWD scans=[commentHasCreator:bwd[0]] bound=0:0 flatBound out=chunk 1
   #0 SCAN_NODE_TABLE tables=[Person] alias=creator columns=[-1] pushedPredicates=0 out=chunk 0
   chunk 0 flat [_2_creator._ID]
+  chunk 1 unflat [_0_c._ID]
+== q30 #16 EXTEND ops=3 scope=[post._ID, c._ID]
+PHYSICAL PLAN: 3 operators, 1 pipelines, columns=[_6_post._ID, _0_c._ID]
+PIPELINE 0 source=#0 sink=#2 dependsOn=[] capacity=1024
+  #2 RESULT_COLLECTOR root columns=[_6_post._ID, _0_c._ID] payloads=[0:0, 1:0] expand=[0, 1]
+  #1 SCAN_REL_TABLE rel= direction=BWD scans=[replyOfPost:bwd[0]] bound=0:0 flatBound out=chunk 1
+  #0 SCAN_NODE_TABLE tables=[Post] alias=post columns=[-1] pushedPredicates=0 out=chunk 0
+  chunk 0 flat [_6_post._ID]
   chunk 1 unflat [_0_c._ID]

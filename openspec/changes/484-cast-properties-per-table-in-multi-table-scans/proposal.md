@@ -16,6 +16,15 @@ Native does not narrow an unlabeled neighbour to the relationship's endpoint tab
 neighbour scan already reads only the tables the extension reaches, so `b.id` works there unless
 two reached tables differ.
 
+Change 396 (2026-12-31) verified native's typing of a property that differs across the labels of a
+pattern against the released library: `createPropertyExpression` binds `combineTypes` over the
+tables that define the property, which is `STRING` when either side is `STRING` or the types do not
+combine (`(n:A:B)` with an INT64 and a STRING `x` gives `7` and `hello`; INT64 with DATE gives `7`
+and `2024-01-05`; DOUBLE with DATE gives `1.500000`), and the scan casts each table's column to it
+(`ColumnCaster`, `map_scan_node_table.cpp`), so a comparison with the property can fail per row
+(`(n:A:B) WHERE n.x = 7` fails with `Cast failed. Could not convert "hello" to INT64.`). The casts
+to `STRING` it needs exist since change 396.
+
 ## What Changes (candidate)
 
 1. A table whose column decodes to another layout than the combined type's decodes into a
