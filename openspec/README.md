@@ -154,7 +154,7 @@ Ids: the open changes were renumbered from 301 on 2026-12-26, so that they canno
 | 317 | `317-move-benchmark-to-separate-project` | E benchmarks |
 | 318 | `318-add-benchmark-workloads` | E benchmarks |
 | 319 | `319-add-native-format-profiles` | E benchmarks |
-| 406 | `406-ship-an-aot-cache-and-a-prepare-phase-table` | E benchmarks: performance |
+| 406 | `406-perf-runtime-main-parser-python-ship-an-aot-cache-and-a-prepare-phase-table` | E benchmarks: performance |
 | 324 | `324-run-competitor-matrix` | F matrix |
 | 325 | `325-add-optimization-catalog-and-presets` | F matrix |
 | 326 | `326-add-parquet-reader` | G formats |
@@ -169,7 +169,7 @@ Ids: the open changes were renumbered from 301 on 2026-12-26, so that they canno
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Unplaced drafts (the maintainer places them in the order table): `335-slim-native-fixtures`, `336-assess-android-and-native-image`, `337-accept-little-endian-64-bit-platforms`, `338-add-optimizer-cost-profile-and-expression-rules`, `339-generate-and-fuse-plugin-function-kernels`, `340-add-run-time-table-functions`, `341-add-plugin-rewrite-functions`.
+Unplaced drafts (the maintainer places them in the order table): `335-slim-native-fixtures`, `336-assess-android-and-native-image`, `337-accept-little-endian-64-bit-platforms`, `338-feat-execution-optimizer-function-add-cost-profiles-and-expression-rules`, `339-generate-and-fuse-plugin-function-kernels`, `340-add-run-time-table-functions`, `341-add-plugin-rewrite-functions`.
 
 - From change 302 (2026-12-26): `344-remove-class-mirror-support-entries`.
 - From change 303 (2026-12-26): `345-split-hot-classes-under-measurement`.
@@ -188,56 +188,52 @@ Unplaced drafts (the maintainer places them in the order table): `335-slim-nativ
 - From change 372 (2026-12-27): `393-add-array-values-and-array-math`.
 - From change 373 (2026-12-27): `394-unify-the-date-upper-bound`.
 - From change 387 (2026-12-27): `395-reuse-recursive-runtimes-and-build-degrees-lazily`.
-- From the FinBench gap analysis after change 378 (2026-12-27): `399-mask-path-property-scans-by-the-extend-output`.
+- From the FinBench gap analysis after change 378 (2026-12-27): `399-perf-execution-optimizer-processor-mask-and-skip-path-property-builds`.
 - From the maintainer's fuzzing request (2026-12-28): `404-fuzz-through-bolt-with-graphfuzz`.
 
-Codegen block, in the order of work (maintainer's InkFuse, Dynamic Blocks and shadow-execution requests, change 420, the SystemML paper review and the reviews of 411-6/411-7, 2026-12-28/29; order set 2026-12-29): `411-15-run-vector-kernels-only-once-warm`, `411-14-verify-generated-stages-on-a-shadow-thread`, `411-12-choose-materialization-points-by-measured-time`, `411-33-skip-work-that-does-not-reduce-rows` (postponed by the maintainer: hypothesis checks rather than a clean change; step 3 shares its analysis with 411-9).
+Codegen block, in the order of work (maintainer's InkFuse, Dynamic Blocks and shadow-execution requests, change 420, the SystemML paper review and the reviews of 411-6/411-7, 2026-12-28/29; order set 2026-12-29; drafts consolidated on 2027-01-01 at the maintainer's request: 411-15 and 510 merged into 411-14, 511 into 411-12, 476 into 446): `442-chore-benchmark-benchmark-commit-a-compute-workload`, `446-perf-codegen-processor-fix-losses-of-the-measured-path-choice`, `411-14-perf-codegen-codegen-processor-warm-stages-and-kernels-off-the-query-path`, `411-12-perf-codegen-codegen-choose-split-and-materialization-points`, `422-perf-codegen-codegen-fuse-string-results-of-case-and-coalesce`, `411-33-perf-execution-processor-storage-skip-work-that-does-not-reduce-rows` (postponed by the maintainer: hypothesis checks rather than a clean change; step 3 shares its analysis with 411-9).
 
 Exception for the codegen block (maintainer, 2026-12-30): to keep AWS use small, consecutive 411-N changes and the related drafts 446 and 478 may be implemented in order on top of each other and gated together in one AWS session (stacked trees, shared base and interpreted cells); each change still reports its own head/base result and is archived in order.
 
-Small-fix batch for a parallel worktree (maintainer's request, 2026-12-30): small, independent correctness fixes and trivial planner gaps that need no AWS gate, done in a separate worktree beside the codegen block (as 438-441 are), one change at a time in this order, each archived on its own: `454`, `456` (items 1, 2 and 5 only; items 3 and 4 stay in the draft); then `448` once 441 is merged.
+Small-fix batch for a parallel worktree (maintainer's request, 2026-12-30): small, independent correctness fixes and trivial planner gaps that need no AWS gate, done in a separate worktree beside the codegen block (as 438-441 are), one change at a time in this order, each archived on its own: `454`, `456` (items 1, 2 and 5; items 3 and 4 moved to 423 in the consolidation of 2027-01-01); then `448` once 441 is merged.
 
 The batch does not change `codegen` stage selection, the `benchmark` module or the `benchmark/perf-harness` spec, which the codegen block changes.
 
-- From change 420 (2026-12-28): `422-fuse-string-results-of-case-and-coalesce` (custom/boolean b2, b4, b5).
-- From change 417 (2026-12-28): `423-seed-primary-key-chains-from-carried-values` (ic6, ic12).
-- From change 418 (2026-12-28): `424-join-and-compare-collected-nodes-by-id` (the rest of ic5).
-- From the maintainer's plan-cache request (2026-12-28): `425-normalize-texts-and-lift-literals-for-the-plan-cache`.
-- From change 429 (2026-12-28): `430-re-plan-on-observed-cardinalities` (adaptive query execution beyond one-row results; bi17).
-- From the audit of the closed change 411-4 (2026-12-29): `431-estimate-inequalities-and-decimal-ranges-in-scan-order`.
-- From the maintainer's benchmark run of 2026-12-29: `432-price-masked-closings-against-intersections` (custom/cycles under change 428's credit).
+- From change 420 (2026-12-28): `422-perf-codegen-codegen-fuse-string-results-of-case-and-coalesce` (custom/boolean b2, b4, b5).
+- From change 417 (2026-12-28): `423-perf-execution-planner-optimizer-seed-key-lookups-and-expression-joins` (ic6, ic12).
+- From change 418 (2026-12-28): `424-perf-execution-optimizer-processor-join-and-compare-collected-nodes-by-id` (the rest of ic5).
+- From the maintainer's plan-cache request (2026-12-28): `425-perf-execution-main-binder-parser-normalize-plan-cache-keys`.
+- From change 429 (2026-12-28): `430-perf-execution-main-processor-optimizer-replan-on-observed-cardinalities` (adaptive query execution beyond one-row results; bi17).
+- From the maintainer's benchmark run of 2026-12-29: `432-perf-execution-optimizer-planner-price-intersections-against-closing-joins` (custom/cycles under change 428's credit).
 - From the spill-suite analysis against DuckDB (2026-12-29): `434-keep-vectors-into-cross-group-aggregates-and-sorts`, `435-partition-hash-aggregates-by-key-hash`, `436-spill-large-top-k-as-a-full-sort`.
-- From the review of the SystemML fusion-plan paper (2026-12-29): `437-evaluate-string-projections-and-group-keys-on-dictionaries`.
-- From change 438 (2026-12-30): `474-scatter-variable-width-to-one-properties` (variable-width properties, pushed predicates and OPTIONAL in to-one extensions).
-- From change 439 (2026-12-30): `475-unroll-short-ranged-walks-as-unions-of-chains` (custom/temporal c04-c09 ctl).
-- From change 440 (2026-12-30): `476-find-the-adaptive-cost-of-many-source-walks` (adaptive 1.4-2.5x slower than interpreted on the temporal walk controls).
+- From the review of the SystemML fusion-plan paper (2026-12-29): `437-perf-execution-storage-processor-evaluate-strings-once-per-dictionary-entry`.
+- From change 438 (2026-12-30): `474-perf-execution-processor-optimizer-scatter-variable-width-to-one-properties` (variable-width properties, pushed predicates and OPTIONAL in to-one extensions).
+- From change 439 (2026-12-30): `475-perf-execution-optimizer-planner-unroll-short-ranged-walks` (custom/temporal c04-c09 ctl).
 - From change 403 (2026-12-30): `479-stabilize-the-nested-pool-shell-allowance-test` (an absolute allocation-budget assertion 40 bytes over, 1 of 3 runs alone).
-- From the 411-32 gate plan (2026-12-29): `442-commit-a-compute-workload-for-codegen-gates` (the CPU-bound expression queries the code-generation gates decide on).
+- From the 411-32 gate plan (2026-12-29): `442-chore-benchmark-benchmark-commit-a-compute-workload` (the CPU-bound expression queries the code-generation gates decide on).
 - From the maintainer's question about flat edge scans (2026-12-30): `443-filter-relationship-columns-before-decoding-neighbours` (late materialization and zone maps in relationship scans; custom/temporal a11-a13).
 - From change 450 (2026-12-31): `485-correlate-subqueries-on-null-outer-values` (a null outer value never correlates: `COUNT { ... coalesce(x, 11) }` is 0 for `x` NULL), `484-cast-properties-per-table-in-multi-table-scans` (a property stored as INT32 and INT64 in two scanned tables is unsupported; native casts per table).
 - From change 449 (2026-12-31): `481-add-list-search-kernels-for-every-element-type` (IN and list_position over DOUBLE, FLOAT, INT128, UUID, small and unsigned integers), `482-cast-struct-values-by-field-name` (run-time struct casts by field name; UNION type combination).
-- From change 451 (2026-12-30): `480-skip-joins-over-empty-results` (a later part joined over a folded empty result still runs its build side).
+- From change 451 (2026-12-30): `480-perf-execution-optimizer-planner-skip-joins-over-empty-results` (a later part joined over a folded empty result still runs its build side).
 - From change 459 (2026-12-31): `483-run-several-statements-in-one-query` (native runs several statements in one query text; Ladybug4j rejects them with `LBJ-main-multi-statement`).
-- From the merge of main into the codegen block (2026-12-31): `491-delete-stale-generated-kernel-sources` (the kernel generator leaves sources of removed kernels in its output directory; an incremental build then fails to compile).
-- From 411-13 (2027-01-01): `510-perf-codegen-codegen-warm-stages-on-their-level-four-compile` (the run-count warm rule waits 2.5-5x longer than C2 for methods up to 6 KB and fires before C2 for larger ones).
-- From 411-2 (2027-01-01): `511-perf-codegen-codegen-split-fused-aggregate-arguments` (one fused aggregate argument stays in one update method, which the node cap per run does not split: 5,524 bytes at 16 terms, whole-region fallback at 32).
+- From the merge of main into the codegen block (2026-12-31): `491-chore-repo-expression-empty-generated-kernel-sources` (the kernel generator leaves sources of removed kernels in its output directory; an incremental build then fails to compile).
 - From the audit of 411-8 (2027-01-01): `509-perf-execution-storage-hoist-segment-checks-out-of-decode-loops` (segment bounds and alignment checks hold about a fifth of bit-packed predicate decode samples).
 - From change 396 (2026-12-31): `507-feat-cypher-binder-function-cast-list-elements-at-run-time` (a list whose elements need a run-time cast, `CAST([p.ID] AS STRING[])` or `list_to_string(',', [p.ID])`, still fails with `LBJ-binder-unsupported-casts`); native's STRING typing of a property that differs across labels is added to `484-cast-properties-per-table-in-multi-table-scans`.
-- From change 410 (2026-12-31): `487-keep-to-one-relationships-out-of-intersections` (LSQB q2's intersect build over `Message_hasCreator_Person` forward holds one entry per list; without intersections q2 ran 0.80x at 8 workers), `488-fix-dataset-downloads-and-the-canonical-tree-sync` (LDBC downloads answer 403 to Python's default user agent; `remote.sh sync` of the canonical tree makes `.build-cache` a self-symlink).
-- From change 409 (2026-12-31): `486-gate-masked-correlated-domains-on-the-corpus` (the rule is on by default without a gate; the 23 corpus queries 405 changed, laptop SF0.1 and AWS SF1; keep the default or not, threshold, the fate of `UncappedCorrelatedDomains`).
-- From change 415 (2026-12-31): `492-perf-execution-planner-sample-negated-edge-shares` (lsqb-q8 under `DegreeMomentEstimates` and `NegatedEdgeDensity` is still 1.11x the default; its negated edge keeps 0.83, not independence's 0.9999).
-- From the degree-moments rerun gate (2026-12-31, maintainer request to turn the moment rules on) and change 494 (2027-01-01): `505-perf-execution-planner-lsqb-q3-moments-with-closure-samples` (q3 1.5x under moments, 0.42x with `ClosureSampleEstimates`; ship them together or fix moments alone).
-- From the phrasing probe (2026-12-31, maintainer request for a planner stress test by equivalent rewrites of the corpus queries): `500-chore-execution-planner-benchmark-equivalent-phrasing-stress-test` (catalog, plan-stability test with a shrinking allowlist, phrasing workload).
+- From change 410 (2026-12-31): `432-perf-execution-optimizer-planner-price-intersections-against-closing-joins`, which absorbed draft 487 (LSQB q2's intersect build over `Message_hasCreator_Person` forward holds one entry per list; without intersections q2 ran 0.80x at 8 workers), `488-fix-dataset-downloads-and-the-canonical-tree-sync` (LDBC downloads answer 403 to Python's default user agent; `remote.sh sync` of the canonical tree makes `.build-cache` a self-symlink).
+- From change 409 (2026-12-31): `486-perf-execution-optimizer-gate-masked-correlated-domains-default` (the rule is on by default without a gate; the 23 corpus queries 405 changed, laptop SF0.1 and AWS SF1; keep the default or not, threshold, the fate of `UncappedCorrelatedDomains`).
+- From change 415 (2026-12-31): `492-perf-execution-planner-optimizer-sample-correlations-under-degree-moments` (lsqb-q8 under `DegreeMomentEstimates` and `NegatedEdgeDensity` is still 1.11x the default; its negated edge keeps 0.83, not independence's 0.9999).
+- From the degree-moments rerun gate (2026-12-31, maintainer request to turn the moment rules on) and change 494 (2027-01-01): `492-perf-execution-planner-optimizer-sample-correlations-under-degree-moments`, which absorbed draft 505 (q3 1.5x under moments, 0.42x with `ClosureSampleEstimates`; ship them together or fix moments alone).
+- From the phrasing probe (2026-12-31, maintainer request for a planner stress test by equivalent rewrites of the corpus queries): `500-chore-benchmark-benchmark-main-stress-planner-with-phrasings-and-shapes` (catalog, plan-stability test with a shrinking allowlist, phrasing workload).
 - From the gates of 496 and 497 (2027-01-01): `506-bug-runtime-memory-page-cache-starved-by-slow-consumers` (a page-cache test fails under host load), `502-chore-runtime-main-stabilize-jfr-morsel-count-test` (a JFR test compares scheduling-dependent morsel counts).
 - From 503 (2027-01-01): `508-perf-execution-planner-canonical-join-order-ties` (equal-cost ties, equal-cost gating and retention still follow pattern order; a variable-name tie order changed 16 tests; ic12 reversed estimates).
-- From the gate of 411-17 (2026-12-30): `446-choose-narrow-integer-predicate-kernels-at-eight-workers` (i8/u8 filters lose the generated kernel's 8-worker win).
-- From the audit of upstream LadybugDB issues against ladybug4j (2026-12-30): `448-fix-optional-match-over-bound-nodes`, `452-evaluate-correlated-subqueries-only-for-undecided-rows`, `454-fix-temporal-parsing-casts-and-date-parts`, `455-hash-wide-keys-well-and-probe-constant-in-lists`, `456-plan-key-lookups-and-expression-equi-joins`, `457-estimate-skewed-cast-and-mixed-unit-ranges-and-left-joins`.
+- From the gate of 411-17 (2026-12-30): `446-perf-codegen-processor-fix-losses-of-the-measured-path-choice` (i8/u8 filters lose the generated kernel's 8-worker win).
+- From the audit of upstream LadybugDB issues against ladybug4j (2026-12-30): `448-bug-cypher-planner-binder-processor-fix-optional-match-over-bound-nodes`, `452-perf-execution-binder-planner-skip-subqueries-for-decided-rows`, `454-fix-temporal-parsing-casts-and-date-parts`, `455-perf-execution-function-processor-hash-wide-keys-and-probe-lists`, `456-perf-execution-optimizer-binder-plan-key-lookups-and-literal-casts`, `457-perf-execution-optimizer-fix-range-and-left-join-estimates`.
 - From the maintainer's request against committed binaries (2026-12-30): `489-generate-native-fixtures-instead-of-committing-binaries` (one decision for every committed binary; absorbs the open items of 335).
 - From change 460 (2026-12-30): `477-reuse-write-views-of-nested-child-domains` (string leaves of nested columns allocate a write view per run at scattered rows).
 - From the maintainer's research on a Neo4j Community analytical plugin (2026-12-30; the plugin is a separate GPLv3 project, these are the generic core changes it needs): `461-fetch-properties-by-id-in-the-storage-spi`, `462-fetch-properties-late-by-measured-cost`, `463-describe-provider-access-costs-to-the-optimizer`, `464-bind-nodes-with-several-labels`, `465-add-a-neo4j-cypher-semantics-profile` (after 348), `466-run-the-engine-inside-a-foreign-jvm-host`, `467-refresh-provider-snapshots-and-overlay-topology-changes`, `468-add-zoned-and-nanosecond-temporal-values-and-points`.
-- From the review of lance-csr issues and pull requests #324-#358 (2026-12-30): `469-count-optional-neighbours-in-the-extension`, `470-push-edge-only-path-quantifiers-into-recursive-extends`, `471-recognize-more-spellings-of-time-respecting-paths`, `472-evaluate-repeated-relationship-predicates-once-per-query` (measure first), `473-add-a-planner-robustness-shape-workload`.
-- From change 402 (2026-12-28), in 402's place in the order table: `406-ship-an-aot-cache-and-a-prepare-phase-table` (the cold-start part of 402).
-- From the maintainer's GOpt request (2026-12-28): `407-infer-pattern-types-and-merge-patterns` (audits of every GOpt idea not yet in the engine; may split).
+- From the review of lance-csr issues and pull requests #324-#358 (2026-12-30): `469-perf-execution-optimizer-processor-count-optional-neighbours-by-degree`, `470-perf-execution-optimizer-graph-planner-push-path-conditions-into-recursive-search`, `472-perf-execution-processor-graph-optimizer-share-relationship-predicate-results` (measure first); the robustness shape workload (former draft 473) is part of `500-chore-benchmark-benchmark-main-stress-planner-with-phrasings-and-shapes`.
+- From change 402 (2026-12-28), in 402's place in the order table: `406-perf-runtime-main-parser-python-ship-an-aot-cache-and-a-prepare-phase-table` (the cold-start part of 402).
+- From the maintainer's GOpt request (2026-12-28): `407-perf-execution-planner-optimizer-binder-graph-audit-remaining-gopt-ideas` (audits of every GOpt idea not yet in the engine; may split).
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 323), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 
