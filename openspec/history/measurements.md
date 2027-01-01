@@ -3575,7 +3575,7 @@ JFR on the laptop (so1, 4 GiB): the spilling top-k took 2,866 samples against 1,
 `MemorySessionImpl.checkValidStateRaw` under `RunSort.radixSort` at 405 samples against 91 (the
 spillable scopes give each buffer its own arena). Spill-unit scopes for the runs brought the sink
 pipeline back to 992 ms against 917 ms unpressured, but so1 at 128 MiB went from 1,477 to 3,445 ms
-(54 stolen runs, 283 MB read back): draft 523. SF1 not run.
+(54 stolen runs, 283 MB read back): draft 525. SF1 not run.
 
 ### 516 — pass-through match merging screen (2027-01-01)
 
