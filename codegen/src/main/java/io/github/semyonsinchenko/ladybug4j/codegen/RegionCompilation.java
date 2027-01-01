@@ -256,7 +256,7 @@ final class RegionCompilation {
     StageCompiler.Outcome outcome =
         StageCompiler.compile(
             ir,
-            partition,
+            this::partition,
             fused,
             key.className(),
             options.maxMethodBytes(),
@@ -286,7 +286,24 @@ final class RegionCompilation {
           return dropping ? new DroppingStage(instance) : instance;
         };
     return new GeneratedRegionStage(
-        ir, partition, fused, instances.apply(constants(ir)), instances);
+        ir,
+        partition(compiledFactory.nodesPerRun()),
+        fused,
+        instances.apply(constants(ir)),
+        instances);
+  }
+
+  /**
+   * The region's partition with at most {@code nodesPerRun} nodes per run: the analyzed one at the
+   * default cap, else a new one over the same IR, classes and fused arguments.
+   */
+  Partition partition(int nodesPerRun) {
+    if (nodesPerRun == CodegenOptions.MAX_NODES_PER_RUN) {
+      return partition;
+    }
+    return fused == null
+        ? Partition.of(ir, classes, nodesPerRun)
+        : Partition.of(ir, classes, nodesPerRun, fused.nodes(), fused.outputs());
   }
 
   /** The constants of {@code ir}'s slots; a parameter slot is null until an execution fills it. */

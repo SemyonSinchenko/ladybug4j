@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.generated.HiddenStageHost;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.lang.classfile.ClassFile;
@@ -16,6 +17,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.function.IntFunction;
 
 /**
  * Emits, budgets, defines, and audits one generated stage class.
@@ -23,10 +25,15 @@ import java.lang.reflect.Modifier;
  * <ul>
  *   <li>Emission: {@link StageBytecodeEmitter} emits the class bytes; a definition that does not
  *       resolve falls back with {@link FallbackReason#EMIT_FAILED}.
+ *   <li>Split: a class with a method over {@link CodegenOptions#SPLIT_METHOD_BYTES} (or the budget,
+ *       when smaller) is emitted again with half the aggregates per update group method, and then
+ *       from the partition under each smaller node cap per run ({@link #NODES_PER_RUN}) that
+ *       changes the runs, until its largest method fits. The emitted form with the smallest largest
+ *       method is kept, the first one on a tie.
  *   <li>Budget: no method of the class may have more than {@code maxMethodBytes} bytes of code, by
  *       default {@link CodegenOptions#HUGE_METHOD_LIMIT}, above which C2 does not compile a method.
- *       A class over the budget is emitted again with the set-bit loop only; still over, the stage
- *       falls back with {@link FallbackReason#BYTECODE_BUDGET}.
+ *       A class whose split forms are all over the budget is split again with the set-bit loop
+ *       only; still over, the stage falls back with {@link FallbackReason#BYTECODE_BUDGET}.
  *   <li>Definition: the class is defined as a hidden class in {@link StageBytecodeEmitter#PACKAGE}
  *       through {@link HiddenStageHost}, so it has no loader of its own and is unloaded when
  *       unreachable. A hidden class resolves through the codegen module's loader, so its constant
@@ -66,6 +73,9 @@ final class StageCompiler {
 
   private static final String RUNTIME = "io.github.semyonsinchenko.ladybug4j.codegen.runtime.";
 
+  /** The node caps per run a class over the split size is partitioned with, in order. */
+  static final int[] NODES_PER_RUN = {CodegenOptions.MAX_NODES_PER_RUN, 32, 16, 8};
+
   private StageCompiler() {}
 
   /**
@@ -92,8 +102,7 @@ final class StageCompiler {
   /**
    * {@link #compile(StageIR, Partition, String, int, boolean)} for a region whose class also
    * updates the aggregate sink it feeds with {@code fused} arguments, or none when {@code fused} is
-   * null. The update's aggregates per group method are halved until every method fits the budget,
-   * before the rows loops drop to the set-bit form.
+   * null. The partition is fixed: only the update's group methods are split.
    */
   static Outcome compile(
       StageIR ir,
@@ -102,22 +111,49 @@ final class StageCompiler {
       String simpleName,
       int maxMethodBytes,
       boolean vectorFlavors) {
+    return compile(ir, nodesPerRun -> partition, fused, simpleName, maxMethodBytes, vectorFlavors);
+  }
+
+  /**
+   * Emits and defines the class {@code simpleName} of {@code ir}, with {@code partitions} the
+   * region's partition under a node cap per run, and {@code fused} the arguments of the aggregate
+   * sink the class also updates, or none when null. The class is split to {@link
+   * CodegenOptions#SPLIT_METHOD_BYTES} and must fit {@code maxMethodBytes}; see the class comment.
+   */
+  static Outcome compile(
+      StageIR ir,
+      IntFunction<Partition> partitions,
+      FusedArguments fused,
+      String simpleName,
+      int maxMethodBytes,
+      boolean vectorFlavors) {
+    int splitBytes = Math.min(CodegenOptions.SPLIT_METHOD_BYTES, maxMethodBytes);
     long start = System.nanoTime();
-    byte[] bytes = null;
-    int largest = Integer.MAX_VALUE;
+    Emitted best = null;
     try {
       for (boolean dense : new boolean[] {true, false}) {
         // Over budget with both rows-loop forms: keep only the set-bit loop.
         boolean flavors = dense && vectorFlavors;
-        int groupSize = fused == null ? 1 : Math.max(1, fused.update().steps().size());
-        bytes = emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
-        largest = largestMethod(bytes);
-        while (largest > maxMethodBytes && fused != null && groupSize > 1) {
-          groupSize = (groupSize + 1) / 2;
-          bytes = emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
-          largest = largestMethod(bytes);
+        Partition previous = null;
+        for (int nodesPerRun : NODES_PER_RUN) {
+          Partition partition = partitions.apply(nodesPerRun);
+          if (previous != null && partition.ineligible() != null) {
+            break;
+          }
+          if (previous != null && partition.runs().size() == previous.runs().size()) {
+            // No run had more nodes than the smaller cap: the same partition.
+            continue;
+          }
+          previous = partition;
+          Emitted emitted = emitSplit(ir, partition, fused, simpleName, dense, flavors, splitBytes);
+          if (best == null || emitted.largest < best.largest) {
+            best = new Emitted(emitted.bytes, emitted.largest, nodesPerRun);
+          }
+          if (emitted.largest <= splitBytes) {
+            break;
+          }
         }
-        if (largest <= maxMethodBytes) {
+        if (best.largest <= maxMethodBytes) {
           break;
         }
       }
@@ -133,19 +169,45 @@ final class StageCompiler {
           0);
     }
     long renderNanos = System.nanoTime() - start;
-    if (largest > maxMethodBytes) {
+    if (best.largest > maxMethodBytes) {
       return Outcome.failed(
           FallbackReason.BYTECODE_BUDGET,
           "a method of "
-              + largest
+              + best.largest
               + " bytes of code exceeds the budget of "
               + maxMethodBytes
               + " even with the set-bit loop only",
-          bytes.length,
+          best.bytes.length,
           renderNanos,
           0);
     }
-    return define(bytes, simpleName, renderNanos);
+    return define(best.bytes, simpleName, renderNanos, best.nodesPerRun);
+  }
+
+  /** Emitted class bytes, the code length of their largest method, and the partition's node cap. */
+  private record Emitted(byte[] bytes, int largest, int nodesPerRun) {}
+
+  /**
+   * The class of {@code partition}, with the update's aggregates per group method halved until
+   * every method fits {@code splitBytes} or a group holds one aggregate.
+   */
+  private static Emitted emitSplit(
+      StageIR ir,
+      Partition partition,
+      FusedArguments fused,
+      String simpleName,
+      boolean dense,
+      boolean flavors,
+      int splitBytes) {
+    int groupSize = fused == null ? 1 : Math.max(1, fused.update().steps().size());
+    byte[] bytes = emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
+    int largest = largestMethod(bytes);
+    while (largest > splitBytes && fused != null && groupSize > 1) {
+      groupSize = (groupSize + 1) / 2;
+      bytes = emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
+      largest = largestMethod(bytes);
+    }
+    return new Emitted(bytes, largest, 0);
   }
 
   /**
@@ -160,9 +222,10 @@ final class StageCompiler {
       bytes = OperatorStageEmitter.emit(ir, simpleName);
       largest = largestMethod(bytes);
       if (ir instanceof AggregateUpdateIR update) {
-        // Halve the aggregates per group method until every method fits the budget.
+        // Halve the aggregates per group method until every method fits the split size.
         int groupSize = update.steps().size();
-        while (largest > maxMethodBytes && groupSize > 1) {
+        int splitBytes = Math.min(CodegenOptions.SPLIT_METHOD_BYTES, maxMethodBytes);
+        while (largest > splitBytes && groupSize > 1) {
           groupSize = (groupSize + 1) / 2;
           bytes = AggregateUpdateEmitter.emit(update, simpleName, groupSize);
           largest = largestMethod(bytes);
@@ -212,11 +275,17 @@ final class StageCompiler {
     return largest;
   }
 
+  /** {@link #define(byte[], String, long, int)} for bytes of the default node cap per run. */
+  static Outcome define(byte[] bytes, String simpleName, long renderNanos) {
+    return define(bytes, simpleName, renderNanos, CodegenOptions.MAX_NODES_PER_RUN);
+  }
+
   /**
    * Defines emitted class bytes: the constant-pool check, the hidden-class definition and the
-   * audit. The outcome's compile time covers all three.
+   * audit. The outcome's compile time covers all three; {@code nodesPerRun} is the node cap per run
+   * of the partition the bytes were emitted for.
    */
-  static Outcome define(byte[] bytes, String simpleName, long renderNanos) {
+  static Outcome define(byte[] bytes, String simpleName, long renderNanos, int nodesPerRun) {
     long start = System.nanoTime();
     String className = StageBytecodeEmitter.PACKAGE + "." + simpleName;
     try {
@@ -225,10 +294,16 @@ final class StageCompiler {
           MethodHandles.privateLookupIn(HiddenStageHost.class, MethodHandles.lookup());
       Class<?> type = host.defineHiddenClass(bytes, true).lookupClass();
       audit(type);
+      recordMethods(bytes, className);
       Constructor<?> constructor = type.getConstructor(StageConstants.class);
       return Outcome.compiled(
           new CompiledStageFactory(
-              type, constructor, bytes.length, renderNanos, System.nanoTime() - start));
+              type,
+              constructor,
+              bytes.length,
+              renderNanos,
+              System.nanoTime() - start,
+              nodesPerRun));
     } catch (Exception | LinkageError failure) {
       return Outcome.failed(
           FallbackReason.COMPILE_FAILED,
@@ -236,6 +311,25 @@ final class StageCompiler {
           bytes.length,
           renderNanos,
           System.nanoTime() - start);
+    }
+  }
+
+  /** Emits one {@link StageMethodEvent} per method of a defined class when a recording wants it. */
+  private static void recordMethods(byte[] bytes, String className) {
+    if (!PlatformSupport.JFR) {
+      return;
+    }
+    StageMethodEvent probe = new StageMethodEvent();
+    if (!probe.isEnabled()) {
+      return;
+    }
+    for (MethodModel method : ClassFile.of().parse(bytes).methods()) {
+      StageMethodEvent event = new StageMethodEvent();
+      event.stageClass = className;
+      event.method = method.methodName().stringValue();
+      event.bytecodeBytes =
+          method.code().map(code -> ((CodeAttribute) code).codeLength()).orElse(0);
+      event.commit();
     }
   }
 

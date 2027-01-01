@@ -67,3 +67,13 @@ error outcomes, at 1 and 8 workers, with a HEAD-vs-HEAD noise cell.
 ## Impact
 
 `codegen` (`Partition`, `StageCompiler`, stage key), part 7's selector.
+
+## Input from 411-2 (2027-01-01)
+
+411-2 splits a stage method over 5,000 bytes by halving the nodes per run, materializing each value that
+crosses a run boundary in a scratch vector. Its gate (AWS c7i host C, 1 worker, warm, a filter over one sum of
+k fallible terms on types-small) shows the cost of those materialization points: a split to 2,500 bytes costs
+1.50x on an 8-term region that fits one 4,235-byte method, and from 24 terms the interpreter beats every split
+form (81.0 ms against 137.0 at 5,000 bytes and 94.7 at 2,500, 24 terms); yet the 2,500-byte split wins
+0.90 on LDBC-shaped `b3-bool-work` (a 3,930-byte boolean filter run). Where to split a long run is a
+materialization choice this part could make by measured time.

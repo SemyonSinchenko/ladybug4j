@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.management.ObjectName;
 import jdk.jfr.Configuration;
@@ -54,6 +55,8 @@ final class BenchmarkWorker {
    */
   static final Pattern STAGE_CLASS =
       Pattern.compile("(^|[.$/])Stage_[0-9a-f]{16}([./]0x[0-9a-f]+)?$");
+
+  private static final Pattern STAGE_NAME = Pattern.compile("Stage_[0-9a-f]{16}");
 
   private static final String COLD = "cold";
   private static final Instant FORK_START =
@@ -244,6 +247,7 @@ final class BenchmarkWorker {
       recording.setName("ladybug4j-bench");
       recording.enable("jdk.Compilation").withThreshold(Duration.ZERO);
       recording.enable("ladybug4j.RegionCompile");
+      recording.enable("ladybug4j.StageMethod");
       recording.enable("jdk.SafepointBegin").withThreshold(Duration.ZERO);
       recording.enable("jdk.SafepointEnd").withThreshold(Duration.ZERO);
       recording.enable("jdk.Deoptimization").withoutStackTrace();
@@ -995,6 +999,14 @@ final class BenchmarkWorker {
     long measuredSafepoints = 0;
     long measuredSafepointNanos = 0;
     JitFacts jit = new JitFacts();
+    Map<String, Integer> bytecodeBytes = new LinkedHashMap<>();
+    for (RecordedEvent event : events) {
+      if (event.getEventType().getName().equals("ladybug4j.StageMethod")) {
+        bytecodeBytes.put(
+            stageMethodKey(event.getString("stageClass"), event.getString("method")),
+            event.getInt("bytecodeBytes"));
+      }
+    }
     for (RecordedEvent event : events) {
       switch (event.getEventType().getName()) {
         case "jdk.Compilation" -> {
@@ -1005,7 +1017,11 @@ final class BenchmarkWorker {
                 methodName(method),
                 ((Number) event.getValue("compileLevel")).intValue());
             if (STAGE_CLASS.matcher(method.getType().getName()).find()) {
-              stageMethods.add(stageMethod(event, method, forkStart));
+              Map<String, Object> entry = stageMethod(event, method, forkStart);
+              entry.put(
+                  "bytecodeBytes",
+                  bytecodeBytes.get(stageMethodKey(method.getType().getName(), method.getName())));
+              stageMethods.add(entry);
             }
           }
         }
@@ -1107,6 +1123,15 @@ final class BenchmarkWorker {
       compilation.put("measuredC2Compilations", phases.get(MEASURED).allC2Compilations);
       out.put("compilation", compilation);
     }
+  }
+
+  /**
+   * The key of a generated stage method: the stage's {@code Stage_<hash>} name (without package or
+   * hidden-class suffix) and the method name; null for another class.
+   */
+  private static String stageMethodKey(String className, String method) {
+    Matcher matcher = STAGE_NAME.matcher(className == null ? "" : className);
+    return matcher.find() ? matcher.group() + "::" + method : null;
   }
 
   /** One compilation of a generated stage method: tier, sizes, compile time and when it ended. */

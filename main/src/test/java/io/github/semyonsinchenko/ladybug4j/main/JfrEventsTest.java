@@ -223,6 +223,26 @@ class JfrEventsTest {
   }
 
   @Test
+  void eachDefinedStageMethodIsRecordedWithItsBytecodeLength() throws Exception {
+    List<RecordedEvent> events;
+    try (Database database = open(1, 0);
+        Connection connection = database.connect()) {
+      events = record(() -> connection.prepare(CodegenModesTest.FILTERS));
+    }
+    List<RecordedEvent> methods = named(events, "ladybug4j.StageMethod");
+    assertFalse(methods.isEmpty(), "the eager filter region defines a stage class");
+    Set<String> names = new HashSet<>();
+    for (RecordedEvent method : methods) {
+      assertTrue(method.getString("stageClass").contains(".Stage_"), method.toString());
+      assertTrue(method.getInt("bytecodeBytes") >= 0, method.toString());
+      assertTrue(method.getInt("bytecodeBytes") <= 8000, method.toString());
+      names.add(method.getString("method"));
+    }
+    assertTrue(names.contains("run0"), names.toString());
+    assertTrue(methods.stream().anyMatch(m -> m.getInt("bytecodeBytes") > 0), "a method has code");
+  }
+
+  @Test
   void morselEventsMatchTheProfileWithOneWorker() throws Exception {
     assertMorselEventsMatchProfile(SCAN_EXTEND, 1);
     assertMorselEventsMatchProfile(ALL_NODES, 1);

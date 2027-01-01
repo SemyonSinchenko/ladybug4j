@@ -51,6 +51,16 @@ public record CodegenOptions(
   /** Nodes per generated method; a longer run is split into the next method. */
   static final int MAX_NODES_PER_RUN = 64;
 
+  /**
+   * The method size a stage class is split to: a class with a larger method is partitioned again
+   * with fewer nodes per run ({@link StageCompiler#NODES_PER_RUN}) while that makes its largest
+   * method smaller. Above about 5,000 bytes of code a generated method's C2-compiled form slowed
+   * per fused term by an order of magnitude, and above about 6,200 bytes its C2 compile took
+   * seconds instead of hundreds of milliseconds (AWS c7i, JDK 25, one fused aggregate update
+   * growing one term per step); another JDK or host re-opens the value.
+   */
+  static final int SPLIT_METHOD_BYTES = 5000;
+
   /** When regions are compiled. */
   public enum Mode {
     /** Never compile; every region runs on its scalar evaluators. */
