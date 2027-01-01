@@ -105,6 +105,7 @@ def test_opt_in_optimizer_rules(jvm):
         "DegreeMomentEstimates",
         "ClosureSampleEstimates",
         "NegatedEdgeDensity",
+        "EmptyListCosts",
         "GreedyJoinOrderBound",
         "UncappedCorrelatedDomains",
         "MaskedCorrelatedDomains",

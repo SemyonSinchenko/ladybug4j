@@ -514,7 +514,7 @@ A public entry point SHALL complete a bound statement from one chosen plan per q
 - **THEN** each optimized plan passes the flatten-free, after-factorization and before-physical-mapping checkpoints
 
 ### Requirement: Query-part planning over a previous plan
-A normalized single query SHALL be planned part by part into one plan: each part plans its reading clauses over the previous plan, then its projection body with the `RETURN` operators, then a filter for its projection-body predicate, and no other operator (no accumulate, collector or extra flatten). The filter SHALL sit above the body's last operator: its `LIMIT` when it has `SKIP`/`LIMIT`, else its `DISTINCT` without `ORDER BY`, else its projection.
+A normalized single query SHALL be planned part by part into one plan: each part plans its reading clauses over the previous plan, then its projection body with the `RETURN` operators, then a filter for its projection-body predicate, and no other operator (no accumulate, collector or extra flatten). The filter SHALL sit above the body's last operator: its `LIMIT` when it has `SKIP`/`LIMIT`, else its `DISTINCT` without `ORDER BY`, else its projection. A part that is not the last, whose projection keeps every row (no `DISTINCT`, aggregate, `ORDER BY`, `SKIP` or `LIMIT`) and whose last reading clause is a plain (not optional) `MATCH` SHALL first hand to that match's predicate each conjunct of its projection-body predicate that cannot raise an error (references, constants, functions declared error-free, `CASE` and subqueries over such) and reads no projected item other than a variable, property, literal or parameter; the filter then holds only the remaining conjuncts and is omitted when none remain. `MATCH … WITH * WHERE c` is so join-ordered with `c` as `MATCH … WHERE c` is.
 
 #### Scenario: Two parts thread the previous plan
 - **WHEN** a single query with two parts is planned, where the first matches `(a:Person)` and projects `a`, and the second matches `(b:Person)` and returns `b.ID`
@@ -535,6 +535,14 @@ A normalized single query SHALL be planned part by part into one plan: each part
 #### Scenario: Predicate after SKIP, LIMIT or DISTINCT
 - **WHEN** `MATCH (a:Person) WITH a ORDER BY a.ID LIMIT 10 WHERE a.ID > 5 RETURN a.ID` runs over IDs 1 to 20, and `MATCH (a:Person)-[:knows]->(b:Person) WITH DISTINCT b WHERE b.ID > 2 RETURN b.ID` is planned
 - **THEN** the first filter reads the `LIMIT` with and without optimization and returns IDs 6 to 10, and the second filter reads the `DISTINCT` and the plan validates
+
+#### Scenario: Pass-through WITH predicate joins the match
+- **WHEN** each of the 30 benchmark queries with a `WHERE` on its first `MATCH` is optimized with that `WHERE` written after a `WITH *`
+- **THEN** its join encoding equals the original's, no filter sits above a projection, and it returns the original's rows
+
+#### Scenario: Only safe conjuncts of a pass-through WITH move
+- **WHEN** `MATCH (p:Person)-[:knows]->(f:Person) WITH * WHERE f.firstName = 'Ann' AND p.ID / f.ID > 1 RETURN f.ID` is planned, and the same match followed by `WITH * WHERE p.ID / f.ID > 1`, `WITH p, f, p.ID + f.ID AS s WHERE s > 1`, `WITH DISTINCT p, f WHERE …`, `WITH p, count(*) AS c WHERE c > 1` or `WITH * LIMIT 5 WHERE …`, or an `OPTIONAL MATCH` closing the part
+- **THEN** the first plans `f.firstName = 'Ann'` with the match and keeps the division on the filter above the projection, and every other keeps its whole predicate on the filter above the body's last operator
 
 ### Requirement: Correlated matches join on shared node IDs
 A `MATCH` over a non-empty previous plan SHALL push into its graph the predicates over only its own variables that read no expression the previous plan has in scope (native `getDependentExprs`), and pull the others up as filters above the join; a predicate on a property of a carried node is therefore pulled up, whatever its comparison. If its graph binds node IDs the previous plan projects, it SHALL be planned in a new context and inner-hash-joined on them, a carried node planned by an ID-only scan capped at the previous plan's cardinality unless a pushed predicate equates it with a constant; otherwise it is cross-joined. A graph of only carried nodes and no relationship adds no join.

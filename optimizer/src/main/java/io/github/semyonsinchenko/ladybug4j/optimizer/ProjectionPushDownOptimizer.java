@@ -62,8 +62,17 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
     return prune(root, Set.of(), context);
   }
 
-  /** {@code operator} with the properties no operator in {@code used} reads dropped below it. */
+  /**
+   * {@code operator} with the properties no operator in {@code used} reads dropped below it. The
+   * first projection on each path from the top, and each branch of a union, is a result and keeps
+   * every item; projections below it keep the items an operator above reads.
+   */
   static LogicalOperator prune(LogicalOperator operator, Set<String> used, RuleContext context) {
+    return prune(operator, used, context, true);
+  }
+
+  private static LogicalOperator prune(
+      LogicalOperator operator, Set<String> used, RuleContext context, boolean result) {
     return switch (operator) {
       case ScanNodeTable scan -> {
         List<PropertyExpression> kept = kept(scan.properties(), used);
@@ -83,7 +92,7 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
       }
       case Extend extend -> {
         List<PropertyExpression> kept = kept(extend.properties(), used);
-        LogicalOperator child = prune(extend.child(), used, context);
+        LogicalOperator child = prune(extend.child(), used, context, result);
         if (kept.size() == extend.properties().size() && child == extend.child()) {
           yield extend;
         }
@@ -103,11 +112,18 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
             null);
       }
       case Projection projection -> {
+        List<BoundExpression> items = result ? projection.expressions() : read(projection, used);
+        if (items.size() != projection.expressions().size()) {
+          context.reason(Describe.operator(projection) + ": projects " + names(items));
+        }
         Set<String> inUse = new HashSet<>();
-        for (BoundExpression expression : projection.expressions()) {
+        for (BoundExpression expression : items) {
           OperatorReads.collect(expression, inUse);
         }
-        yield projection.withChildren(List.of(prune(projection.child(), inUse, context)));
+        LogicalOperator child = prune(projection.child(), inUse, context, false);
+        yield items.size() == projection.expressions().size()
+            ? projection.withChildren(List.of(child))
+            : new Projection(items, child);
       }
       case HashJoin join -> {
         Set<String> inUse = new HashSet<>(used);
@@ -117,8 +133,8 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
           OperatorReads.collect(condition.buildKey(), inUse);
           OperatorReads.collect(condition.buildKey(), buildKeys);
         }
-        LogicalOperator probe = prune(join.probe(), inUse, context);
-        LogicalOperator build = prune(join.build(), inUse, context);
+        LogicalOperator probe = prune(join.probe(), inUse, context, result);
+        LogicalOperator build = prune(join.build(), inUse, context, result);
         // Native projects no payload of a mark join's build side: it materializes none.
         yield join.withChildren(
             List.of(
@@ -160,7 +176,8 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
         }
         List<LogicalOperator> children = new ArrayList<>();
         for (LogicalOperator child : operator.children()) {
-          children.add(prune(child, inUse, context));
+          children.add(
+              prune(child, inUse, context, result || operator instanceof LogicalOperator.Union));
         }
         yield operator.withChildren(children);
       }
@@ -187,6 +204,24 @@ final class ProjectionPushDownOptimizer implements OptimizerRule {
     }
     context.reason(Describe.operator(join) + ": build payload projected to " + names(kept));
     return new Projection(kept, build);
+  }
+
+  /**
+   * The items of a projection below the result that an operator above reads: a property (other than
+   * an internal ID) no operator in {@code used} reads is dropped, as an explicit {@code WITH} would
+   * not list it; a projection keeps its rows whatever it lists, so only columns change. Other items
+   * stay.
+   */
+  private static List<BoundExpression> read(Projection projection, Set<String> used) {
+    List<BoundExpression> kept = new ArrayList<>();
+    for (BoundExpression expression : projection.expressions()) {
+      if (!(expression instanceof PropertyExpression property)
+          || property.isInternalId()
+          || used.contains(property.uniqueName())) {
+        kept.add(expression);
+      }
+    }
+    return kept;
   }
 
   private static List<PropertyExpression> kept(

@@ -3282,3 +3282,24 @@ AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, LDBC SNB SF1 (`ldb
 | q21 | 1 / 8 | 0.1 / 0.1 | - / 1.00 | 1.03 / 1.04 |
 
 Before this change the 2026-12-31 rerun of the moments gate had ic12 at 2.49 / 2.68. LSQB q3, q4 and q8 were not gated (quick timing, one process, 8 workers: 1.46, 1.83, 1.75, plans unchanged by this change; draft 494).
+
+### 494 — empty-list extension costs under degree moments (2027-01-01)
+
+Plan `gate-494-empty-list-costs` (AWS c7i.4xlarge, C1E and C6 off, LSQB SF1 and LDBC SF1 shapes,
+adaptive, 4 rounds interleaved, warm medians, checksums equal in every cell, noise twin of the
+moments cell 1.00 on every query). Ratios are moments + `EmptyListCosts` over moments alone:
+
+| Query | 1 worker | 8 workers | 8 workers vs default (moments / with rule) |
+|---|---|---|---|
+| lsqb-q2 | 2,309 -> 2,093 ms, 0.91 | 351 -> 325 ms, 0.93 | 0.95 / 0.88 |
+| lsqb-q4 | 331 -> 124 ms, 0.37 | 45.6 -> 16.8 ms, 0.37 | 1.88 / 0.69 |
+| lsqb-q8 | 13,912 -> 13,849 ms, 1.00 | 2,357 -> 2,325 ms, 0.99 | 1.70 / 1.68 |
+| bi05 | 40.7 -> 24.8 ms, 0.61 | 7.6 -> 5.5 ms, 0.73 | 0.99 / 0.71 |
+| bi06 | 534 -> 779 ms, 1.46 | 81.0 -> 112 ms, 1.38 | 0.72 / 1.00 |
+
+Scope: the five queries whose plans the rule changes in the repository's LSQB and LDBC workloads
+(screened at LSQB SF1 and LDBC SF0.1 on the laptop), one host, 1 and 8 workers. The rule pays where
+an often-empty list sits among unflat extensions of one flat node (q4, bi05) and loses where the
+discount tips a join shape (bi06). Reopen with a joint non-empty statistic (pairs of directions) or
+a cost model that prices bi06's Post-first probe; then the rule may fold into
+`DegreeMomentEstimates`.

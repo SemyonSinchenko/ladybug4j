@@ -213,6 +213,12 @@ public final class CardinalityEstimator {
    */
   private final boolean rowCosts;
 
+  /**
+   * Whether planning with degree moments costs an extension by its live input rows only (not
+   * native). See {@link #liveShare}.
+   */
+  private final boolean emptyLists;
+
   /** This estimator without row costs, for {@link #nativeTuples}; created on first use. */
   private CardinalityEstimator withoutRowCosts;
 
@@ -223,6 +229,7 @@ public final class CardinalityEstimator {
         nodeDomains,
         new HashMap<>(),
         mode,
+        false,
         false,
         false,
         false,
@@ -243,7 +250,8 @@ public final class CardinalityEstimator {
       boolean degreeMoments,
       boolean cycleCounts,
       boolean negatedEdges,
-      boolean rowCosts) {
+      boolean rowCosts,
+      boolean emptyLists) {
     this.statistics = statistics;
     this.nodeDomains = nodeDomains;
     this.outerCardinalities = outerCardinalities;
@@ -255,6 +263,7 @@ public final class CardinalityEstimator {
     this.cycleCounts = cycleCounts;
     this.negatedEdges = negatedEdges;
     this.rowCosts = rowCosts;
+    this.emptyLists = emptyLists;
   }
 
   /**
@@ -356,7 +365,25 @@ public final class CardinalityEstimator {
         degreeMoments,
         cycleCounts,
         negatedEdges,
-        degreeMoments);
+        degreeMoments,
+        false);
+  }
+
+  /** This estimator with {@link #liveShare} costs for extensions under degree moments. */
+  public CardinalityEstimator withEmptyLists() {
+    return new CardinalityEstimator(
+        statistics,
+        nodeDomains,
+        outerCardinalities,
+        mode,
+        rowsTwin,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
+        negatedEdges,
+        rowCosts,
+        true);
   }
 
   /**
@@ -402,7 +429,8 @@ public final class CardinalityEstimator {
               degreeMoments,
               cycleCounts,
               negatedEdges,
-              false);
+              false,
+              emptyLists);
     }
     return withoutRowCosts.cardinality(operator);
   }
@@ -527,7 +555,8 @@ public final class CardinalityEstimator {
               degreeMoments,
               cycleCounts,
               negatedEdges,
-              false);
+              false,
+              emptyLists);
     }
     return rowsEstimator;
   }
@@ -580,7 +609,7 @@ public final class CardinalityEstimator {
         return atLeastOne(truncate(input * NOT_NULL_SELECTIVITY));
       }
       if (PredicateForms.isInequality(predicate)) {
-        OptionalLong distinct = distinctValues(predicate.children().get(0));
+        OptionalLong distinct = distinctValues(comparedOperand(predicate));
         double equal =
             distinct.isPresent() ? 1.0 / Math.max(1, distinct.getAsLong()) : EQUALITY_SELECTIVITY;
         return atLeastOne(truncate(input * (1 - equal)));
@@ -592,7 +621,7 @@ public final class CardinalityEstimator {
       if (isPrimaryKey(left) || isPrimaryKey(right)) {
         return 1;
       }
-      OptionalLong distinct = distinctValues(left);
+      OptionalLong distinct = distinctValues(comparedOperand(predicate));
       if (distinct.isPresent()) {
         return atLeastOne(input / distinct.getAsLong());
       }
@@ -1092,7 +1121,13 @@ public final class CardinalityEstimator {
       }
     }
     long output = multiply(rate, child.cardinality());
-    long cost = add(add(child.cost(), child.cardinality()), output);
+    long cost;
+    if (emptyLists && degreeMoments && mode == Mode.PLANNING) {
+      // Only the input rows whose earlier lists are not empty reach the extension.
+      cost = add(child.cost(), multiply(liveShare(extend), add(child.cardinality(), output)));
+    } else {
+      cost = add(add(child.cost(), child.cardinality()), output);
+    }
     if (mode == Mode.FINAL) {
       return new Estimate(output, cost, Map.of());
     }
@@ -1110,6 +1145,64 @@ public final class CardinalityEstimator {
       multipliers.put(expression.uniqueName(), groupRate);
     }
     return new Estimate(child.cardinality(), cost, Map.copyOf(multipliers));
+  }
+
+  /**
+   * The share of {@code extend}'s input rows that reach it: a row whose list from an earlier
+   * extension of the same bound node, still unflat in the input, is empty ends before the later
+   * extensions of the chain run. Per such earlier extension the share of the bound nodes with a
+   * relationship in its directions ({@link #activeShare}); the shares multiply as if independent,
+   * and pushed predicates of the earlier extensions are not counted.
+   */
+  private double liveShare(Extend extend) {
+    String bound = extend.boundNode().internalId().uniqueName();
+    Schema input = extend.child().schema();
+    double share = 1.0;
+    LogicalOperator operator = extend.child();
+    while (operator instanceof Extend || operator instanceof Flatten) {
+      if (operator instanceof Extend earlier
+          && earlier.boundNode().internalId().uniqueName().equals(bound)
+          && !input.group(input.groupPos(earlier.nbrNode().internalId())).flat()) {
+        share *= activeShare(earlier);
+      }
+      operator = operator.children().getFirst();
+    }
+    return share;
+  }
+
+  /**
+   * The share of {@code extend}'s bound nodes with a relationship in its directions: the active
+   * bound nodes of its relationship groups over the bound tables' cardinality, at most one (a
+   * group's count sums its inner tables, and both directions add up). One without statistics.
+   */
+  private double activeShare(Extend extend) {
+    long boundNodes = 0;
+    for (PropertyInfo info : extend.boundNode().internalId().infos()) {
+      NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+      if (table == null) {
+        return 1.0;
+      }
+      boundNodes = add(boundNodes, table.cardinality());
+    }
+    if (boundNodes == 0) {
+      return 1.0;
+    }
+    long active = 0;
+    for (PropertyInfo info : extend.rel().internalId().infos()) {
+      RelGroupStatistics group = statistics.relGroups().get(info.tableId());
+      if (group == null) {
+        return 1.0;
+      }
+      for (ExtendDirection direction : storageDirections(extend.direction())) {
+        Optional<DirectionStatistics> stats =
+            direction == ExtendDirection.FWD ? group.forward() : group.backward();
+        if (stats.isEmpty()) {
+          return 1.0;
+        }
+        active = add(active, stats.get().numActiveBoundNodes());
+      }
+    }
+    return Math.min(1.0, (double) active / boundNodes);
   }
 
   /**
@@ -1869,6 +1962,18 @@ public final class CardinalityEstimator {
    * Native {@code getPropertyNumDistinct}: a single-label property of a table with statistics. A
    * column without HyperLogLog reports 0, raised to 1; no count at all is empty.
    */
+  /**
+   * The operand of a two-operand comparison whose distinct count prices it: native reads the left
+   * one; a constant on the left (a literal or parameter) reads the right one instead, so {@code 'x'
+   * = n.p} is priced as {@code n.p = 'x'}.
+   */
+  private static BoundExpression comparedOperand(BoundExpression comparison) {
+    BoundExpression left = comparison.children().get(0);
+    return left instanceof LiteralExpression || left instanceof ParameterExpression
+        ? comparison.children().get(1)
+        : left;
+  }
+
   private OptionalLong distinctValues(BoundExpression expression) {
     if (!(expression instanceof PropertyExpression property) || property.infos().size() != 1) {
       return OptionalLong.empty();

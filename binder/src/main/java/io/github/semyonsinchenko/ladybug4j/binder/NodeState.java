@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.parser.model.SourceSpan;
@@ -40,6 +41,12 @@ final class NodeState {
 
   List<CatalogEntry> entries;
 
+  /**
+   * The tables the node's labels name: its creation entries, replaced or extended by a later
+   * labelled mention. Label pruning narrows {@link #entries} only.
+   */
+  List<CatalogEntry> labelledEntries;
+
   /** Native {@code propertyDataExprs}: inline map values by case-folded property name. */
   final Map<String, PropertyData> propertyData = new LinkedHashMap<>();
 
@@ -56,6 +63,7 @@ final class NodeState {
     this.uniqueName = uniqueName;
     this.variableName = variableName;
     this.entries = new ArrayList<>(entries);
+    this.labelledEntries = List.copyOf(entries);
     this.labelled = labelled;
     this.properties = List.copyOf(properties);
     this.internalId = internalId;
@@ -75,13 +83,72 @@ final class NodeState {
         uniqueName,
         variableName,
         entries,
-        properties,
-        internalId,
+        currentProperties(),
+        currentInternalId(),
         nodeType,
         label,
         alias,
         referenceSpan,
         optional);
+  }
+
+  /**
+   * The internal ID with one info per table the node's labels name, so a node labelled at a later
+   * mention is estimated as one labelled at its first. Label pruning, which does not depend on the
+   * order of the patterns, keeps the creation-time infos.
+   */
+  private PropertyExpression currentInternalId() {
+    if (sameTables(internalId.infos())) {
+      return internalId;
+    }
+    List<PropertyInfo> current = new ArrayList<>(labelledEntries.size());
+    for (CatalogEntry entry : labelledEntries) {
+      current.add(new PropertyInfo(entry.oid().value(), false, false, -1));
+    }
+    return internalId.withInfos(current);
+  }
+
+  /**
+   * The properties with their infos restricted to the labelled tables: the set stays the
+   * creation-time one, but a table the node no longer binds is never read, and a property over more
+   * tables than the node binds could not be fetched where the node is a neighbour. A property none
+   * of whose tables remains keeps its infos.
+   */
+  private List<PropertyExpression> currentProperties() {
+    if (sameTables(internalId.infos())) {
+      return properties;
+    }
+    List<PropertyExpression> current = new ArrayList<>(properties.size());
+    for (PropertyExpression property : properties) {
+      List<PropertyInfo> kept = new ArrayList<>();
+      for (PropertyInfo info : property.infos()) {
+        if (binds(info.tableId())) {
+          kept.add(info);
+        }
+      }
+      current.add(
+          kept.isEmpty() || kept.size() == property.infos().size()
+              ? property
+              : property.withInfos(kept));
+    }
+    return current;
+  }
+
+  private boolean binds(long tableId) {
+    for (CatalogEntry entry : labelledEntries) {
+      if (entry.oid().value() == tableId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean sameTables(List<PropertyInfo> infos) {
+    boolean same = infos.size() == labelledEntries.size();
+    for (int i = 0; same && i < infos.size(); i++) {
+      same = infos.get(i).tableId() == labelledEntries.get(i).oid().value();
+    }
+    return same;
   }
 
   /** One inline property map value: the property name as written and its cast value. */

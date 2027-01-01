@@ -158,11 +158,15 @@ The optimizer SHALL push each filter down through filters, cross products and ex
 - **THEN** each plan has an `INNER` hash join on the carried value and `b.x` and no cross product, the rows equal those of the cross product with the filter, and `b.x = a.id * 10` across two disconnected patterns stays a filter above the cross product
 
 ### Requirement: Filters stay above a WITH projection
-By default filter pushdown MUST NOT move a filter from above a projection to below it. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
+By default filter pushdown MUST NOT move a filter from above a projection to below it; a pass-through `WITH` predicate the planner already planned with its match (planner requirement "Query-part planning over a previous plan") is not above the projection. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
 
-#### Scenario: Predicate over a plain carried value
+#### Scenario: Predicate over a computed carried value
+- **WHEN** `MATCH (a:Person) WITH a.ID * 2 AS id WHERE id = 2 RETURN id` is optimized with the default passes
+- **THEN** the filter `id = 2` stays directly above the first part's projection, and the scan of `a` carries no pushed predicate from it
+
+#### Scenario: Predicate the planner gave the match
 - **WHEN** `MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id` is optimized with the default passes
-- **THEN** the filter `id = 1` stays directly above the first part's projection, and the scan of `a` carries no pushed predicate from it
+- **THEN** the planner has planned `id = 1` with the match under "Query-part planning over a previous plan", so no filter sits above the projection and the scan of `a` carries the pushed predicate; no optimizer pass moved it
 
 #### Scenario: Substitution through a deterministic projection
 - **WHEN** the same query is optimized with a pass that substitutes projected expressions
@@ -211,11 +215,15 @@ A single-table node scan with a primary-key equality to a constant SHALL become 
 - **THEN** the scan and its filter stay, and the trace says why
 
 ### Requirement: Projection pushdown
-After the other pushdowns, the optimizer SHALL remove from scans and extensions every property no operator above uses, keeping internal IDs needed by joins, masks or results and what an expressions scan reads in its accumulate.
+After the other pushdowns, the optimizer SHALL remove from scans and extensions every property no operator above uses, keeping internal IDs needed by joins, masks or results and what an expressions scan reads in its accumulate. A projection below the plan's result projection (the first projection on each path from the root, and each branch of a union) SHALL drop each listed property, other than an internal ID, that no operator above it reads, so a `WITH *` or a `WITH` of whole nodes carries only what later clauses read, as a `WITH` listing them would.
 
 #### Scenario: Key property no longer read
 - **WHEN** a query is optimized with a primary-key scan of `post`
 - **THEN** the `post` scan no longer reads `post.ID`, and the interpreter reads fewer property values
+
+#### Scenario: WITH * carries only what later clauses read
+- **WHEN** each of the 30 benchmark queries is optimized with a `WITH *` before its `RETURN`, with the statistics of a seeded graph
+- **THEN** its join encoding and the properties its scans and extensions read equal the original's, no projection lists a property the original's projections do not, and it returns the original's rows
 
 ### Requirement: Limit pushdown
 When a literal limit sits above a distinct through projections, multiplicity reducers and accumulates only, the skip and limit SHALL be recorded on the distinct; when it sits above an inner hash join whose probe is a recursive extend and every source matches exactly one build row (build-to-probe SIP masks the input node, or the join was removed), skip plus limit SHALL be recorded on the extend. A lower limit caps at the upper skip plus limit. Limit operators remain; overflow records nothing.
@@ -984,6 +992,25 @@ The built-in opt-in rule `NegatedEdgeDensity`, placed before `JoinOrder` and off
 
 #### Scenario: Same rows with and without the rule
 - **WHEN** negated edges between friends of friends, between a friend's and a person's interests, and between filtered friends run over an in-memory graph without the rule, with it, and with it and `DegreeMomentEstimates`, with 1 and 4 workers
+- **THEN** the rows are equal and not empty
+
+### Requirement: Empty-list extension costs
+The built-in opt-in rule `EmptyListCosts`, placed before `JoinOrder` and off by default, SHALL change no plan itself and, together with `DegreeMomentEstimates`, SHALL make the join-order step charge an extension's input and output term only at the share of its input rows that reach it. That share SHALL be the product, over every earlier extension of the same bound node in the chain of extensions and flattens below it whose neighbour's group is still unflat in its input, of the share of the bound node's tables' rows with a relationship in that extension's directions: the relationship statistics' active bound nodes summed over its groups and stored directions, over the bound tables' summed cardinality, at most one, and one where a statistic is missing. Cardinalities and the estimates attached to the final plan SHALL stay unchanged; without `DegreeMomentEstimates` the rule SHALL change no cost. The join-order trace SHALL say that join order costs extensions by the rows whose earlier lists are not empty. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules` (`EmptyListCosts`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: An extension after an often empty list is charged for the live rows
+- **WHEN** both orders of a person's friends and comments are costed over 1,000 persons with 5,000 `knows` (every person with a friend) and 5,000 comments by 100 persons, with degree moments, with and without the rule
+- **THEN** without the rule both cost 12,000; with it friends after comments cost 6,600 and comments after friends 12,000, and the cardinalities are equal
+
+#### Scenario: Without moments costs stay native
+- **WHEN** the same plan is costed natively with and without the rule, and the query is optimized with the default rules with and without the rule
+- **THEN** the costs are equal and the plans are equal
+
+#### Scenario: The extension that most often finds nothing goes first
+- **WHEN** a person's friends and comments grouped by the person's name are optimized over the same statistics with `DegreeMomentEstimates`, and with it and `EmptyListCosts`
+- **THEN** the first plan extends to friends before comments, the second to comments before friends, and its trace names the rule
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** star patterns over an in-memory graph run with native passes and with `DegreeMomentEstimates` and `EmptyListCosts`, with 2 workers
 - **THEN** the rows are equal and not empty
 
 ### Requirement: Greedy join-order bound rule

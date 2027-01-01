@@ -166,6 +166,7 @@ public final class PassSequence {
                 JoinOrderStep.CorrelatedDomains.CAPPED,
                 false,
                 false,
+                false,
                 false));
   }
 
