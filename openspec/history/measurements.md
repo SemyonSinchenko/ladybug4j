@@ -3471,3 +3471,39 @@ Warm, 2 forks, LDBC SNB SF1, median ms head / base (ratio), identical checksums:
 
 LDBC SNB SF1 interactive, 30 queries, adaptive, warm: head/base geomean 0.982, twin/base 1.011 (twin/head
 0.970-1.151 per query); q16 1.050 (twin 1.084), q28 0.768 (twin 0.745).
+
+### 407 — GOpt audit screens (2027-01-01)
+
+Laptop, container, no idle-state control; default rules and workers; 12 runs per text, median of
+the last 5; ratio = variant / twin (the original rerun after its variants); every variant's rows
+and row checksum equal the original's. Smoke timings at small scale, not a gate.
+
+| text (LDBC SF0.1) | `MATCH` split across `WITH *` | one label removed |
+|---|---|---|
+| q10 | 100x | |
+| q22 | 23x | |
+| q16 | 7.4x | 12x (`l`) |
+| q18 | 6.9x | 5.5x (`p`) |
+| q19 | 6.7x | |
+| q07 | 5.4x | |
+| q17 | 4.2x | |
+| q01 | 3.5x | 1.0-1.2x (`p`, `pl`, `t`) |
+| bi04 | 3.4x | 0.97x (`pl`) |
+| q03 | 2.9x | |
+| q30 | 2.7x | |
+| q28 | | 4.5x (`l`) |
+| q12 | | 2.5x (`l`) |
+| bi06 | | 2.2-2.5x (`c2`, `m`) |
+| ic01 | | 1.9x (`f`) |
+| q09 | | 1.8x (`l`) |
+| sc4 | | 1.5x (`p`) |
+| bi02 | | 1.08x (`t`) |
+
+bi07 with its chain split into two `MATCH` clauses before its optional legs: 3.3x. One `MATCH`
+split into two clauses without `WITH`: same plan on all 18 texts. LSQB q3 with its five `MATCH`
+clauses written as one: same plan.
+
+LSQB q8 (SF1), join-order trace estimates against exact counts: `tag1<-message<-comment`
+2,580,332-2,684,582 / 8,694,715; `message<-comment->tag2` 2,580,332-2,684,582 / 3,148,317; the
+chain 2,580,332-2,793,043 / 15,276,319; with `tag1.TagId <> tag2.TagId` (true share 0.905) and
+`NOT (comment)-[:Message_hasTag_Tag]->(tag1)` (true share 0.50) 26,845-27,930 / 6,907,213.
