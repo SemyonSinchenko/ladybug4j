@@ -28,7 +28,7 @@ class Database:
     ``disabled_optimizer_rules`` a list to switch off. ``AggregateOptionalMatches``,
     ``WeightedRecursiveWalks``,
     ``TopKBoundaryFlatten``, ``MaskedCorrelatedDomains``, ``MaskedClosingBuilds``,
-    ``UnrollShortWalks``, ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    ``MergePassThroughMatches``, ``UnrollShortWalks``, ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
@@ -101,6 +101,9 @@ class Database:
     query starts there and checks the closing relationship only for the nodes it reached.
     If such a query gets slower, switch it off with
     ``disabled_optimizer_rules=["MaskedClosingBuilds"]``.
+    ``MergePassThroughMatches`` (on by default) plans ``MATCH (a)-[:knows]->(b) WITH *
+    MATCH (b)-[:knows]->(c)`` like ``MATCH (a)-[:knows]->(b), (b)-[:knows]->(c)``, so the way a
+    query is split into ``MATCH`` clauses does not change how fast it runs.
     ``UnrollShortWalks`` (on by default) runs a path of a fixed length from 1 to 4, such as
     ``-[:Transfer*2..2]->``, as that many single steps when the query does not read the path
     itself; such counts get much faster. ``CorrelatedKeyMasks`` (on by default) makes an

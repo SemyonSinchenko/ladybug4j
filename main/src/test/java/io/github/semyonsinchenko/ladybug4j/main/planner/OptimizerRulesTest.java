@@ -168,6 +168,7 @@ class OptimizerRulesTest {
             "MaskedClosingBuilds",
             "ToOneExtensions",
             "ToOneExtensionCosts",
+            "MergePassThroughMatches",
             "UnrollShortWalks",
             "CorrelatedKeyMasks",
             "MultiTableRelCounts"),
@@ -205,6 +206,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.after("HashJoinSIPOptimizer"),
             OptimizerRule.Placement.before("ForeignJoinPushDownOptimizer")),
         placements);
@@ -219,6 +221,7 @@ class OptimizerRulesTest {
             "TopKBoundaryFlatten",
             "MaskedCorrelatedDomains",
             "MaskedClosingBuilds",
+            "MergePassThroughMatches",
             "UnrollShortWalks",
             "CorrelatedKeyMasks",
             "MultiTableRelCounts"),
@@ -278,6 +281,7 @@ class OptimizerRulesTest {
     assertTrue(defaults.remove("TopKBoundaryFlatten"));
     assertTrue(defaults.remove("MaskedCorrelatedDomains"));
     assertTrue(defaults.remove("MaskedClosingBuilds"));
+    assertTrue(defaults.remove("MergePassThroughMatches"));
     assertTrue(defaults.remove("UnrollShortWalks"));
     assertTrue(defaults.remove("CorrelatedKeyMasks"));
     assertTrue(defaults.remove("MultiTableRelCounts"));
@@ -288,6 +292,7 @@ class OptimizerRulesTest {
     assertTrue(oneOff.remove("WeightedRecursiveWalks"));
     assertTrue(oneOff.remove("MaskedCorrelatedDomains"));
     assertTrue(oneOff.remove("MaskedClosingBuilds"));
+    assertTrue(oneOff.remove("MergePassThroughMatches"));
     assertTrue(oneOff.remove("UnrollShortWalks"));
     assertTrue(oneOff.remove("CorrelatedKeyMasks"));
     assertTrue(oneOff.remove("MultiTableRelCounts"));
@@ -470,7 +475,7 @@ class OptimizerRulesTest {
             + " ClosureSampleEstimates, NegatedEdgeDensity, EmptyListCosts, GreedyJoinOrderBound,"
             + " UncappedCorrelatedDomains,"
             + " MaskedCorrelatedDomains, MaskedClosingBuilds, ToOneExtensions, ToOneExtensionCosts,"
-            + " UnrollShortWalks, CorrelatedKeyMasks, MultiTableRelCounts",
+            + " MergePassThroughMatches, UnrollShortWalks, CorrelatedKeyMasks, MultiTableRelCounts",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",
@@ -537,12 +542,12 @@ class OptimizerRulesTest {
     TestRule user =
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
     assertEquals(
-        "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;"
+        "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;MergePassThroughMatches;UnrollShortWalks;"
             + "CorrelatedKeyMasks;MultiTableRelCounts",
         OptimizerRules.none().identity());
     assertEquals("", OptimizerRules.defaultSequenceOnly().identity());
     assertEquals(
-        "AggregateOptionalMatches;WeightedRecursiveWalks;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;"
+        "AggregateOptionalMatches;WeightedRecursiveWalks;MaskedCorrelatedDomains;MaskedClosingBuilds;MergePassThroughMatches;UnrollShortWalks;CorrelatedKeyMasks;"
             + "MultiTableRelCounts",
         OptimizerRules.none().withOptOut("TopKBoundaryFlatten").identity());
     // Switching a rule on that is on by default changes nothing but the trace origin.

@@ -3575,4 +3575,36 @@ JFR on the laptop (so1, 4 GiB): the spilling top-k took 2,866 samples against 1,
 `MemorySessionImpl.checkValidStateRaw` under `RunSort.radixSort` at 405 samples against 91 (the
 spillable scopes give each buffer its own arena). Spill-unit scopes for the runs brought the sink
 pipeline back to 992 ms against 917 ms unpressured, but so1 at 128 MiB went from 1,477 to 3,445 ms
-(54 stolen runs, 283 MB read back): draft 522. SF1 not run.
+(54 stolen runs, 283 MB read back): draft 523. SF1 not run.
+
+### 516 — pass-through match merging screen (2027-01-01)
+
+Laptop, LDBC SF0.1 and LSQB SF1 databases, one run per text, plans compared as explain text, rule
+`MergePassThroughMatches` against the same tree without it.
+
+| Texts | Under the rule |
+|---|---|
+| LDBC queries, 14 `WITH *` split variants (q01, q03, q07, q10, q16-q19, q22, q24, q26-q28, q30) | plan equals the original's, rows equal |
+| LDBC shapes: bi04 and ic13 `WITH *` splits, bi07 chain split before its optional legs | plan equals the original's, rows equal |
+| LSQB q2 and q4 `WITH *` splits | plan equals the original's, rows equal |
+| Unmodified LDBC (30), LDBC shapes (21), LSQB (9) | no plan changes |
+
+The split variants' cost without the rule is in "407 — GOpt audit screens".
+
+
+### 517 — label-pruned nodes, single-label removal screen (2027-01-01)
+
+Laptop, LDBC SF0.1 database, the LDBC queries and shapes with one labelled node's label removed
+(135 variants), one run for plan shapes, 12 runs (median of the last 5, against the labelled
+original) for the residuals; rows equal the original's except bi01 without `c`'s label.
+
+| Tree | Variants planning differently |
+|---|---|
+| before (407) | 78 |
+| estimator prices pruned tables only | 39 |
+| plus property infos and references narrowed | 17 |
+| final (ID and properties narrowed, references republished, fixpoint, recursive endpoints) | 16 |
+
+Residuals (all count the unlabelled variable's key): q22 1.79, q14 1.66, q12 1.58, q13 1.43, q19
+1.39, q28 1.38, q11 1.35, q26 1.28, q18 1.24, q16 1.18, q24 0.87, q27 0.85, q29 0.84, q20 0.74, q25
+0.68, q15 0.42. No unmodified LDBC (30), shapes (21) or LSQB (9) text changes plan.

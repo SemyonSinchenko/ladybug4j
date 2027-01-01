@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.planner.MatchMerging;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
@@ -70,7 +71,16 @@ public final class Optimizer {
       Optional<PlannerStatistics> statistics,
       long snapshotId,
       PassSequence sequence) {
-    if (unrollsShortWalks(sequence)) {
+    if (holds(sequence, MergePassThroughMatches.class)) {
+      // Like the unrolling below, the merge changes the query graph; it runs first so a walk of a
+      // merged clause is unrolled in its merged pattern.
+      BoundStatement merged = MatchMerging.apply(statement);
+      if (merged != statement) {
+        statement = merged;
+        reference = Planner.plan(statement);
+      }
+    }
+    if (holds(sequence, UnrollShortWalks.class)) {
       // The rewrite changes the query graph, which every pass and estimate reads, so it is planned
       // before the passes run rather than inside one of them.
       BoundStatement unrolled = ShortWalkUnrolling.apply(statement);
@@ -144,9 +154,9 @@ public final class Optimizer {
     return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));
   }
 
-  private static boolean unrollsShortWalks(PassSequence sequence) {
+  private static boolean holds(PassSequence sequence, Class<? extends OptimizerRule> rule) {
     for (PassSequence.Step step : sequence.steps()) {
-      if (step.rule() instanceof UnrollShortWalks) {
+      if (rule.isInstance(step.rule())) {
         return true;
       }
     }
