@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.optimizer.estimate;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
@@ -67,6 +68,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,7 +93,8 @@ import java.util.TreeSet;
  *       planner SIP prohibitions, and mid-pipeline decisions: an extension keeps its input
  *       cardinality and gives the neighbour group the extension rate as multiplier; a flatten
  *       multiplies by its group's multiplier, except the explicit flatten of an extension's bound
- *       group, which native performs inside the extension without changing cardinality.
+ *       group, which native performs inside the extension without changing cardinality (with degree
+ *       moments, that flatten multiplies too; see {@link #extend}).
  *   <li>{@link Mode#FINAL}, native {@code CardinalityUpdater} after factorization reconstruction
  *       reset every multiplier to one: an extension estimates rate times input, and a literal limit
  *       its count. Costs in this mode apply the native cost formulas to these final cardinalities.
@@ -204,9 +207,36 @@ public final class CardinalityEstimator {
    */
   private final boolean negatedEdges;
 
+  /**
+   * Whether planning costs an extension by the rows of its flattened bound group (on with degree
+   * moments; not native). See {@link #extend}.
+   */
+  private final boolean rowCosts;
+
+  /**
+   * Whether planning with degree moments costs an extension by its live input rows only (not
+   * native). See {@link #liveShare}.
+   */
+  private final boolean emptyLists;
+
+  /** This estimator without row costs, for {@link #nativeTuples}; created on first use. */
+  private CardinalityEstimator withoutRowCosts;
+
   private CardinalityEstimator(
       PlannerStatistics statistics, Map<String, Long> nodeDomains, Mode mode) {
-    this(statistics, nodeDomains, new HashMap<>(), mode, false, false, false, false, false, false);
+    this(
+        statistics,
+        nodeDomains,
+        new HashMap<>(),
+        mode,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false);
   }
 
   private CardinalityEstimator(
@@ -219,7 +249,9 @@ public final class CardinalityEstimator {
       boolean seedDegrees,
       boolean degreeMoments,
       boolean cycleCounts,
-      boolean negatedEdges) {
+      boolean negatedEdges,
+      boolean rowCosts,
+      boolean emptyLists) {
     this.statistics = statistics;
     this.nodeDomains = nodeDomains;
     this.outerCardinalities = outerCardinalities;
@@ -230,6 +262,8 @@ public final class CardinalityEstimator {
     this.degreeMoments = degreeMoments;
     this.cycleCounts = cycleCounts;
     this.negatedEdges = negatedEdges;
+    this.rowCosts = rowCosts;
+    this.emptyLists = emptyLists;
   }
 
   /**
@@ -330,7 +364,26 @@ public final class CardinalityEstimator {
         seedDegrees,
         degreeMoments,
         cycleCounts,
-        negatedEdges);
+        negatedEdges,
+        degreeMoments,
+        false);
+  }
+
+  /** This estimator with {@link #liveShare} costs for extensions under degree moments. */
+  public CardinalityEstimator withEmptyLists() {
+    return new CardinalityEstimator(
+        statistics,
+        nodeDomains,
+        outerCardinalities,
+        mode,
+        rowsTwin,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
+        negatedEdges,
+        rowCosts,
+        true);
   }
 
   /**
@@ -352,6 +405,34 @@ public final class CardinalityEstimator {
 
   public Mode mode() {
     return mode;
+  }
+
+  /**
+   * The cardinality of {@code operator} with native planning's flattens, where an extension keeps
+   * its input below the bound group's flatten, also when this estimator costs rows: native's
+   * cardinality-based heuristics (the lookup-join gate) read it. Every correction stays.
+   */
+  public long nativeTuples(LogicalOperator operator) {
+    if (!rowCosts) {
+      return cardinality(operator);
+    }
+    if (withoutRowCosts == null) {
+      withoutRowCosts =
+          new CardinalityEstimator(
+              statistics,
+              nodeDomains,
+              outerCardinalities,
+              mode,
+              rowsTwin,
+              predicateShares,
+              seedDegrees,
+              degreeMoments,
+              cycleCounts,
+              negatedEdges,
+              false,
+              emptyLists);
+    }
+    return withoutRowCosts.cardinality(operator);
   }
 
   /** The estimated cardinality of {@code operator}. */
@@ -473,7 +554,9 @@ public final class CardinalityEstimator {
               seedDegrees,
               degreeMoments,
               cycleCounts,
-              negatedEdges);
+              negatedEdges,
+              false,
+              emptyLists);
     }
     return rowsEstimator;
   }
@@ -526,7 +609,7 @@ public final class CardinalityEstimator {
         return atLeastOne(truncate(input * NOT_NULL_SELECTIVITY));
       }
       if (PredicateForms.isInequality(predicate)) {
-        OptionalLong distinct = distinctValues(predicate.children().get(0));
+        OptionalLong distinct = distinctValues(comparedOperand(predicate));
         double equal =
             distinct.isPresent() ? 1.0 / Math.max(1, distinct.getAsLong()) : EQUALITY_SELECTIVITY;
         return atLeastOne(truncate(input * (1 - equal)));
@@ -538,7 +621,7 @@ public final class CardinalityEstimator {
       if (isPrimaryKey(left) || isPrimaryKey(right)) {
         return 1;
       }
-      OptionalLong distinct = distinctValues(left);
+      OptionalLong distinct = distinctValues(comparedOperand(predicate));
       if (distinct.isPresent()) {
         return atLeastOne(input / distinct.getAsLong());
       }
@@ -920,7 +1003,7 @@ public final class CardinalityEstimator {
                 Double.isNaN(negatedShare)
                     ? filterCardinality(child.cardinality(), filter.predicate())
                     : atLeastOne(truncate(child.cardinality() * negatedShare)),
-                child.cost(),
+                add(child.cost(), scannedRows(filter)),
                 child.multipliers());
           }
           case Flatten flatten -> {
@@ -1011,25 +1094,40 @@ public final class CardinalityEstimator {
    * An extension: planning keeps the input cardinality below the bound group's flatten and gives
    * the neighbour group the rate; the final estimate is rate times input. Both cost {@code child
    * cost + child cardinality + rate-multiplied output}.
+   *
+   * <p>With degree moments, planning keeps the bound group's flatten (not native): the extension
+   * then starts from, and is charged, the rows of every group flattened below it. Native's planning
+   * cost charges a chain from one flat row about the sum of its per-hop rates, whatever it fans out
+   * to, so a moment correction counted only on the hops that start from a flat group, and a chain
+   * from a large unflat side looked cheap however many rows it built.
    */
   private Estimate extend(Extend extend) {
     LogicalOperator input = extend.child();
-    if (mode == Mode.PLANNING) {
+    if (mode == Mode.PLANNING && !rowCosts) {
       int boundGroup = extend.child().schema().groupPos(extend.boundNode().internalId());
       while (input instanceof Flatten flatten && flatten.groupPos() == boundGroup) {
         input = flatten.child();
       }
     }
     Estimate child = estimate(input);
-    double rate =
-        seedDegrees && boundRows(child, input, extend) < 2
-            ? seedRate(extend)
-            : extensionRate(extend);
-    if (degreeMoments) {
-      rate *= arrivalCorrelation(extend);
+    double rate = degreeMoments ? seededRate(extend) : Double.NaN;
+    if (Double.isNaN(rate)) {
+      rate =
+          seedDegrees && boundRows(child, input, extend) < 2
+              ? seedRate(extend)
+              : extensionRate(extend);
+      if (degreeMoments) {
+        rate *= arrivalCorrelation(extend);
+      }
     }
     long output = multiply(rate, child.cardinality());
-    long cost = add(add(child.cost(), child.cardinality()), output);
+    long cost;
+    if (emptyLists && degreeMoments && mode == Mode.PLANNING) {
+      // Only the input rows whose earlier lists are not empty reach the extension.
+      cost = add(child.cost(), multiply(liveShare(extend), add(child.cardinality(), output)));
+    } else {
+      cost = add(add(child.cost(), child.cardinality()), output);
+    }
     if (mode == Mode.FINAL) {
       return new Estimate(output, cost, Map.of());
     }
@@ -1040,13 +1138,71 @@ public final class CardinalityEstimator {
     double groupRate =
         OperatorSchemas.toOne(extend.alternatives())
             ? rate
-                * multiplier(
+                * boundMultiplier(
                     child, input.schema(), input.schema().groupPos(extend.boundNode().internalId()))
             : rate;
     for (BoundExpression expression : extend.schema().expressionsInScope(nbrGroup)) {
       multipliers.put(expression.uniqueName(), groupRate);
     }
     return new Estimate(child.cardinality(), cost, Map.copyOf(multipliers));
+  }
+
+  /**
+   * The share of {@code extend}'s input rows that reach it: a row whose list from an earlier
+   * extension of the same bound node, still unflat in the input, is empty ends before the later
+   * extensions of the chain run. Per such earlier extension the share of the bound nodes with a
+   * relationship in its directions ({@link #activeShare}); the shares multiply as if independent,
+   * and pushed predicates of the earlier extensions are not counted.
+   */
+  private double liveShare(Extend extend) {
+    String bound = extend.boundNode().internalId().uniqueName();
+    Schema input = extend.child().schema();
+    double share = 1.0;
+    LogicalOperator operator = extend.child();
+    while (operator instanceof Extend || operator instanceof Flatten) {
+      if (operator instanceof Extend earlier
+          && earlier.boundNode().internalId().uniqueName().equals(bound)
+          && !input.group(input.groupPos(earlier.nbrNode().internalId())).flat()) {
+        share *= activeShare(earlier);
+      }
+      operator = operator.children().getFirst();
+    }
+    return share;
+  }
+
+  /**
+   * The share of {@code extend}'s bound nodes with a relationship in its directions: the active
+   * bound nodes of its relationship groups over the bound tables' cardinality, at most one (a
+   * group's count sums its inner tables, and both directions add up). One without statistics.
+   */
+  private double activeShare(Extend extend) {
+    long boundNodes = 0;
+    for (PropertyInfo info : extend.boundNode().internalId().infos()) {
+      NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+      if (table == null) {
+        return 1.0;
+      }
+      boundNodes = add(boundNodes, table.cardinality());
+    }
+    if (boundNodes == 0) {
+      return 1.0;
+    }
+    long active = 0;
+    for (PropertyInfo info : extend.rel().internalId().infos()) {
+      RelGroupStatistics group = statistics.relGroups().get(info.tableId());
+      if (group == null) {
+        return 1.0;
+      }
+      for (ExtendDirection direction : storageDirections(extend.direction())) {
+        Optional<DirectionStatistics> stats =
+            direction == ExtendDirection.FWD ? group.forward() : group.backward();
+        if (stats.isEmpty()) {
+          return 1.0;
+        }
+        active = add(active, stats.get().numActiveBoundNodes());
+      }
+    }
+    return Math.min(1.0, (double) active / boundNodes);
   }
 
   /**
@@ -1059,7 +1215,19 @@ public final class CardinalityEstimator {
     }
     Schema schema = input.schema();
     return child.cardinality()
-        * multiplier(child, schema, schema.groupPos(extend.boundNode().internalId()));
+        * boundMultiplier(child, schema, schema.groupPos(extend.boundNode().internalId()));
+  }
+
+  /**
+   * The multiplier of an extension's bound group in its input. With degree moments, planning keeps
+   * the flatten of the bound group (whose cardinality already counts the group), so a flat bound
+   * group carries no multiplier of its own.
+   */
+  private double boundMultiplier(Estimate child, Schema schema, int boundGroup) {
+    if (rowCosts && schema.group(boundGroup).flat()) {
+      return 1;
+    }
+    return multiplier(child, schema, boundGroup);
   }
 
   /**
@@ -1184,6 +1352,9 @@ public final class CardinalityEstimator {
         add(
             add(add(add(probeCost, build.cost()), probe.cardinality()), plannedMark ? 0 : output),
             saturatingMultiply(BUILD_PENALTY, flatBuild));
+    if (rowCosts && join.joinType() == JoinType.INNER && !recursiveProbe) {
+      cost = Math.max(0, cost - maskedScanSavings(join, probe.cardinality(), flatBuild));
+    }
     Map<String, Double> multipliers = new HashMap<>();
     Schema probeSchema = join.probe().schema();
     Schema buildSchema = join.build().schema();
@@ -1207,6 +1378,110 @@ public final class CardinalityEstimator {
       }
     }
     return new Estimate(output, cost, Map.copyOf(multipliers));
+  }
+
+  /**
+   * With row costs, the rows a filter directly over a full node scan reads: the scan's domain,
+   * which native costs leave free however few rows the filter keeps. Zero otherwise.
+   */
+  private long scannedRows(Filter filter) {
+    if (!rowCosts
+        || !(filter.child() instanceof ScanNodeTable scan)
+        || scan.scanType() != ScanNodeTableType.SCAN
+        || seeksByIndex(filter, scan)) {
+      return 0;
+    }
+    return estimate(scan).cardinality();
+  }
+
+  /**
+   * Whether filter pushdown will turn {@code scan} into an index seek: one table, and a conjunct of
+   * {@code filter} equating a property of the scanned node to a literal or parameter, where that
+   * property is the primary key or has a secondary index the statistics report usable.
+   */
+  private boolean seeksByIndex(Filter filter, ScanNodeTable scan) {
+    if (scan.tableIds().size() != 1) {
+      return false;
+    }
+    NodeTableStatistics table = statistics.nodeTables().get(scan.tableIds().getFirst());
+    if (table == null) {
+      return false;
+    }
+    for (BoundExpression conjunct : PredicateForms.conjuncts(filter.predicate())) {
+      if (!PredicateForms.isKeyEquality(conjunct)) {
+        continue;
+      }
+      for (int side = 0; side < 2; side++) {
+        BoundExpression value = conjunct.children().get(1 - side);
+        if (conjunct.children().get(side) instanceof PropertyExpression property
+            && property.variableUniqueName().equals(scan.node().uniqueName())
+            && (value instanceof LiteralExpression literal && !literal.isNull()
+                || value instanceof ParameterExpression)
+            && indexed(property, table)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean indexed(PropertyExpression property, NodeTableStatistics table) {
+    for (BoundExpression.PropertyInfo info : property.infos()) {
+      if (!info.exists()) {
+        continue;
+      }
+      if (info.primaryKey()) {
+        return table.primaryKey().mode().isPresent();
+      }
+      for (PlannerStatistics.SecondaryIndex index : table.secondaryIndexes()) {
+        if (index.propertyId() == info.propertyId() && index.mode().isPresent()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * With row costs, what build-to-probe masks save on a hash join's probe: a filtered full scan of
+   * a key node there reads only the masked rows, at most the build's flat key tuples. The SIP
+   * optimizer masks the probe when the build holds a filter or an index scan or is small next to
+   * the probe (the SIP optimizer's build-to-probe rule).
+   */
+  private long maskedScanSavings(HashJoin join, long probeCardinality, long flatBuild) {
+    if (!filtersOrSeeks(join.build())
+        && probeCardinality / SIP_RATIO <= estimate(join.build()).cardinality()) {
+      return 0;
+    }
+    return maskedScanSavings(join.probe(), join.joinNodeIds(), flatBuild);
+  }
+
+  private static boolean filtersOrSeeks(LogicalOperator plan) {
+    if (plan instanceof Filter
+        || (plan instanceof ScanNodeTable scan && scan.scanType() != ScanNodeTableType.SCAN)) {
+      return true;
+    }
+    for (LogicalOperator child : plan.children()) {
+      if (filtersOrSeeks(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private long maskedScanSavings(
+      LogicalOperator plan, List<PropertyExpression> keys, long flatBuild) {
+    if (plan instanceof Filter filter
+        && filter.child() instanceof ScanNodeTable scan
+        && keys.contains(scan.node().internalId())) {
+      long scanned = scannedRows(filter);
+      return scanned - Math.min(scanned, flatBuild);
+    }
+    long savings = 0;
+    for (LogicalOperator child : plan.children()) {
+      savings = add(savings, maskedScanSavings(child, keys, flatBuild));
+    }
+    return savings;
   }
 
   /** Native {@code estimateHashJoin}: probe times flat build keys over the key domains. */
@@ -1274,6 +1549,47 @@ public final class CardinalityEstimator {
   }
 
   // Degree moments: not native.
+
+  /**
+   * The average degree, in {@code extend}'s direction, of the few nodes the bound node's equality
+   * conjuncts pin it to ({@link PlannerStatistics.SeedDegrees}), when a filter below {@code extend}
+   * applies every one of those conjuncts; NaN otherwise. The rows below are then those nodes, so
+   * their exact degrees replace the table's average and its correlation with how they were reached.
+   */
+  private double seededRate(Extend extend) {
+    PlannerStatistics.SeedDegrees seeds =
+        statistics.seedDegrees().get(extend.boundNode().internalId().uniqueName());
+    if (seeds == null || !filtersBelow(extend.child()).containsAll(seeds.predicates())) {
+      return Double.NaN;
+    }
+    double sum = 0;
+    for (DegreeSlot slot : slots(groups(extend.rel()), extend.direction(), false)) {
+      Long degrees = seeds.degreeSums().get(slot);
+      if (degrees == null) {
+        return Double.NaN;
+      }
+      sum += degrees;
+    }
+    return sum / seeds.nodes();
+  }
+
+  /** The unique names of the conjuncts the filters of {@code plan} apply. */
+  private static Set<String> filtersBelow(LogicalOperator plan) {
+    Set<String> names = new HashSet<>();
+    collectFilters(plan, names);
+    return names;
+  }
+
+  private static void collectFilters(LogicalOperator plan, Set<String> names) {
+    if (plan instanceof Filter filter) {
+      for (BoundExpression conjunct : PredicateForms.conjuncts(filter.predicate())) {
+        names.add(conjunct.uniqueName());
+      }
+    }
+    for (LogicalOperator child : plan.children()) {
+      collectFilters(child, names);
+    }
+  }
 
   /**
    * {@code output} times the {@link #degreeCorrelation} of a single node key's roles on the two
@@ -1646,6 +1962,18 @@ public final class CardinalityEstimator {
    * Native {@code getPropertyNumDistinct}: a single-label property of a table with statistics. A
    * column without HyperLogLog reports 0, raised to 1; no count at all is empty.
    */
+  /**
+   * The operand of a two-operand comparison whose distinct count prices it: native reads the left
+   * one; a constant on the left (a literal or parameter) reads the right one instead, so {@code 'x'
+   * = n.p} is priced as {@code n.p = 'x'}.
+   */
+  private static BoundExpression comparedOperand(BoundExpression comparison) {
+    BoundExpression left = comparison.children().get(0);
+    return left instanceof LiteralExpression || left instanceof ParameterExpression
+        ? comparison.children().get(1)
+        : left;
+  }
+
   private OptionalLong distinctValues(BoundExpression expression) {
     if (!(expression instanceof PropertyExpression property) || property.infos().size() != 1) {
       return OptionalLong.empty();

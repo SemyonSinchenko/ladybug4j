@@ -1,0 +1,163 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-494-empty-list-costs",
+ "description": "Change 494: the opt-in rule EmptyListCosts under DegreeMomentEstimates against DegreeMomentEstimates alone, on the queries whose plans it changes in the repository's LSQB and LDBC workloads (LSQB q2, q4, q8; shapes bi05, bi06). 1 and 8 workers, adaptive, the default at 8 workers as reference and a noise twin of the moments cell at 8 workers, 4 rounds interleaved.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "40s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "40s",
+  "forkTimeout": "900s"
+ },
+ "jvmArgs": [
+  "--add-opens=java.base/java.nio=ALL-UNNAMED"
+ ],
+ "workloads": {
+  "lsqb": {
+   "dataset": "hf-lsqb-sf1",
+   "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json",
+   "select": [
+    "lsqb-q2",
+    "lsqb-q4",
+    "lsqb-q8"
+   ]
+  },
+  "shapes": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+   "select": [
+    "bi05-forum-post-likes",
+    "bi06-reply-chains"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "moments",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "moments-empty",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates,EmptyListCosts"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments-noise",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "lsqb",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments-empty",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates,EmptyListCosts"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "moments",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "moments-empty",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates,EmptyListCosts"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments-noise",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates"
+   }
+  },
+  {
+   "workload": "shapes",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "moments-empty",
+   "engineOptions": {
+    "optimizer.rules": "DegreeMomentEstimates,EmptyListCosts"
+   }
+  }
+ ]
+}

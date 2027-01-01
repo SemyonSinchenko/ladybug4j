@@ -684,6 +684,7 @@ public final class Connection implements AutoCloseable {
       if (retained != null) {
         context.retainChunksIn(retained);
       }
+      context.keepScanPredicateOrdersIn(statement.scanPredicateOrders());
       if (callerTiming != null) {
         context.timeResultWaits();
       }

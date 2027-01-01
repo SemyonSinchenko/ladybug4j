@@ -91,7 +91,7 @@ public final class NativeCostModel implements JoinOrderCostModel {
 
   @Override
   public long cardinality(LogicalOperator plan) {
-    return estimator.cardinality(plan);
+    return estimator.nativeTuples(plan);
   }
 
   @Override

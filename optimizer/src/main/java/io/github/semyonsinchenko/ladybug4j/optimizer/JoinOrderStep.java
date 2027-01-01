@@ -119,6 +119,12 @@ final class JoinOrderStep implements OptimizerRule {
    */
   private final boolean negatedEdges;
 
+  /**
+   * Whether join-order costs count only the input rows of an extension whose earlier lists from the
+   * same bound node are not empty ({@link EmptyListCosts}; with degree moments only).
+   */
+  private final boolean emptyLists;
+
   JoinOrderStep() {
     this(
         false,
@@ -131,6 +137,7 @@ final class JoinOrderStep implements OptimizerRule {
         false,
         false,
         CorrelatedDomains.CAPPED,
+        false,
         false,
         false,
         false);
@@ -149,7 +156,8 @@ final class JoinOrderStep implements OptimizerRule {
       CorrelatedDomains correlatedDomains,
       boolean maskedClosingBuilds,
       boolean toOneExtensions,
-      boolean negatedEdges) {
+      boolean negatedEdges,
+      boolean emptyLists) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
     this.batchesAndBytes = batchesAndBytes;
@@ -163,6 +171,7 @@ final class JoinOrderStep implements OptimizerRule {
     this.maskedClosingBuilds = maskedClosingBuilds;
     this.toOneExtensions = toOneExtensions;
     this.negatedEdges = negatedEdges;
+    this.emptyLists = emptyLists;
   }
 
   /** This step with the subplan trace on. */
@@ -180,7 +189,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
@@ -198,7 +208,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
@@ -216,7 +227,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step crediting semi-masked probes in native's costs, for {@link SemiMaskedJoinCost}. */
@@ -234,7 +246,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /**
@@ -255,7 +268,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /**
@@ -275,7 +289,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step estimating with degree moments, for {@link DegreeMomentEstimates}. */
@@ -293,7 +308,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step estimating with sampled cycle counts, for {@link ClosureSampleEstimates}. */
@@ -311,7 +327,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step bounding enumeration by a greedy plan's cost, for {@link GreedyJoinOrderBound}. */
@@ -329,7 +346,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /**
@@ -350,7 +368,8 @@ final class JoinOrderStep implements OptimizerRule {
         domains,
         maskedClosingBuilds,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step counting masked closing builds at their share, for {@link MaskedClosingBuilds}. */
@@ -368,7 +387,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         true,
         toOneExtensions,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step costing to-one extensions by their output, for {@link ToOneExtensionCosts}. */
@@ -386,7 +406,8 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         true,
-        negatedEdges);
+        negatedEdges,
+        emptyLists);
   }
 
   /** This step estimating negated edges by their pair density, for {@link NegatedEdgeDensity}. */
@@ -404,6 +425,26 @@ final class JoinOrderStep implements OptimizerRule {
         correlatedDomains,
         maskedClosingBuilds,
         toOneExtensions,
+        true,
+        emptyLists);
+  }
+
+  /** This step costing extensions by their live input rows, for {@link EmptyListCosts}. */
+  JoinOrderStep withEmptyLists() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
+        greedyBound,
+        correlatedDomains,
+        maskedClosingBuilds,
+        toOneExtensions,
+        negatedEdges,
         true);
   }
 
@@ -528,6 +569,9 @@ final class JoinOrderStep implements OptimizerRule {
             ? estimator.withCorrections(
                 predicateShares, seedDegrees, degreeMoments, cycleCounts, negatedEdges)
             : estimator;
+    if (emptyLists && degreeMoments) {
+      costed = costed.withEmptyLists();
+    }
     return batchesAndBytes
         ? new BatchByteCostModel(costed)
         : semiMaskedShares

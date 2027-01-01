@@ -23,6 +23,13 @@ Do not trust any prose, including this guide, for what exists today. `support-ma
   - stop immediately, before writing code or artifacts that depend on the conflict;
   - escalate to the maintainer with the conflicting texts quoted (file and line), and your recommended resolution with its reason;
   - never choose the convenient interpretation silently, and never edit a main spec to remove the conflict on your own initiative.
+- **Name changes by type, label, subsystems and description.** A change directory (and its change id) is `<number>-<type>-<label>-<subsystem>[-<subsystem>...]-<description>`, all lowercase ASCII, fields and words separated by single hyphens (maintainer rule of 2026-12-31). Example: `496-perf-execution-planner-binder-filters-after-pass-through-with`.
+  - `number`: the next free number from `openspec/README.md` (or the sub-number the maintainer assigns, such as `411-12`).
+  - `type`: exactly one of `bug` (wrong results, errors, crashes, leaks, a broken contract), `perf` (same results, faster or leaner), `feat` (a new capability or surface), `chore` (tests, tooling, benchmarks, fixtures, refactoring, process, documentation for agents).
+  - `label`: exactly one concern the change serves: `cypher` (query language surface and semantics), `execution` (plans and query performance), `codegen` (generated kernels and stages), `runtime` (scheduling, memory, spilling, threads, lifetime), `storage` (formats, providers, native layout), `api` (Java, Python, server, Bolt and Arrow surfaces), `benchmark` (workloads, harness, gates), `repo` (build, CI, OpenSpec process). A change that needs a label not in this list adds it here in the same change, with the maintainer's approval.
+  - `subsystem`: one or more single-word component names, most affected first, from the Gradle subprojects (`parser`, `binder`, `catalog`, `planner`, `optimizer`, `function`, `expression`, `processor`, `storage`, `graph`, `codegen`, `main`, `arrow`, `bolt`, `server`, `benchmark`, `tools`) or `python`, `memory`, `fixtures`, `openspec`. Name the planner for join-order, estimate and cost work even when the code lives in the optimizer module.
+  - `description`: two to six words saying what changes, not why; no change numbers, no query names unless the change is about that query.
+  - Ids of implemented changes in `openspec/history/` keep their old form; open and draft changes are renamed only when the maintainer asks.
 - **Change constraints through spec deltas.** A constraint changes through a change's spec delta (`ADDED`/`MODIFIED`/`REMOVED` requirements), synced into the main specs when the change is archived. Main specs are edited outside a change only when the maintainer directs it.
 
 ## Rules learned from the first 182 changes
@@ -72,7 +79,7 @@ Read these before implementing a change:
 
 1. `openspec/README.md` — normative architecture, target, capability levels, change order, and invariants.
 2. The main specs under `openspec/specs/` for every capability the change touches.
-3. The relevant `openspec/changes/<nn>-<slug>/` proposal, design, and tasks, and the entries of `openspec/history/decisions.md` for the areas it touches.
+3. The relevant `openspec/changes/<number>-<type>-<label>-<subsystems>-<description>/` proposal, design, and tasks, and the entries of `openspec/history/decisions.md` for the areas it touches.
 4. Ladybug tag `v0.22.1` source and generated golden fixtures for native behavior.
 5. `fixtures/native-v49/` manifests and `fixtures/native-v49/provenance/` for native format facts already verified at the tag.
 

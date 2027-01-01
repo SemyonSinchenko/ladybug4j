@@ -224,7 +224,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
    */
   private int applyRowFilter(DataChunk output, int visible) {
     int count = visible;
-    for (int stage = 0; stage < rowFilter.stages() && count > 0; stage++) {
+    for (int position = 0; position < rowFilter.stages() && count > 0; position++) {
+      int stage = rowFilter.stageAt(position);
       for (int slot = 0; slot < columnIds.length; slot++) {
         if (rowFilter.reads(stage, slot)) {
           output.vector(slot).resetForBatch(0);

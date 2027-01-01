@@ -161,6 +161,7 @@ class OptimizerRulesTest {
             "DegreeMomentEstimates",
             "ClosureSampleEstimates",
             "NegatedEdgeDensity",
+            "EmptyListCosts",
             "GreedyJoinOrderBound",
             "UncappedCorrelatedDomains",
             "MaskedCorrelatedDomains",
@@ -189,6 +190,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
@@ -465,7 +467,7 @@ class OptimizerRulesTest {
             + " BatchFlatMatches, DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
             + " TopKBoundaryFlatten, SpreadFanOut, BatchAndByteJoinCost, SemiMaskedJoinCost,"
             + " NotNullAndInequalityShares, SeedDegreeEstimates, DegreeMomentEstimates,"
-            + " ClosureSampleEstimates, NegatedEdgeDensity, GreedyJoinOrderBound,"
+            + " ClosureSampleEstimates, NegatedEdgeDensity, EmptyListCosts, GreedyJoinOrderBound,"
             + " UncappedCorrelatedDomains,"
             + " MaskedCorrelatedDomains, MaskedClosingBuilds, ToOneExtensions, ToOneExtensionCosts,"
             + " UnrollShortWalks, CorrelatedKeyMasks, MultiTableRelCounts",

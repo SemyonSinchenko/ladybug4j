@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.Aggregat
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundMatchClause;
@@ -466,6 +467,37 @@ class BinderScenarioTest {
     NodeExpression person =
         match(bind("MATCH (p:person) RETURN p.ID")).collection().graphs().get(0).nodes().get(0);
     assertEquals(List.of("Person"), tables(person.entries()));
+  }
+
+  @Test
+  void aLaterLabelNarrowsTheNodesIdAndProperties() {
+    for (String query :
+        new String[] {
+          "MATCH (a), (a:Person) WHERE a.ID = 1 RETURN a.ID",
+          "MATCH (a), (b:Person)-[:knows]->(a:Person) WHERE a.ID = 1 RETURN a.ID"
+        }) {
+      BoundRegularQuery bound = bind(query);
+      NodeExpression a = match(bound).collection().graphs().get(0).nodes().get(0);
+      assertEquals(List.of("Person"), tables(a.entries()), query);
+      long person = a.entries().getFirst().oid().value();
+      assertEquals(
+          List.of(person),
+          a.internalId().infos().stream().map(PropertyInfo::tableId).toList(),
+          query);
+      for (PropertyExpression property : a.properties()) {
+        assertEquals(
+            List.of(person),
+            property.infos().stream().map(PropertyInfo::tableId).toList(),
+            query + " " + property.propertyName());
+      }
+    }
+    // A later labelled mention refreshes the scope, so the returned property reads Person only.
+    PropertyExpression returned =
+        (PropertyExpression)
+            projection(bind("MATCH (a), (a:Person) WHERE a.ID = 1 RETURN a.ID"))
+                .projectionExpressions()
+                .getFirst();
+    assertEquals(1, returned.infos().size());
   }
 
   @Test

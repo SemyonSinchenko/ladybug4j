@@ -152,6 +152,11 @@ public final class QueryProfile {
      */
     PREDICATE_IN_PLACE_VALUES,
     /**
+     * Batches a scan started in another order of its predicates than its previous batch: changes of
+     * the statement's measured order a worker followed.
+     */
+    PREDICATE_ORDER_CHANGES,
+    /**
      * Committed edges of served bound nodes an extend never read because a temporal adjacency
      * proved them outside its owned window.
      */

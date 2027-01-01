@@ -490,6 +490,11 @@
       "reason": "statistics collection leases, pins and locks over real files and stale copies"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.SeedDegreeSamplerTest",
+      "storage": "api-over-file",
+      "reason": "seed degrees scan a stored node table's property column and read stored relationship degrees, checked against the same database's query counts"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsNativeOracleTest",
       "area": "node columns",
       "reason": "planner statistics collected from native columns and CSR degrees against the optimizer manifest"

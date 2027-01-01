@@ -180,7 +180,7 @@ class MultiPartPlanningTest {
   }
 
   @Test
-  void aProjectionBodyPredicateFiltersDirectlyAboveItsProjection() {
+  void aPassThroughProjectionBodyPredicateIsPlannedWithItsMatch() {
     BoundRegularQuery both = bind("MATCH (a:Person), (b:Person) WHERE a.ID > 5 RETURN b.ID");
     QueryGraph aGraph = graphOf(both, "a");
     BoundExpression predicate = onlyMatch(both).predicate().orElseThrow();
@@ -198,10 +198,10 @@ class MultiPartPlanningTest {
             Optional.empty());
     LogicalPlan plan = planAndValidate(statement(both, first, second));
     CrossProduct join = collect(plan.root(), CrossProduct.class).getFirst();
-    Filter filter = (Filter) belowFlattens(join.probe());
-    assertEquals(predicate, filter.predicate());
-    Projection projection = (Projection) belowFlattens(filter.child());
+    Projection projection = (Projection) belowFlattens(join.probe());
     assertEquals(List.of(a.internalId(), aId), projection.expressions());
+    Filter filter = (Filter) belowFlattens(projection.child());
+    assertEquals(predicate, filter.predicate());
   }
 
   @Test

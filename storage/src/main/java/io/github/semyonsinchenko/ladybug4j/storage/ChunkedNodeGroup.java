@@ -485,7 +485,8 @@ public final class ChunkedNodeGroup {
     boolean[] current = state.currentSlots();
     java.util.Arrays.fill(current, false);
     int count = visible;
-    for (int stage = 0; stage < rowFilter.stages(); stage++) {
+    for (int position = 0; position < rowFilter.stages(); position++) {
+      int stage = rowFilter.stageAt(position);
       int passing = filterByValidity(state, rowFilter, stage, positions, count, kept);
       if (passing < 0) {
         passing = filterByDictionary(state, rowFilter, stage, positions, count, kept, output);

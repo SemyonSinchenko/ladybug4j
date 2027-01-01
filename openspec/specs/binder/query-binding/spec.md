@@ -79,7 +79,7 @@ String literals SHALL be encoded once into immutable UTF-8 constants with their 
 - **THEN** both columns are typed `INTERVAL` constants holding (0, 1, 0) and (0, 0, 7200000000), and no row is evaluated to produce them
 
 ### Requirement: Node and relationship pattern binding
-Labels and types SHALL resolve case-insensitively to table identities, sorted by table ID; no label binds every node table, several bind their union, and no type binds every relationship table. A relationship SHALL record source and destination by arrow direction (`<-` makes the right node the source). An unknown name or a table of the wrong kind MUST fail with a binder error naming it, with its span. Undirected patterns MUST be rejected unless the storage-direction rule permits them.
+Labels and types SHALL resolve case-insensitively to table identities, sorted by table ID; no label binds every node table, several bind their union, and no type binds every relationship table. A relationship SHALL record source and destination by arrow direction (`<-` makes the right node the source). An unknown name or a table of the wrong kind MUST fail with a binder error naming it, with its span. Undirected patterns MUST be rejected unless the storage-direction rule permits them. A bound node SHALL publish its internal ID with one table info per table its labels name, in table order, and its properties with only the infos of those tables (the property set stays the one of its creation, as native's): a node first written without labels and labelled at a later mention is estimated and read as one labelled at its first mention, not over every node table. Label pruning, which does not depend on pattern order, leaves the infos as created.
 
 #### Scenario: Labelled node
 - **WHEN** `MATCH (p:person) RETURN p.ID` is bound against a catalog with a `Person` node table
@@ -96,6 +96,14 @@ Labels and types SHALL resolve case-insensitively to table identities, sorted by
 #### Scenario: Direction normalization
 - **WHEN** `(p:Person)<-[:postHasCreator]-(post:Post)` is bound
 - **THEN** the relationship records `post` as source and `p` as destination of `postHasCreator`
+
+#### Scenario: A later label narrows the node's ID and properties
+- **WHEN** `MATCH (a), (a:Person) WHERE a.ID = 1 RETURN a.ID` and `MATCH (a), (b:Person)-[:knows]->(a:Person) WHERE a.ID = 1 RETURN a.ID` are bound
+- **THEN** in each query graph `a` binds `Person`, its internal ID has one info, for `Person`, and each of its properties has only `Person`'s info; the first query's returned `a.ID` has one info
+
+#### Scenario: Pattern order does not change the plan
+- **WHEN** each benchmark query with comma-separated patterns in its first `MATCH` is optimized with those patterns reversed, with the statistics of a seeded graph
+- **THEN** it returns the original's rows, and its join encoding equals the original's except for the queries a committed list names as still order-sensitive; a listed query whose encodings agree fails the test
 
 ### Requirement: Named path variables
 A path name SHALL bind a new variable: a name already in scope, from an earlier clause, a `WITH`, or an earlier pattern of the same clause, MUST fail with the binder error `Variable <name> already exists.` with the pattern's span, as openCypher's VariableAlreadyBound; native `v0.22.1` silently keeps the earlier binding. A named path of one node SHALL be a path with no relationships, so every path function accepts it.

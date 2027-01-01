@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.MeasuredStageBinding;
 import io.github.semyonsinchenko.ladybug4j.processor.MeasuredStageTap;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.model.ServedParentRuns;
@@ -25,10 +27,10 @@ import java.util.Map;
 
 /**
  * A node or relationship scan's scan predicates for one worker: one stage and one evaluator per
- * predicate over the worker's scan chunk, in the scan's cost order; the scan decodes a stage's
- * slots only at the rows the earlier stages kept. A predicate that may raise runs after every
- * predicate that precedes it in application order ({@link ScanPredicates}), so it sees only rows
- * its guards kept and the order changes only the work, never the errors.
+ * predicate over the worker's scan chunk, run in the order {@link #stageAt} gives; the scan decodes
+ * a stage's slots only at the rows the earlier stages kept. A predicate that may raise runs after
+ * every predicate that precedes it in application order ({@link ScanPredicates}), so it sees only
+ * rows its guards kept and the order changes only the work, never the errors.
  *
  * <p>Predicates that keep most rows save no decoding while the scan decodes their slots twice and
  * the filters above evaluate them again, so the filter declines batches once its sampled rows kept
@@ -46,6 +48,14 @@ import java.util.Map;
  * parent of the window, with that parent as the group's flat position; stages over the scan's own
  * slots and groups flat for the whole bound batch evaluate once per window.
  *
+ * <p>With two or more stages the scan runs them in the statement's measured order ({@link
+ * ScanPredicateOrder}), read once per batch in {@link #active()}. The filter counts, per stage, the
+ * rows it was given and kept, and on every {@value #TIME_EVERY}th batch times each stage in two
+ * parts: from {@link #stageAt} to the start of its evaluation, the decode of the slots no earlier
+ * stage read (shared equally among them), and the evaluation itself, keeping per stage and per slot
+ * the fastest timed call per row since the last flush. The counts are worker-local primitives added
+ * to the order every {@value #FLUSH_BATCHES} batches and at close.
+ *
  * <p>While the {@code ladybug4j.ScanPredicateWindows} JFR event is enabled at open, the filter
  * counts the windows each stage evaluates (worker-local primitives) and commits one event per stage
  * when it closes; otherwise the count is one null check per call.
@@ -55,6 +65,16 @@ import java.util.Map;
  */
 public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
 
+  /** Every this many batches the stages are timed. */
+  static final int TIME_EVERY = 16;
+
+  /** The timed batch within each {@link #TIME_EVERY}: not the worker's first, which runs cold. */
+  private static final int TIME_PHASE = 8;
+
+  /** Every this many batches a worker adds its counts to the measured order. */
+  static final int FLUSH_BATCHES = 64;
+
+  private final ScanPredicates source;
   private final boolean[] reads;
   private final boolean[][] stageReads;
   private final List<ExpressionDescription> expressions;
@@ -90,6 +110,28 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private long rowsKept;
   private long batches;
 
+  // The statement's measured order, null with one stage; the order this batch runs in and each
+  // stage's position in it; per stage the rows given, kept and timed and the timed evaluation
+  // nanoseconds, per slot the timed decode nanoseconds and rows, since the last flush; the stage
+  // timed now (-1 for none), when its timing started and when its evaluation started.
+  private ScanPredicateOrder sharedOrder;
+  private int[] order;
+  private final int[] positionOf;
+  private long[] stageRows;
+  private long[] stageKept;
+  private long[] stageNanos;
+  private long[] stageTimedRows;
+  private long[] slotNanos;
+  private long[] slotTimedRows;
+  private boolean timing;
+  private int timedStage = -1;
+  private long stageStart;
+  private long evaluationStart;
+  private int unflushedBatches;
+  private long orderChanges;
+  private OperatorProfile profile;
+  private int profiledOperator;
+
   // Window diagnostics, null unless the JFR event was enabled at open: per stage the calls, rows
   // in, rows kept, smallest and largest window, and calls per window-size bucket.
   private long[][] windows;
@@ -99,6 +141,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private int operatorId;
 
   ScanPredicateFilter(
+      ScanPredicates source,
       boolean[] reads,
       boolean[][] stageReads,
       List<ExpressionDescription> expressions,
@@ -106,8 +149,15 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       boolean[] readsParents,
       int parentChunkPosition,
       boolean[] unemitted) {
+    this.source = source;
     this.owned = owned;
     this.unemitted = unemitted;
+    this.order = new int[expressions.size()];
+    this.positionOf = new int[expressions.size()];
+    for (int stage = 0; stage < order.length; stage++) {
+      order[stage] = stage;
+      positionOf[stage] = stage;
+    }
     this.readsParents = readsParents;
     this.parentChunkPosition = parentChunkPosition;
     this.reads = reads;
@@ -245,6 +295,18 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
           taps[i] = new MeasuredStageTap<>(worker, operatorId, binding);
         }
       }
+      if (evaluators.length > 1) {
+        sharedOrder = worker.execution().scanPredicateOrders().of(source);
+        stageRows = new long[evaluators.length];
+        stageKept = new long[evaluators.length];
+        stageNanos = new long[evaluators.length];
+        stageTimedRows = new long[evaluators.length];
+        slotNanos = new long[sharedOrder.slots()];
+        slotTimedRows = new long[sharedOrder.slots()];
+        follow(sharedOrder.order());
+        profile = worker.profile();
+        profiledOperator = operatorId;
+      }
       for (int i = 0; i < evaluators.length; i++) {
         evaluators[i] =
             ExpressionEvaluators.create(
@@ -262,7 +324,55 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
 
   @Override
   public boolean active() {
-    return owned || applies(rowsIn, rowsKept, ++batches);
+    batches++;
+    if (sharedOrder != null) {
+      nextBatch();
+    }
+    return owned || applies(rowsIn, rowsKept, batches);
+  }
+
+  /** Starts a batch under the measured order: timing, a periodic flush, the current order. */
+  private void nextBatch() {
+    timing = batches % TIME_EVERY == TIME_PHASE;
+    timedStage = -1;
+    if (++unflushedBatches >= FLUSH_BATCHES) {
+      flushOrder();
+    }
+    int[] current = sharedOrder.order();
+    if (current != order) {
+      follow(current);
+      orderChanges++;
+    }
+  }
+
+  private void follow(int[] current) {
+    order = current;
+    for (int position = 0; position < current.length; position++) {
+      positionOf[current[position]] = position;
+    }
+  }
+
+  /** Adds this worker's counts since the last flush to the measured order and clears them. */
+  private void flushOrder() {
+    unflushedBatches = 0;
+    sharedOrder.add(stageRows, stageKept, stageNanos, stageTimedRows, slotNanos, slotTimedRows);
+    java.util.Arrays.fill(stageRows, 0);
+    java.util.Arrays.fill(stageKept, 0);
+    java.util.Arrays.fill(stageNanos, 0);
+    java.util.Arrays.fill(stageTimedRows, 0);
+    java.util.Arrays.fill(slotNanos, 0);
+    java.util.Arrays.fill(slotTimedRows, 0);
+  }
+
+  @Override
+  public int stageAt(int position) {
+    int stage = order[position];
+    if (timing) {
+      timedStage = stage;
+      stageStart = System.nanoTime();
+      evaluationStart = stageStart;
+    }
+    return stage;
   }
 
   /** Whether batch {@code batch} (counted from one) is filtered after these sampled counts. */
@@ -307,6 +417,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
 
   @Override
   public int filter(int stage, DataChunk output, int count, int[] kept) {
+    startEvaluation(stage);
     countRowsIn(stage, count);
     int passing = evaluate(stage, output, count, kept);
     countRowsKept(stage, count, passing);
@@ -328,6 +439,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     if (dictionarySlots[stage] < 0) {
       throw new IllegalStateException("stage " + stage + " has no dictionary slot");
     }
+    startEvaluation(stage);
     return evaluate(stage, output, count, kept);
   }
 
@@ -375,6 +487,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
    */
   @Override
   public int filter(int stage, DataChunk output, int count, int[] kept, ServedParentRuns parents) {
+    startEvaluation(stage);
     countRowsIn(stage, count);
     int passing = 0;
     MeasuredStageTap<ScanPredicateStage> tap = taps[stage];
@@ -406,7 +519,7 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   private void countRowsIn(int stage, int count) {
-    if (stage == 0) {
+    if (positionOf[stage] == 0) {
       if (rowsIn > DECAY_ROWS) {
         rowsIn >>= 1;
         rowsKept >>= 1;
@@ -416,12 +529,80 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   private void countRowsKept(int stage, int count, int passing) {
-    if (passing == 0 || stage == evaluators.length - 1) {
+    if (passing == 0 || positionOf[stage] == evaluators.length - 1) {
       rowsKept += passing;
+    }
+    if (sharedOrder != null) {
+      countStage(stage, count, passing);
     }
     if (windows != null) {
       recordWindow(stage, count, passing);
     }
+  }
+
+  /** Ends the decode part of the timed stage: the scan decoded its slots and now evaluates it. */
+  private void startEvaluation(int stage) {
+    if (stage == timedStage) {
+      evaluationStart = System.nanoTime();
+    }
+  }
+
+  /** The measured order's counts of one stage, ending its timing when it is the timed one. */
+  private void countStage(int stage, int count, int passing) {
+    stageRows[stage] += count;
+    stageKept[stage] += passing;
+    if (stage == timedStage) {
+      long nanos = System.nanoTime() - evaluationStart;
+      if (faster(nanos, count, stageNanos[stage], stageTimedRows[stage])) {
+        stageNanos[stage] = nanos;
+        stageTimedRows[stage] = count;
+      }
+      addDecode(stage, evaluationStart - stageStart, count);
+      timedStage = -1;
+    }
+  }
+
+  /**
+   * Whether {@code nanos} over {@code rows} is the first sample or faster per row than the kept.
+   */
+  private static boolean faster(long nanos, int rows, long keptNanos, long keptRows) {
+    return rows > 0 && (keptRows == 0 || (double) nanos * keptRows < (double) keptNanos * rows);
+  }
+
+  /**
+   * Shares {@code nanos} of decoding equally among the slots {@code stage} reads that no stage
+   * before it in this batch's order read, the slots the scan decoded for it, keeping each slot's
+   * fastest share per row.
+   */
+  private void addDecode(int stage, long nanos, int count) {
+    int fresh = 0;
+    for (int slot = 0; slot < slotNanos.length; slot++) {
+      if (decodedFor(stage, slot)) {
+        fresh++;
+      }
+    }
+    if (fresh == 0) {
+      return;
+    }
+    long share = nanos / fresh;
+    for (int slot = 0; slot < slotNanos.length; slot++) {
+      if (decodedFor(stage, slot) && faster(share, count, slotNanos[slot], slotTimedRows[slot])) {
+        slotNanos[slot] = share;
+        slotTimedRows[slot] = count;
+      }
+    }
+  }
+
+  private boolean decodedFor(int stage, int slot) {
+    if (!sharedOrder.reads(stage, slot)) {
+      return false;
+    }
+    for (int position = 0; position < positionOf[stage]; position++) {
+      if (sharedOrder.reads(order[position], slot)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -496,6 +677,11 @@ public final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   public void close() {
     RuntimeException failure = null;
     parentChunk = null;
+    if (sharedOrder != null && stageRows != null) {
+      flushOrder();
+      sharedOrder = null;
+      profile.add(QueryProfile.Metric.PREDICATE_ORDER_CHANGES, profiledOperator, orderChanges);
+    }
     if (windows != null) {
       commitWindows();
     }

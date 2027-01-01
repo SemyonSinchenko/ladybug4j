@@ -505,6 +505,17 @@ public final class OptimizerContracts {
                 + " estimates attached to the final plan stay native's; preserves results"),
         implemented(
             "optimizer",
+            "EmptyListCosts",
+            "LBJ-optimizer-rule-empty-list-costs",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder, effective with DegreeMomentEstimates:"
+                + " join order costs an extension's input and output at the share of its input rows"
+                + " whose unflat lists from earlier extensions of the same bound node are not"
+                + " empty, each share the relationship statistics' active bound nodes over the"
+                + " bound tables' cardinality, multiplied as if independent; cardinalities and"
+                + " attached estimates are unchanged; preserves results"),
+        implemented(
+            "optimizer",
             "GreedyJoinOrderBound",
             "LBJ-optimizer-rule-greedy-join-order-bound",
             Set.of(),

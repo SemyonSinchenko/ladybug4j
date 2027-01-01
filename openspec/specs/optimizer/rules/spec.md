@@ -158,11 +158,15 @@ The optimizer SHALL push each filter down through filters, cross products and ex
 - **THEN** each plan has an `INNER` hash join on the carried value and `b.x` and no cross product, the rows equal those of the cross product with the filter, and `b.x = a.id * 10` across two disconnected patterns stays a filter above the cross product
 
 ### Requirement: Filters stay above a WITH projection
-By default filter pushdown MUST NOT move a filter from above a projection to below it. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
+By default filter pushdown MUST NOT move a filter from above a projection to below it; a pass-through `WITH` predicate the planner already planned with its match (planner requirement "Query-part planning over a previous plan") is not above the projection. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
 
-#### Scenario: Predicate over a plain carried value
+#### Scenario: Predicate over a computed carried value
+- **WHEN** `MATCH (a:Person) WITH a.ID * 2 AS id WHERE id = 2 RETURN id` is optimized with the default passes
+- **THEN** the filter `id = 2` stays directly above the first part's projection, and the scan of `a` carries no pushed predicate from it
+
+#### Scenario: Predicate the planner gave the match
 - **WHEN** `MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id` is optimized with the default passes
-- **THEN** the filter `id = 1` stays directly above the first part's projection, and the scan of `a` carries no pushed predicate from it
+- **THEN** the planner has planned `id = 1` with the match under "Query-part planning over a previous plan", so no filter sits above the projection and the scan of `a` carries the pushed predicate; no optimizer pass moved it
 
 #### Scenario: Substitution through a deterministic projection
 - **WHEN** the same query is optimized with a pass that substitutes projected expressions
@@ -211,11 +215,15 @@ A single-table node scan with a primary-key equality to a constant SHALL become 
 - **THEN** the scan and its filter stay, and the trace says why
 
 ### Requirement: Projection pushdown
-After the other pushdowns, the optimizer SHALL remove from scans and extensions every property no operator above uses, keeping internal IDs needed by joins, masks or results and what an expressions scan reads in its accumulate.
+After the other pushdowns, the optimizer SHALL remove from scans and extensions every property no operator above uses, keeping internal IDs needed by joins, masks or results and what an expressions scan reads in its accumulate. A projection below the plan's result projection (the first projection on each path from the root, and each branch of a union) SHALL drop each listed property, other than an internal ID, that no operator above it reads, so a `WITH *` or a `WITH` of whole nodes carries only what later clauses read, as a `WITH` listing them would.
 
 #### Scenario: Key property no longer read
 - **WHEN** a query is optimized with a primary-key scan of `post`
 - **THEN** the `post` scan no longer reads `post.ID`, and the interpreter reads fewer property values
+
+#### Scenario: WITH * carries only what later clauses read
+- **WHEN** each of the 30 benchmark queries is optimized with a `WITH *` before its `RETURN`, with the statistics of a seeded graph
+- **THEN** its join encoding and the properties its scans and extensions read equal the original's, no projection lists a property the original's projections do not, and it returns the original's rows
 
 ### Requirement: Limit pushdown
 When a literal limit sits above a distinct through projections, multiplicity reducers and accumulates only, the skip and limit SHALL be recorded on the distinct; when it sits above an inner hash join whose probe is a recursive extend and every source matches exactly one build row (build-to-probe SIP masks the input node, or the join was removed), skip plus limit SHALL be recorded on the extend. A lower limit caps at the upper skip plus limit. Limit operators remain; overflow records nothing.
@@ -906,7 +914,7 @@ The built-in opt-in rules `NotNullAndInequalityShares` and `SeedDegreeEstimates`
 - **THEN** the rows are equal
 
 ### Requirement: Degree-moment join-order estimates
-The built-in opt-in rule `DegreeMomentEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add the degree moments of every node table a statement binds, and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics, node domains and outer cardinalities and differs only as follows, where the correlation of two sets of slots of one node table is `nodes * sum of products / (sum of the first's degrees * sum of the second's)`. An extension whose bound node was reached by an extension in its input plan, or otherwise left by one there, SHALL multiply its rate by the correlation of that earlier extension's slots with its own departure slots. A hash join on one node key SHALL multiply native's output, and its candidate cost, by the correlation of the key's slots on the build and the probe side. A recursive extension between one node table SHALL estimate walks: per length `k` within its bounds the one-hop rate (the seed rate when `SeedDegreeEstimates` applies) times `r^(k - 1)`, `r` the arrival-weighted departure degree from the moments less one for both directions, plus one when the lower bound is 0, at most native's cap of the relationship count times the recursive pattern factor. Each correction SHALL be one when the node table has no moments, the key spans several node tables or a slot has no moments. Correlated-domain rectification and the cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
+The built-in opt-in rule `DegreeMomentEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add the degree moments of every node table a statement binds and the seed degrees of every pattern node of one node table that its match clause filters by equality conjuncts of a property and a literal (a string column with a string literal, or an `INT64` or `SERIAL` column with an integer literal), when that table has at most 2^20 rows and the conjuncts match between 1 and 64 visible nodes: their count and their summed degree per stored direction of each relationship group of the table. It SHALL also make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics, node domains and outer cardinalities and differs only as follows, where the correlation of two sets of slots of one node table is `nodes * sum of products / (sum of the first's degrees * sum of the second's)`. An extension whose bound node was reached by an extension in its input plan, or otherwise left by one there, SHALL multiply its rate by the correlation of that earlier extension's slots with its own departure slots. A hash join on one node key SHALL multiply native's output, and its candidate cost, by the correlation of the key's slots on the build and the probe side. Planning SHALL keep the flatten of an extension's bound group, so the extension starts from, and is charged, the rows of every group flattened below it, and a flat bound group carries no multiplier of its own. An extension from a seeded node below filters that apply all of the seed's conjuncts SHALL take the seed's summed degree of its slots over its node count as its rate, without the arrival correlation. A filter directly over a full node scan SHALL add the scan's domain, the rows the filter reads, to the cost, unless one of its conjuncts equates a property of the scanned node to a literal or parameter and that property is the primary key with a usable index or has a usable secondary index, so that filter pushdown turns the scan into an index seek; an inner hash join whose build holds a filter or an index scan, or whose probe cardinality over `SIP_RATIO` exceeds the build's, SHALL deduct from each such filtered scan of a key node on its probe side what exceeds the build's flat key tuples, the rows a build-to-probe mask leaves it. The cardinalities the lookup-join gate compares SHALL be estimated without the kept flattens. A recursive extension between one node table SHALL estimate walks: per length `k` within its bounds the one-hop rate (the seed rate when `SeedDegreeEstimates` applies) times `r^(k - 1)`, `r` the arrival-weighted departure degree from the moments less one for both directions, plus one when the lower bound is 0, at most native's cap of the relationship count times the recursive pattern factor. Each correction SHALL be one when the node table has no moments, the key spans several node tables or a slot has no moments. Correlated-domain rectification and the cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
 
 #### Scenario: Hand-checked corrections
 - **WHEN** a two-hop `knows` chain, every enumerated plan of `MATCH (p:Person)-[:knows]->(q:Person)<-[:commentHasCreator]-(c:Comment)` and `knows` recursive extensions from 1,000 scanned persons are estimated with fixed statistics (5,000 `knows` rows over 1,000 persons, slot sums 5,000, `knows` backward-forward correlation 2, backward-creator correlation 3) with and without the correction
@@ -923,6 +931,18 @@ The built-in opt-in rule `DegreeMomentEstimates`, placed before `JoinOrder` and 
 #### Scenario: Same rows with and without the correction
 - **WHEN** two-hop patterns with filters, a tag fan-out and seeded and filtered recursive extensions run over an in-memory graph with and without the rule, the rule reading the graph's exact moments
 - **THEN** the rows are equal
+
+#### Scenario: Planning charges an extension the rows of its flattened bound group
+- **WHEN** the chain `E(c)E(q)S(p)` of `MATCH (p:Person)-[:knows]->(q:Person)<-[:commentHasCreator]-(c:Comment)` is estimated with the fixed statistics natively and corrected, and its cardinality is read through the native and the batch-and-byte cost models over the corrected estimator
+- **THEN** it costs 12,000 natively, each extension kept at the 1,000 scanned persons, and 86,000 corrected (6,000 for the first extension, then 5,000 plus 5,000 friends times 5 times the backward-creator correlation 3), its cardinality is 1,000 and 5,000, and both cost models give the lookup-join gate 1,000
+
+#### Scenario: A filtered scan costs its table unless a build masks it
+- **WHEN** the plans of `MATCH (p:Person)-[:hasInterest]->(t:Tag) WHERE p.firstName = 'Ann' AND t.name = 'x' RETURN p.ID` that build and that probe the filtered person scan are costed natively and corrected over 1,000 persons, 300 tags and 2,000 interests
+- **THEN** the corrected cost of the plan building the person scan is native's plus 1,300, both scanned tables, and that of the plan probing it is native's plus 306, the tag table and the build's 6 key tuples, and with `p.ID = 7` instead of the first-name filter the plan building the persons costs native's plus 300, the primary-key seek uncharged
+
+#### Scenario: Seed degrees of an equality filter
+- **WHEN** a statement filtering persons by their most common first name and extending them by `knows` is prepared over the optimizer fixture database with and without the rule
+- **THEN** with the rule its statistics hold one seed, for that pattern node, whose node count and summed forward `knows` degree equal the counts the database returns for that name, and without the rule they hold none
 
 ### Requirement: Closure-sample join-order estimates
 The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add a sampled count for every cycle shape of a statement (a simple cycle of at most six directed, non-recursive relationships of one relationship group each over nodes of one table each, keyed by its node tables, relationship groups and directions up to rotation and reflection), and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics and differs only as follows, where a cycle's closure ratio is its count over its independence estimate (the product of its relationship row counts over the product of its node cardinalities). A hash join on several node keys SHALL multiply native's output, and its candidate cost, by the closure ratio of each cycle it closes, the cycle of key `j` being the shortest path from the first key to key `j` through the probe side's extensions and back through the build side's; a cycle without a count contributes one. An intersect whose closing cycles all have counts SHALL estimate the probe times the product of its build rates, a build's rate being its rows over the domain of its key, where under planning estimates a build's rows are its cardinality times the multiplier of the intersected node's group (an extension keeps its input cardinality there and carries its rate in that multiplier), over the intersected node's domain to the power of the build count less one, times their closure ratios, at most the probe times its smallest build rate; otherwise it SHALL keep native's estimate. The cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
@@ -972,6 +992,25 @@ The built-in opt-in rule `NegatedEdgeDensity`, placed before `JoinOrder` and off
 
 #### Scenario: Same rows with and without the rule
 - **WHEN** negated edges between friends of friends, between a friend's and a person's interests, and between filtered friends run over an in-memory graph without the rule, with it, and with it and `DegreeMomentEstimates`, with 1 and 4 workers
+- **THEN** the rows are equal and not empty
+
+### Requirement: Empty-list extension costs
+The built-in opt-in rule `EmptyListCosts`, placed before `JoinOrder` and off by default, SHALL change no plan itself and, together with `DegreeMomentEstimates`, SHALL make the join-order step charge an extension's input and output term only at the share of its input rows that reach it. That share SHALL be the product, over every earlier extension of the same bound node in the chain of extensions and flattens below it whose neighbour's group is still unflat in its input, of the share of the bound node's tables' rows with a relationship in that extension's directions: the relationship statistics' active bound nodes summed over its groups and stored directions, over the bound tables' summed cardinality, at most one, and one where a statistic is missing. Cardinalities and the estimates attached to the final plan SHALL stay unchanged; without `DegreeMomentEstimates` the rule SHALL change no cost. The join-order trace SHALL say that join order costs extensions by the rows whose earlier lists are not empty. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules` (`EmptyListCosts`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: An extension after an often empty list is charged for the live rows
+- **WHEN** both orders of a person's friends and comments are costed over 1,000 persons with 5,000 `knows` (every person with a friend) and 5,000 comments by 100 persons, with degree moments, with and without the rule
+- **THEN** without the rule both cost 12,000; with it friends after comments cost 6,600 and comments after friends 12,000, and the cardinalities are equal
+
+#### Scenario: Without moments costs stay native
+- **WHEN** the same plan is costed natively with and without the rule, and the query is optimized with the default rules with and without the rule
+- **THEN** the costs are equal and the plans are equal
+
+#### Scenario: The extension that most often finds nothing goes first
+- **WHEN** a person's friends and comments grouped by the person's name are optimized over the same statistics with `DegreeMomentEstimates`, and with it and `EmptyListCosts`
+- **THEN** the first plan extends to friends before comments, the second to comments before friends, and its trace names the rule
+
+#### Scenario: Same rows with and without the rule
+- **WHEN** star patterns over an in-memory graph run with native passes and with `DegreeMomentEstimates` and `EmptyListCosts`, with 2 workers
 - **THEN** the rows are equal and not empty
 
 ### Requirement: Greedy join-order bound rule

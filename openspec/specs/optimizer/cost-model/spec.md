@@ -41,7 +41,7 @@ When statistics are missing or tagged with a different snapshot, the optimizer S
 - **THEN** the result equals the result without statistics, and the trace reports stale statistics
 
 ### Requirement: Cardinality estimation
-The default estimator SHALL follow the native `v0.22.1` estimator: node-domain scans, one-row primary-key scans, equality selectivity `1/NDV` or `0.01`, range selectivity under "Range selectivity", other predicates `0.1`, extension rates from degree statistics, node-ID hash-join and intersection formulas, flattening by group multiplier, and aggregate key domains. Planning estimates SHALL cap a constant `LIMIT k`, plain or top-k, at the smaller of its child's estimate and `k` (at least one); final-plan estimates SHALL be `k`. The planning cap departs from native, whose planning keeps the child's cardinality. Estimates SHALL be deterministic and saturate; the fixture manifest records every case that departs from native.
+The default estimator SHALL follow the native `v0.22.1` estimator: node-domain scans, one-row primary-key scans, equality selectivity `1/NDV` or `0.01` (the `NDV` of the left operand, or of the right one when the left is a literal or parameter, so `'x' = n.p` is priced as `n.p = 'x'`; native reads the left operand only, and this departure applies to no query of the fixture manifest), range selectivity under "Range selectivity", other predicates `0.1`, extension rates from degree statistics, node-ID hash-join and intersection formulas, flattening by group multiplier, and aggregate key domains. Planning estimates SHALL cap a constant `LIMIT k`, plain or top-k, at the smaller of its child's estimate and `k` (at least one); final-plan estimates SHALL be `k`. The planning cap departs from native, whose planning keeps the child's cardinality. Estimates SHALL be deterministic and saturate; the fixture manifest records every case that departs from native.
 
 #### Scenario: Estimates agree with the fixture
 - **WHEN** the optimizer estimates the queries listed in the optimizer fixture manifest against the fixture database
@@ -58,6 +58,10 @@ The default estimator SHALL follow the native `v0.22.1` estimator: node-domain s
 #### Scenario: Planning caps a limit
 - **WHEN** a plan with `ORDER BY … SKIP 3 LIMIT 7` over a 300,000-row cross product, and one with `LIMIT 7` over a two-row aggregate, are estimated in planning and final mode
 - **THEN** the first limit's estimate is 7 in both modes, and the second's is 2 in planning mode and 7 in the final plan
+
+#### Scenario: A literal-first comparison is priced as written property first
+- **WHEN** each of the 30 benchmark queries whose text has a property equality with a literal is optimized with that equality written literal first, with the statistics of a seeded graph
+- **THEN** its join encoding equals the original's and it returns the original's rows
 
 ### Requirement: Range selectivity
 An ordered comparison of a single-label property with a folded literal of a type with persisted statistics (possibly through binder-inserted casts, either operand order) SHALL use the fraction of the column's persisted range `[min, max]` on the satisfying side, clamped to `[0, 1]`, at least one row; a timestamp literal is converted to the column's physical unit. A parameter, non-literal, missing range or `INTERVAL` property SHALL use `0.1` and read no range.

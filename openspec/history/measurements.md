@@ -3164,6 +3164,21 @@ AWS c7i.4xlarge host C, cpuidle C1E/C6 off; base = `ee405bb9` (411-17, 444). Col
 | LSQB SF1, head / base (twin) | 0.999 (0.987) | |
 | LDBC SF1, head / base, 1 round | 1.004 | |
 
+### 411-9 — measured order of scan predicates (2026-12-31)
+
+Gate g9: AWS c7i.4xlarge host C, cpuidle C1E/C6 off, 4 rounds, warm windows 10-12 s warm-up and 3-4 s measure; base = `f8709fc5`, head = the first version of 411-9 (decode charged to the first stage, every timed call kept), twin = head. Geomean head/base; head/twin at 1 worker. The archived version (decode per column, fastest timed call per window) was not gated.
+
+| Workload (queries) | adaptive t1 | interpreted t1 | adaptive t8 | head/twin |
+|---|---|---|---|---|
+| types-medium `*-expr` (8) | 0.992 | 0.994 | 0.990 | 0.999 |
+| scenario-medium (6) | 0.935 | 0.907 | 0.922 | 1.016 |
+| temporal-medium (8) | 0.964 | 0.959 | 0.955 | 1.001 |
+| LDBC SF1 q20 (1) | 1.006 | 0.996 | 1.014 | 1.003 |
+
+Per query: scenario hub-sparse-1e-1-d16 0.67-0.75, temporal a11_sparse_amount_1pct 0.84-0.87 and a14_sparse_two_hop_0p1pct 0.82-0.87, aml-relay 0.93-0.94, dt-expr 0.96, i64-expr 0.93-0.99; u64-expr 1.019 / 1.017 / 1.045 (twin 1.000, never switches; draft 501); hub-sparse-1e-3-d16 noisy (twin 1.10).
+
+Audit 2 (laptop, 1 worker, 2 forks, forced / planned warm median, interpreted / adaptive, indicative): hub-sparse-1e-1-d16 selective predicate first 0.661 / 0.662; node-bool reversed 0.948 / 0.840; i8-expr modulo last 0.891 / 0.959; i64-expr modulo last 0.835 / 0.986; dt-expr `<>` last 0.972 / 0.905; u64-expr modulo first 1.060 / 1.046; edge-aml-math arithmetic first 1.142 / 1.102; temporal b01_relay_pair_ctl filters reversed 0.992 / 1.032.
+
 ### 409 — masked correlated domains (2026-12-31)
 
 Not a gate. These are the only timings behind turning the rule on by default; neither the 405 corpus nor AWS was run.
@@ -3279,3 +3294,47 @@ engine paths allocate nothing.
 
 Before `Int128Math.writeUnsignedWord` counted digits by a power-of-ten table and wrote two digits
 per division, `DECIMAL` long measured 215 µs (slower than `BigDecimal`). A kernel smoke on one host; no query measured.
+
+### 493 — degree moments with row costs, seed degrees and scan charges (2026-12-31)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, LDBC SNB SF1 (`ldbc-snb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms), unordered checksums equal in every cell. Ratios to the default rules of the same session; noise twin at 8 workers. Queries: those whose SF1 plan `DegreeMomentEstimates` changes. Plan `gate-493-moments-row-costs` on the tree before the index-seek exemption; plan `gate-493-ldbc-after-index-seek-fix` after it (the exemption changed 8 LDBC regression plans and no shape, LSQB or temporal plan).
+
+| Query | workers | default | noise twin | moments |
+|---|---|---|---|---|
+| shape ic12 | 1 / 8 | 144.6 / 135.6 | - / 0.99 | 0.54 / 0.47 |
+| shape ic03 | 1 / 8 | 377.2 / 58.6 | - / 1.01 | 0.38 / 0.38 |
+| shape ic04 | 1 / 8 | 67.8 / 28.3 | - / 1.00 | 0.45 / 0.55 |
+| shape ic05 | 1 / 8 | 1,710.9 / 246.1 | - / 0.99 | 0.37 / 0.48 |
+| shape ic06 | 1 / 8 | 1,849.8 / 322.5 | - / 0.98 | 0.61 / 0.63 |
+| shape ic09 | 1 / 8 | 265.2 / 87.7 | - / 0.91 | 1.19 / 0.75 |
+| shape bi06 | 1 / 8 | 776.1 / 111.2 | - / 1.00 | 0.68 / 0.72 |
+| q27, before the exemption | 1 / 8 | 0.3 / 0.3 | - / 1.01 | 5.03 / 5.00 |
+| q27 | 1 / 8 | 0.2 / 0.2 | - / 0.98 | 0.87 / 0.86 |
+| q07 | 1 / 8 | 0.5 / 0.5 | - / 1.00 | 0.23 / 0.22 |
+| q01 | 1 / 8 | 0.2 / 0.2 | - / 0.99 | 0.57 / 0.61 |
+| q26 | 1 / 8 | 0.2 / 0.2 | - / 1.00 | 0.58 / 0.58 |
+| q23 | 1 / 8 | 0.2 / 0.2 | - / 1.02 | 0.73 / 0.72 |
+| q21 | 1 / 8 | 0.1 / 0.1 | - / 1.00 | 1.03 / 1.04 |
+
+Before this change the 2026-12-31 rerun of the moments gate had ic12 at 2.49 / 2.68. LSQB q3, q4 and q8 were not gated (quick timing, one process, 8 workers: 1.46, 1.83, 1.75, plans unchanged by this change; draft 494).
+
+### 494 — empty-list extension costs under degree moments (2027-01-01)
+
+Plan `gate-494-empty-list-costs` (AWS c7i.4xlarge, C1E and C6 off, LSQB SF1 and LDBC SF1 shapes,
+adaptive, 4 rounds interleaved, warm medians, checksums equal in every cell, noise twin of the
+moments cell 1.00 on every query). Ratios are moments + `EmptyListCosts` over moments alone:
+
+| Query | 1 worker | 8 workers | 8 workers vs default (moments / with rule) |
+|---|---|---|---|
+| lsqb-q2 | 2,309 -> 2,093 ms, 0.91 | 351 -> 325 ms, 0.93 | 0.95 / 0.88 |
+| lsqb-q4 | 331 -> 124 ms, 0.37 | 45.6 -> 16.8 ms, 0.37 | 1.88 / 0.69 |
+| lsqb-q8 | 13,912 -> 13,849 ms, 1.00 | 2,357 -> 2,325 ms, 0.99 | 1.70 / 1.68 |
+| bi05 | 40.7 -> 24.8 ms, 0.61 | 7.6 -> 5.5 ms, 0.73 | 0.99 / 0.71 |
+| bi06 | 534 -> 779 ms, 1.46 | 81.0 -> 112 ms, 1.38 | 0.72 / 1.00 |
+
+Scope: the five queries whose plans the rule changes in the repository's LSQB and LDBC workloads
+(screened at LSQB SF1 and LDBC SF0.1 on the laptop), one host, 1 and 8 workers. The rule pays where
+an often-empty list sits among unflat extensions of one flat node (q4, bi05) and loses where the
+discount tips a join shape (bi06). Reopen with a joint non-empty statistic (pairs of directions) or
+a cost model that prices bi06's Post-first probe; then the rule may fold into
+`DegreeMomentEstimates`.
