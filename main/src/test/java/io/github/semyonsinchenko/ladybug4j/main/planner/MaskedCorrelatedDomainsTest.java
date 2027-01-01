@@ -30,16 +30,23 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(300)
 class MaskedCorrelatedDomainsTest {
 
+  /**
+   * The default rules without {@code MergePassThroughMatches}, which would plan the pass-through
+   * {@code WITH} of {@link #TWO_HOPS} as one clause and leave no correlated clause to test.
+   */
+  private static final OptimizerRules DEFAULTS =
+      OptimizerRules.none().withOptOut("MergePassThroughMatches");
+
   /** Native's cap on every correlated clause: the rule switched off. */
   private static final PassSequence CAPPED =
-      OptimizerRules.none().withOptOut("MaskedCorrelatedDomains").sequence();
+      DEFAULTS.withOptOut("MaskedCorrelatedDomains").sequence();
 
   private static final PassSequence UNCAPPED =
-      OptimizerRules.none()
+      DEFAULTS
           .withOptOut("MaskedCorrelatedDomains")
           .withOptIn("UncappedCorrelatedDomains")
           .sequence();
-  private static final PassSequence MASKED = OptimizerRules.none().sequence();
+  private static final PassSequence MASKED = DEFAULTS.sequence();
 
   /** A person by key, then two hops of friends: the plan before is one row. */
   private static final String TWO_HOPS =
@@ -160,10 +167,7 @@ class MaskedCorrelatedDomainsTest {
     BoundStatement statement = PlannerFixtures.bind(TWO_HOPS);
     OptimizedPlan plan =
         Optimizer.optimize(
-            statement,
-            Optional.of(snbScale()),
-            TestStatistics.SNAPSHOT,
-            OptimizerRules.none().sequence());
+            statement, Optional.of(snbScale()), TestStatistics.SNAPSHOT, DEFAULTS.sequence());
     assertTrue(
         plan.trace().entries().stream()
             .flatMap(entry -> entry.reasons().stream())
@@ -173,7 +177,7 @@ class MaskedCorrelatedDomainsTest {
   @Test
   void uncappedDomainsSwitchedOnTakePrecedence() {
     BoundStatement statement = PlannerFixtures.bind(TWO_HOPS);
-    PassSequence both = OptimizerRules.none().withOptIn("UncappedCorrelatedDomains").sequence();
+    PassSequence both = DEFAULTS.withOptIn("UncappedCorrelatedDomains").sequence();
     assertEquals(
         plans(TWO_HOPS, snbScale()).uncapped(),
         Optimizer.optimize(statement, Optional.of(snbScale()), TestStatistics.SNAPSHOT, both)

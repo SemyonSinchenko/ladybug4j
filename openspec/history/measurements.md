@@ -3482,3 +3482,34 @@ LSQB q8 (SF1), join-order trace estimates against exact counts: `tag1<-message<-
 chain 2,580,332-2,793,043 / 15,276,319; with `tag1.TagId <> tag2.TagId` (true share 0.905) and
 `NOT (comment)-[:Message_hasTag_Tag]->(tag1)` (true share 0.50) 26,845-27,930 / 6,907,213.
 
+### 516 — pass-through match merging screen (2027-01-01)
+
+Laptop, LDBC SF0.1 and LSQB SF1 databases, one run per text, plans compared as explain text, rule
+`MergePassThroughMatches` against the same tree without it.
+
+| Texts | Under the rule |
+|---|---|
+| LDBC queries, 14 `WITH *` split variants (q01, q03, q07, q10, q16-q19, q22, q24, q26-q28, q30) | plan equals the original's, rows equal |
+| LDBC shapes: bi04 and ic13 `WITH *` splits, bi07 chain split before its optional legs | plan equals the original's, rows equal |
+| LSQB q2 and q4 `WITH *` splits | plan equals the original's, rows equal |
+| Unmodified LDBC (30), LDBC shapes (21), LSQB (9) | no plan changes |
+
+The split variants' cost without the rule is in "407 — GOpt audit screens".
+
+
+### 517 — label-pruned nodes, single-label removal screen (2027-01-01)
+
+Laptop, LDBC SF0.1 database, the LDBC queries and shapes with one labelled node's label removed
+(135 variants), one run for plan shapes, 12 runs (median of the last 5, against the labelled
+original) for the residuals; rows equal the original's except bi01 without `c`'s label.
+
+| Tree | Variants planning differently |
+|---|---|
+| before (407) | 78 |
+| estimator prices pruned tables only | 39 |
+| plus property infos and references narrowed | 17 |
+| final (ID and properties narrowed, references republished, fixpoint, recursive endpoints) | 16 |
+
+Residuals (all count the unlabelled variable's key): q22 1.79, q14 1.66, q12 1.58, q13 1.43, q19
+1.39, q28 1.38, q11 1.35, q26 1.28, q18 1.24, q16 1.18, q24 0.87, q27 0.85, q29 0.84, q20 0.74, q25
+0.68, q15 0.42. No unmodified LDBC (30), shapes (21) or LSQB (9) text changes plan.

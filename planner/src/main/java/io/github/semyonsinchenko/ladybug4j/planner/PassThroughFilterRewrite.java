@@ -146,7 +146,7 @@ final class PassThroughFilterRewrite {
    * declared error-free over such children, {@code CASE} over such children, and subqueries whose
    * own predicate is such.
    */
-  private static boolean cannotRaise(BoundExpression expression) {
+  static boolean cannotRaise(BoundExpression expression) {
     return switch (expression) {
       case BoundExpression.NodeExpression _,
           BoundExpression.RelExpression _,
@@ -195,7 +195,7 @@ final class PassThroughFilterRewrite {
     return false;
   }
 
-  private static Optional<BoundExpression> and(List<BoundExpression> conjuncts) {
+  static Optional<BoundExpression> and(List<BoundExpression> conjuncts) {
     if (conjuncts.isEmpty()) {
       return Optional.empty();
     }

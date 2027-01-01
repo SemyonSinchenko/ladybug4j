@@ -79,7 +79,7 @@ String literals SHALL be encoded once into immutable UTF-8 constants with their 
 - **THEN** both columns are typed `INTERVAL` constants holding (0, 1, 0) and (0, 0, 7200000000), and no row is evaluated to produce them
 
 ### Requirement: Node and relationship pattern binding
-Labels and types SHALL resolve case-insensitively to table identities, sorted by table ID; no label binds every node table, several bind their union, and no type binds every relationship table. A relationship SHALL record source and destination by arrow direction (`<-` makes the right node the source). An unknown name or a table of the wrong kind MUST fail with a binder error naming it, with its span. Undirected patterns MUST be rejected unless the storage-direction rule permits them. A bound node SHALL publish its internal ID with one table info per table its labels name, in table order, and its properties with only the infos of those tables (the property set stays the one of its creation, as native's): a node first written without labels and labelled at a later mention is estimated and read as one labelled at its first mention, not over every node table. Label pruning, which does not depend on pattern order, leaves the infos as created.
+Labels and types SHALL resolve case-insensitively to table identities, sorted by table ID; no label binds every node table, several bind their union, and no type binds every relationship table. A relationship SHALL record source and destination by arrow direction (`<-` makes the right node the source). An unknown name or a table of the wrong kind MUST fail with a binder error naming it, with its span. Undirected patterns MUST be rejected unless the storage-direction rule permits them. A bound node SHALL publish its internal ID with one table info per table it binds, in table order: the tables its labels name, narrowed by label pruning. Its properties SHALL carry only the infos of those tables (the property set stays the one of its creation, as native's), and every property reference in the statement (predicates, projections, later clauses) SHALL carry the same infos as the node's property: a node first written without labels and labelled at a later mention is estimated and read as one labelled at its first mention, and a node that label pruning narrows is estimated, counted and read over the tables it binds, not over every table its labels name. A node pruned to no table keeps the infos of its creation. Native keeps a node's creation-time property infos and its binder-time rewrites (such as counting a primary key as the internal ID) through label pruning; Ladybug4j diverges only in these infos.
 
 #### Scenario: Labelled node
 - **WHEN** `MATCH (p:person) RETURN p.ID` is bound against a catalog with a `Person` node table
@@ -104,6 +104,14 @@ Labels and types SHALL resolve case-insensitively to table identities, sorted by
 #### Scenario: Pattern order does not change the plan
 - **WHEN** each benchmark query with comma-separated patterns in its first `MATCH` is optimized with those patterns reversed, with the statistics of a seeded graph
 - **THEN** it returns the original's rows, and its join encoding equals the original's except for the queries a committed list names as still order-sensitive; a listed query whose encodings agree fails the test
+
+#### Scenario: Label pruning narrows the node's ID and every read of its properties
+- **WHEN** `MATCH (l:Place)<-[:personIsLocatedIn]-(p:Person)<-[:postHasCreator]-(post) WHERE post.content CONTAINS 'x' RETURN post.creationDate` is bound
+- **THEN** `post` binds `Post`, its internal ID has one info, for `Post`, and the predicate's `post.content` and the returned `post.creationDate` each have only `Post`'s info
+
+#### Scenario: A node pruned to no table keeps its infos
+- **WHEN** `MATCH (a:Tag)-[:knows]->(b) RETURN b.ID` is bound
+- **THEN** `a` binds no table and its internal ID keeps its one `Tag` info
 
 ### Requirement: Named path variables
 A path name SHALL bind a new variable: a name already in scope, from an earlier clause, a `WITH`, or an earlier pattern of the same clause, MUST fail with the binder error `Variable <name> already exists.` with the pattern's span, as openCypher's VariableAlreadyBound; native `v0.22.1` silently keeps the earlier binding. A named path of one node SHALL be a path with no relationships, so every path function accepts it.
@@ -189,7 +197,7 @@ Consecutive `MATCH` clauses SHALL merge into one only when every reading clause 
 - **THEN** the first part holds one merged `MATCH`, and the final part holds the one `OPTIONAL_MATCH`
 
 ### Requirement: Post-binding rewrites
-After binding, label pruning by relationship connectivity (a pattern left with no tables plans to an empty result) and `ANY`-to-`STRING` resolution of projected untyped `NULL` SHALL run. Label pruning SHALL skip `OPTIONAL_MATCH` clauses. Every node and relationship reference reachable from the bound statement MUST carry the final pattern state.
+After binding, label pruning by relationship connectivity (a pattern left with no tables plans to an empty result) and `ANY`-to-`STRING` resolution of projected untyped `NULL` SHALL run. Label pruning SHALL skip `OPTIONAL_MATCH` clauses. It SHALL repeat native's pass (each node keeps the tables its relationships connect to, then each relationship keeps the groups connecting its endpoints' tables) until nothing changes, where native runs it once. It SHALL narrow the endpoints of a recursive relationship whose lower bound is at least 1 to the tables its groups start or end at (both for an undirected one) and leave those of a lower bound of 0 and the recursive relationship's own groups unchanged; native skips recursive relationships. Rows are unchanged: no row binds a table that none of the remaining groups reaches. Every node and relationship reference reachable from the bound statement MUST carry the final pattern state.
 
 #### Scenario: Final pattern state
 - **WHEN** a bound regression statement is audited
@@ -198,6 +206,18 @@ After binding, label pruning by relationship connectivity (a pattern left with n
 #### Scenario: Optional clause keeps its labels
 - **WHEN** an `OPTIONAL MATCH` pattern names a node label set that label pruning would narrow in a `MATCH`
 - **THEN** the optional clause's nodes keep every bound table
+
+#### Scenario: Pruning repeats until nothing changes
+- **WHEN** `MATCH (a:Person)-[r]->(x) RETURN count(*)` is bound over the benchmark catalog
+- **THEN** `x` binds exactly `Person`, `Tag`, `Comment`, `Post`, `Organisation` and `Place`, the destinations of the relationship groups that start at `Person`
+
+#### Scenario: A walk of at least one step prunes its endpoints
+- **WHEN** `MATCH (a:Person)-[:knows*1..3]-(f) RETURN f.ID`, `MATCH (a:Person)-[:knows*0..3]-(f) RETURN f.ID` and `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows*1..3]-(f) RETURN f.ID` are bound
+- **THEN** the first `f` binds `Person` only, and the others' `f` every node table
+
+#### Scenario: A pruned node plans as the labelled one
+- **WHEN** `MATCH (l:Place)<-[:personIsLocatedIn]-(p:Person)<-[:postHasCreator]-(post) WHERE l.name = 'Mumbai' AND post.content CONTAINS 'Copernicus' RETURN count(*)` and `MATCH (p:Person {ID: 933})-[:knows*1..3]-(f) WHERE f.firstName = 'John' RETURN f.lastName` are optimized with fixed statistics, and again with `post:Post` and `f:Person`
+- **THEN** each plan equals the plan of its labelled form
 
 ### Requirement: Nullability rules
 Nullability SHALL never change typing. Properties and null literals are nullable; pattern internal IDs, non-null literals, null tests, `COUNT`, `COUNT_STAR` and subqueries are not; comparisons, `CONTAINS`, `TO_DATE`, Boolean operators and arithmetic are nullable when an input is; a `CASE` when any THEN or the ELSE is nullable or the ELSE is missing. A node or relationship first bound by an `OPTIONAL_MATCH`, its value and its internal ID SHALL be nullable in every later clause and part.

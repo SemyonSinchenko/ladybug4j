@@ -33,8 +33,9 @@ sources are not kept in the tree.
   enumeration budgets.
 - Retention past the exact level (`MAX_LEVEL_TO_PLAN_EXACTLY`): keep candidates by cost, then the
   same criterion.
-- ic12's reversed estimates (4 against 1 rows) moved to draft
-  `517-perf-execution-planner-optimizer-price-label-pruned-nodes-by-their-tables` (2027-01-01).
+- ic12's reversed estimates (4 against 1 rows): moved to change 517 and returned, since all of
+  ic12's nodes are labelled and pricing label-pruned nodes by their tables (517) leaves the
+  reversed text planning differently (laptop, SF0.1, 2027-01-01).
 - Gate on AWS: LSQB and LDBC plans that change, against the current default.
 
 ## Impact

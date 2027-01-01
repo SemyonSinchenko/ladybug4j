@@ -144,7 +144,6 @@ final class GraphPatternBinder {
             }
           }
         }
-        node.labelledEntries = List.copyOf(node.entries);
         state.scope.refresh(node.snapshot());
       }
     } else {

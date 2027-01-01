@@ -48,6 +48,7 @@ public final class OptimizerRules {
           new MaskedClosingBuilds(),
           new ToOneExtensions(),
           new ToOneExtensionCosts(),
+          new MergePassThroughMatches(),
           new UnrollShortWalks(),
           new CorrelatedKeyMasks(),
           new MultiTableRelCounts());
@@ -60,6 +61,7 @@ public final class OptimizerRules {
           "TopKBoundaryFlatten",
           "MaskedCorrelatedDomains",
           "MaskedClosingBuilds",
+          "MergePassThroughMatches",
           "UnrollShortWalks",
           "CorrelatedKeyMasks",
           "MultiTableRelCounts");
