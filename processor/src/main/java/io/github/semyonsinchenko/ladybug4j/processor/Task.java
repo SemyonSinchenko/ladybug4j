@@ -240,7 +240,7 @@ public final class Task {
   private int planJoinPasses(boolean iterativeSink) {
     boolean repeatable = !iterativeSink && pipeline.source().repeatableSource();
     int sinkWorkers =
-        pipeline.sink().spillable() && context.memoryPlan() != null
+        pipeline.sink().spillable(context.options()) && context.memoryPlan() != null
             ? context.options().maxThreads()
             : 0;
     try {
@@ -254,7 +254,7 @@ public final class Task {
 
   /** Waits for the minimum of a spillable sink's consumers before a pass's workers start. */
   private void startSpillableSink(int workers) {
-    if (pipeline.sink().spillable() && context.memoryPlan() != null) {
+    if (pipeline.sink().spillable(context.options()) && context.memoryPlan() != null) {
       try {
         context.memoryPlan().pipelineStarting(workers);
       } catch (RuntimeException | Error failure) {

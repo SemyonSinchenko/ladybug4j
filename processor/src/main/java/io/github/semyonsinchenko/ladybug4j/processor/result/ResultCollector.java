@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.internal.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionTimeoutException;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
@@ -377,7 +378,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
    * union scan, which reads resident tables only.
    */
   @Override
-  public boolean spillable() {
+  public boolean spillable(ExecutionOptions options) {
     return !root && !unionArm;
   }
 
@@ -443,7 +444,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
     Shared(ExecutionContext context) {
       this.context = context;
-      this.spill = spillable() ? OperatorSpill.of(context, id, "accumulate") : null;
+      this.spill =
+          spillable(context.options()) ? OperatorSpill.of(context, id, "accumulate") : null;
       this.tables = new AtomicReferenceArray<>(context.workerSlots());
       this.runs = new AtomicReferenceArray<>(context.workerSlots());
     }

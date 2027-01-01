@@ -3547,3 +3547,32 @@ LSQB q8 (SF1), join-order trace estimates against exact counts: `tag1<-message<-
 2,580,332-2,684,582 / 8,694,715; `message<-comment->tag2` 2,580,332-2,684,582 / 3,148,317; the
 chain 2,580,332-2,793,043 / 15,276,319; with `tag1.TagId <> tag2.TagId` (true share 0.905) and
 `NOT (comment)-[:Message_hasTag_Tag]->(tag1)` (true share 0.50) 26,845-27,930 / 6,907,213.
+
+### 436 — large top-k under a spill directory (2027-01-01)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, idle states not changed,
+default workers (12 used), LDBC SNB SF0.1, spill directory configured, plan cache off. Per cell 4
+JVM launches of 5 runs each; the value is the median over launches of each launch's median, ms;
+before is the same tree with `topKSpills` false (the old behaviour), twin a second run of after.
+so1: `MATCH (a:Person)-[:knows]-(b:Person)-[:knows]-(c:Person)` (1,602,774 rows) returning two
+names and three ids, `ORDER BY` all five `SKIP 801387 LIMIT 10`; so2: three columns, ids first,
+descending, `SKIP 1200000 LIMIT 10`; so1 full: so1 with `SKIP 1602764` and no limit (a full sort);
+small: 20 latest comments. Every cell returned the same rows as the others of its query.
+
+| query | query limit | before | after | twin | after: spilled runs, high water |
+|---|---|---|---|---|---|
+| so1 | 4 GiB | 454 | 1,192 | 1,177 | 0, 515 MiB (before 733 MiB) |
+| so1 | 256 MiB | memory limit | 1,348 | 1,257 | 0, 242 MiB |
+| so1 | 128 MiB | memory limit | 1,580 | 1,574 | 49, 128 MiB |
+| so2 | 4 GiB | 350 | 797 | 747 | 0, 352 MiB (before 573 MiB) |
+| so2 | 256 MiB | memory limit | 899 | 933 | 0, 195 MiB |
+| so2 | 128 MiB | memory limit | 1,170 | 1,071 | 31, 128 MiB |
+| so1 full | 4 GiB | 1,463 | 1,411 | 1,364 | 0 |
+| so1 full | 128 MiB | 2,240 | 2,168 | 2,098 | 49 |
+| small | 4 GiB / 128 MiB | 26 / 19 | 17 / 23 | 19 / 19 | 0 |
+
+JFR on the laptop (so1, 4 GiB): the spilling top-k took 2,866 samples against 1,676, with
+`MemorySessionImpl.checkValidStateRaw` under `RunSort.radixSort` at 405 samples against 91 (the
+spillable scopes give each buffer its own arena). Spill-unit scopes for the runs brought the sink
+pipeline back to 992 ms against 917 ms unpressured, but so1 at 128 MiB went from 1,477 to 3,445 ms
+(54 stolen runs, 283 MB read back): draft 522. SF1 not run.

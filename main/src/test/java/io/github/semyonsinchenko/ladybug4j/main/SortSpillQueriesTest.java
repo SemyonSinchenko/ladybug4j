@@ -31,7 +31,8 @@ import org.junit.jupiter.api.io.TempDir;
  * A full sort spills sorted runs under a small query limit with a spill directory and returns the
  * rows of the same query without spilling, in order, for string, integer, floating and nested
  * payloads, with one and several workers, with a skip and with factorized payload groups; a top-k
- * never spills; many runs merge in passes; cancellation leaves no spill file.
+ * with a small bound never spills, one whose bound is a large part of the input spills like the
+ * full sort; many runs merge in passes; cancellation leaves no spill file.
  */
 @Timeout(900)
 @Tag("slow")
@@ -173,6 +174,26 @@ class SortSpillQueriesTest {
     InMemoryQueries.Outcome[] outcomes = both(query, ExecutionOptions.withThreads(2), LIMIT);
     assertEquals(rendered(outcomes[0].rows()), rendered(outcomes[1].rows()));
     assertEquals(0, outcomes[1].profile().total(QueryProfile.Metric.SPILLED_RUNS));
+  }
+
+  @Test
+  void largeTopKSpillsAndReturnsTheSameWindow() {
+    String[] queries = {
+      "MATCH (a:P) RETURN a.name, a.id ORDER BY a.name, a.id SKIP " + N / 2 + " LIMIT 10",
+      "MATCH (a:P) RETURN a.grp, a.id, a.name ORDER BY a.grp DESC, a.id SKIP 17 LIMIT " + N / 3,
+      "MATCH (a:P) RETURN a.id, a.name ORDER BY a.name DESC, a.id SKIP " + (N - 5) + " LIMIT 10",
+    };
+    for (int threads : new int[] {1, 3}) {
+      for (String query : queries) {
+        InMemoryQueries.Outcome[] outcomes =
+            both(query, ExecutionOptions.withThreads(threads), LIMIT);
+        assertTrue(
+            outcomes[1].plan().explain().contains(" TOP_K "),
+            query + " is a top-k\n" + outcomes[1].plan().explain());
+        assertEquals(rendered(outcomes[0].rows()), rendered(outcomes[1].rows()), query);
+        assertSpilled(query, outcomes[1]);
+      }
+    }
   }
 
   @Test

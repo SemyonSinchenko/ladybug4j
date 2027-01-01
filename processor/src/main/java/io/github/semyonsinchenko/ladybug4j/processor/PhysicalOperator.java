@@ -84,8 +84,10 @@ public interface PhysicalOperator {
   /**
    * Whether this sink's worker states are spillable consumers: its pipeline then starts only when
    * each worker's consumer can get the minimum run size.
+   *
+   * @param options the execution's options, for a sink that spills only at some sizes
    */
-  default boolean spillable() {
+  default boolean spillable(ExecutionOptions options) {
     return false;
   }
 

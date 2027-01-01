@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -513,6 +514,17 @@ class OrderByOperatorTest {
       assertTieEquivalent(full, nonNull - 3, 10, outcome.rows(), 0);
       assertEquals("null", keyOf(outcome.rows().getLast(), 0).replace("|", ""));
       assertTrue(outcome.profile().get(QueryProfile.Metric.TOP_K_REDUCTIONS, 1) > 0);
+    }
+  }
+
+  @Test
+  void aTopKSpillsOnceTwiceItsBoundPassesTheSmallestReductionThreshold() {
+    for (int capacity : new int[] {1, 2048}) {
+      long floor = OrderBySink.minReduceRows(capacity) / 2;
+      assertFalse(OrderBySink.topKSpills(0, capacity));
+      assertFalse(OrderBySink.topKSpills(floor, capacity), "k = " + floor);
+      assertTrue(OrderBySink.topKSpills(floor + 1, capacity), "k = " + (floor + 1));
+      assertTrue(OrderBySink.topKSpills(Long.MAX_VALUE, capacity));
     }
   }
 
