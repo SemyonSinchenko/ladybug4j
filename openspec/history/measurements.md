@@ -3222,3 +3222,26 @@ AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, matrix plan `gate-
 | q9 | 8 | 22.9 | 22.6 | 22.9 | 22.9 |
 
 q9 is the anti-edge count in every cell (414; under moments it was 235x slower in 322's gate). Laptop, same tree, two runs each: q9 under moments 80 ms against about 24 s before 414.
+
+### 493 — degree moments with row costs, seed degrees and scan charges (2026-12-31)
+
+AWS c7i.4xlarge (eu-west-1), C1E and C6 idle states disabled, LDBC SNB SF1 (`ldbc-snb-sf1`), adaptive, cpus 2-3 (1 worker) and 2-9 (8 workers), 4 interleaved rounds of one fork each, warm median of the per-fork medians (ms), unordered checksums equal in every cell. Ratios to the default rules of the same session; noise twin at 8 workers. Queries: those whose SF1 plan `DegreeMomentEstimates` changes. Plan `gate-493-moments-row-costs` on the tree before the index-seek exemption; plan `gate-493-ldbc-after-index-seek-fix` after it (the exemption changed 8 LDBC regression plans and no shape, LSQB or temporal plan).
+
+| Query | workers | default | noise twin | moments |
+|---|---|---|---|---|
+| shape ic12 | 1 / 8 | 144.6 / 135.6 | - / 0.99 | 0.54 / 0.47 |
+| shape ic03 | 1 / 8 | 377.2 / 58.6 | - / 1.01 | 0.38 / 0.38 |
+| shape ic04 | 1 / 8 | 67.8 / 28.3 | - / 1.00 | 0.45 / 0.55 |
+| shape ic05 | 1 / 8 | 1,710.9 / 246.1 | - / 0.99 | 0.37 / 0.48 |
+| shape ic06 | 1 / 8 | 1,849.8 / 322.5 | - / 0.98 | 0.61 / 0.63 |
+| shape ic09 | 1 / 8 | 265.2 / 87.7 | - / 0.91 | 1.19 / 0.75 |
+| shape bi06 | 1 / 8 | 776.1 / 111.2 | - / 1.00 | 0.68 / 0.72 |
+| q27, before the exemption | 1 / 8 | 0.3 / 0.3 | - / 1.01 | 5.03 / 5.00 |
+| q27 | 1 / 8 | 0.2 / 0.2 | - / 0.98 | 0.87 / 0.86 |
+| q07 | 1 / 8 | 0.5 / 0.5 | - / 1.00 | 0.23 / 0.22 |
+| q01 | 1 / 8 | 0.2 / 0.2 | - / 0.99 | 0.57 / 0.61 |
+| q26 | 1 / 8 | 0.2 / 0.2 | - / 1.00 | 0.58 / 0.58 |
+| q23 | 1 / 8 | 0.2 / 0.2 | - / 1.02 | 0.73 / 0.72 |
+| q21 | 1 / 8 | 0.1 / 0.1 | - / 1.00 | 1.03 / 1.04 |
+
+Before this change the 2026-12-31 rerun of the moments gate had ic12 at 2.49 / 2.68. LSQB q3, q4 and q8 were not gated (quick timing, one process, 8 workers: 1.46, 1.83, 1.75, plans unchanged by this change; draft 494).

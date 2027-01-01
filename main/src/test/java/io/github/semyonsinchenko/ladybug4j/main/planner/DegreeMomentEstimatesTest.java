@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.optimizer.BatchByteCostModel;
+import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
@@ -103,6 +105,56 @@ class DegreeMomentEstimatesTest {
     // q arrived through knows backward and leaves through knows forward: 5 * 2 per row.
     assertEquals(25000, nativeEstimator(statement).rows(twoHops));
     assertEquals(50000, corrected(statement).rows(twoHops));
+  }
+
+  @Test
+  void planningChargesAnExtensionTheRowsOfItsFlattenedBoundGroup() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (p:Person)-[:knows]->(q:Person)<-[:commentHasCreator]-(c:Comment)"
+                + " RETURN c.ID");
+    LogicalOperator chain = probe(statement, "c", "E(c)E(q)S(p)");
+    // Native: each extension keeps its input of 1000 scanned persons. E(q) costs 1000 + 5 * 1000,
+    // and E(c) adds 1000 + 5 * 1000 again, though it starts from 5000 friends.
+    assertEquals(12_000, nativeEstimator(statement).cost(chain));
+    assertEquals(1000, nativeEstimator(statement).cardinality(chain));
+    // Moments: E(c) starts from the 5000 flattened friends, each reached by knows backward and
+    // leaving by commentHasCreator backward (correlation 3): 6000 + 5000 + 5000 * 5 * 3.
+    assertEquals(86_000, corrected(statement).cost(chain));
+    assertEquals(5000, corrected(statement).cardinality(chain));
+    // The lookup-join gate compares native tuples, the 1000 scanned persons, not the rows.
+    assertEquals(1000, new NativeCostModel(corrected(statement), false).cardinality(chain));
+    assertEquals(1000, new BatchByteCostModel(corrected(statement)).cardinality(chain));
+  }
+
+  @Test
+  void rowCostsChargeAFilteredScanItsTableUnlessABuildMasksIt() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (p:Person)-[:hasInterest]->(t:Tag) WHERE p.firstName = 'Ann' AND t.name = 'x'"
+                + " RETURN p.ID");
+    // Building on the filtered person scan: nothing masks either scan, so moments add both tables,
+    // 1000 persons and 300 tags, to the native cost.
+    LogicalOperator buildsPersons =
+        BatchByteCostModelTest.enumerated(statement, "HJ(p._ID){E(p)Filter()S(t)}{Filter()S(p)}");
+    assertEquals(
+        nativeEstimator(statement).cost(buildsPersons) + 1300,
+        corrected(statement).cost(buildsPersons));
+    // Probing the filtered person scan: the filtered build masks it to the build's 6 key tuples
+    // (2000 / 300 interests of the one tag), and the tag scan still reads its 300 rows.
+    LogicalOperator probesPersons =
+        BatchByteCostModelTest.enumerated(statement, "HJ(p._ID){Filter()S(p)}{E(p)Filter()S(t)}");
+    assertEquals(
+        nativeEstimator(statement).cost(probesPersons) + 306,
+        corrected(statement).cost(probesPersons));
+    // A primary-key equality makes the person scan an index seek: only the tag table is charged.
+    BoundStatement seek =
+        PlannerFixtures.bind(
+            "MATCH (p:Person)-[:hasInterest]->(t:Tag) WHERE p.ID = 7 AND t.name = 'x'"
+                + " RETURN p.ID");
+    LogicalOperator buildsSeek =
+        BatchByteCostModelTest.enumerated(seek, "HJ(p._ID){E(p)Filter()S(t)}{Filter()S(p)}");
+    assertEquals(nativeEstimator(seek).cost(buildsSeek) + 300, corrected(seek).cost(buildsSeek));
   }
 
   @Test
