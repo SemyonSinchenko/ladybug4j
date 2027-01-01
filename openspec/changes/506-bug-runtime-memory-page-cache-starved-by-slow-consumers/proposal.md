@@ -14,6 +14,11 @@ page cache of 0 frames (0 bytes) is exhausted: 0 pinned frame(s) and no further 
 by PAGE_CACHE while page 530 is requested
 ```
 
+It also fails on an idle AWS host (16 vCPUs, the gate of changes 512-515, 2027-01-01): once in
+`slowCheck`, then twice more when rerun alone right after the gate, with the same message (page 605),
+and then passed three times in a row; the pre-514 tree passed both of its two runs alone. So host load
+is not required; the failure is timing-dependent.
+
 The test sizes the budget so that, "whatever the consumers' speed", every execution's minimum and
 its in-flight result batches fit and four blocks remain for page pins. Under load the page cache
 still got no block, so either the budget arithmetic misses a holder (batches queued by another

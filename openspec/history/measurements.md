@@ -3445,3 +3445,43 @@ Probe, not a gate: AWS c7i.4xlarge, cpuidle C1E/C6 off, types-medium (10M nodes,
 | u32-expr | 0.976 | 0.971 | 1.024 (17.7 ms) | 1.010 |
 
 u64-expr's 1.02-1.05x of the 411-9 gate (first version, against the base tree) does not reproduce in the archived version at 1 worker; at 8 workers its rounds overlap (on 26.6-27.6 ms, off 24.7-26.7 ms) and no twin was run there. Laptop check (i5-1335U, types-small, interpreted, 1 worker, 3 forks): u64-expr on/off 1.009, twin 0.995. Re-open with a gate that shows a loss beyond a HEAD-vs-HEAD twin at 8 workers.
+
+### 512 — decimal factor division through the reciprocal, kernel JMH (2027-01-01)
+
+`DecimalFloorBenchmark` (function JMH source set), JMH 1.37 run directly: 4 forks, 3 x 1 s warm-up,
+5 x 1 s measurement, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread,
+idle states not changed. One operation floors 2,048 values over `DECIMAL(18, s)` (seed 364);
+`Wide` dividends have a used high word. ns/op; every cell allocates below 1 B/op.
+
+| Form | s=2 | s=4 | s=10 |
+|---|---|---|---|
+| interpreter before: division by a loop-invariant factor | 5707 | 5706 | 5707 |
+| interpreter now: reciprocal loop invariants | 2021 | 2384 | 2382 |
+| fused before: division by a literal | 1829 | 1824 | 1754 |
+| fused now: literal constants | 1808 | 1683 | 1721 |
+| 128-bit pair before (prototype run, same day and instance) | 30529 | 21451 | 21402 |
+| 128-bit pair now | 18277 | 17727 | 17421 |
+| 128-bit, one inline division per row (reference) | 19956 | 14259 | 14267 |
+| 128-bit `Wide` pair before (prototype run) | 107301 | 106568 | 108172 |
+| 128-bit `Wide` pair now | 34200 | 34097 | 28575 |
+| 128-bit `Wide`, one inline division per row (reference) | 57871 | 57752 | 59970 |
+
+A kernel measurement on one host; no query measured. Re-opened by draft 514.
+
+### 514 — two-word decimal quotient once per row, kernel JMH (2027-01-01)
+
+Scope: AWS `c7i.4xlarge` (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, JMH 1.37, 4 forks,
+3 x 1 s warm-up, 5 x 1 s measurement, one thread, warm JVM, GC profiler; base = the tree before the
+change, same session. ns per 1,024 rows.
+
+| Shape | base `definitions` | carrying `definitions` | `pair` (same session) | `oneMagnitude` floor | `BigDecimal` |
+|---|---|---|---|---|---|
+| `DECIMAL(4, 1)` / `DECIMAL(4, 1)` to `DECIMAL(10, 6)` (one word) | 11,696 | 11,698 | 27,356 | 11,273 | 17,469 |
+| `DECIMAL(18, 2)` / `DECIMAL(18, 2)` to `DECIMAL(38, 20)` | 82,036 | 31,873 | 79,117 | 31,934 | 115,840 |
+| `DECIMAL(38, 10)`, divisors above 2^64, to `DECIMAL(38, 6)` | 81,178 | 32,586 | 79,918 | 31,610 | 114,459 |
+
+`INT128` division (`Int128DividePairBenchmark`, same session): the `Low`/`High` pair 18,634
+(divisors below 2^64) and 22,985 (above) against 8,543 and 11,106 for the `Low` definition alone,
+so C2 does not share that division either (draft 516). `DecimalArithmeticQueryBenchmark` (whole
+`sum` queries over the `Comment` table, 4 forks): 750-1,000 us per query in both trees and tiers,
+error 90-200 us, no resolvable difference.

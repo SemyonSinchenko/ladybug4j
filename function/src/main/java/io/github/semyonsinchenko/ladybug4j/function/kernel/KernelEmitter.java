@@ -84,20 +84,26 @@ public final class KernelEmitter {
       throw new IllegalStateException(
           "no definition for " + descriptor.implementation() + " " + descriptor.inputTypes());
     }
-    boolean wide = descriptor.wideOutput();
-    KernelBody body =
-        KernelBodies.body(definition.owner(), definition.method() + (wide ? "High" : ""));
+    boolean carrying = descriptor.carriesLowWord();
+    boolean pair = descriptor.wideOutput() && !carrying;
+    String suffix = carrying ? "Wide" : pair ? "High" : "";
+    KernelBody body = KernelBodies.body(definition.owner(), definition.method() + suffix);
     KernelBody lowBody =
-        wide ? KernelBodies.body(definition.owner(), definition.method() + "Low") : null;
-    if (body == null || (wide && lowBody == null)) {
+        pair ? KernelBodies.body(definition.owner(), definition.method() + "Low") : null;
+    if (body == null || (pair && lowBody == null)) {
       throw new IllegalStateException(
           "no extracted body for " + definition.reference() + "; run generateKernelBodies");
     }
     int expectedArguments = body.parameterTypes().size() - (body.fallible() ? 1 : 0);
-    if (wide && (lowBody.fallible() || lowBody.parameterTypes().size() != expectedArguments)) {
+    if (pair && (lowBody.fallible() || lowBody.parameterTypes().size() != expectedArguments)) {
       throw new IllegalStateException(
           definition.reference() + "Low must take the high word's arguments without a sink");
     }
+    if (carrying && !body.fallible()) {
+      throw new IllegalStateException(
+          definition.reference() + "Wide must take the sink that carries its low word");
+    }
+    boolean wide = pair || carrying;
     if (wide && descriptor.nullRule() != NullRule.PROPAGATE) {
       throw new IllegalStateException(
           definition.reference() + ": a 128-bit output needs the propagating null rule");
@@ -129,6 +135,7 @@ public final class KernelEmitter {
               descriptor,
               body,
               lowBody,
+              carrying,
               arguments,
               validities,
               result,
@@ -158,6 +165,7 @@ public final class KernelEmitter {
       KernelDescriptor descriptor,
       KernelBody body,
       KernelBody lowBody,
+      boolean carrying,
       List<String> arguments,
       List<String> validities,
       String result,
@@ -171,6 +179,9 @@ public final class KernelEmitter {
       out.append(indent).append(validity).append(" = true;\n");
       if (lowBody != null) {
         arguments(out, body, arguments, result + "High", sink, indent, lowBody, result + "Low");
+      } else if (carrying) {
+        arguments(out, body, arguments, result + "High", sink, indent, null, null);
+        carriedLow(out, result + "Low", sink, indent);
       } else {
         arguments(out, body, arguments, result, sink, indent, null, null);
       }
@@ -196,6 +207,9 @@ public final class KernelEmitter {
     if (lowBody != null) {
       arguments(
           out, body, arguments, result + "High", sink, indent + "  ", lowBody, result + "Low");
+    } else if (carrying) {
+      arguments(out, body, arguments, result + "High", sink, indent + "  ", null, null);
+      carriedLow(out, result + "Low", sink, indent + "  ");
     } else {
       arguments(out, body, arguments, result, sink, indent + "  ", null, null);
     }
@@ -293,6 +307,11 @@ public final class KernelEmitter {
       definition(out, lowBody, prefixed(arguments.size(), "a$"), lowResult, indent, sink);
     }
     definition(out, body, prefixed(arguments.size(), "a$"), result, indent, sink);
+  }
+
+  /** Renders {@code lowResult = sink.carriedLow();} after a carrying definition's call. */
+  private static void carriedLow(StringBuilder out, String lowResult, String sink, String indent) {
+    out.append(indent).append(lowResult).append(" = ").append(sink).append(".carriedLow();\n");
   }
 
   /** Renders {@code result = Owner.method(arguments[, sink]);}. */

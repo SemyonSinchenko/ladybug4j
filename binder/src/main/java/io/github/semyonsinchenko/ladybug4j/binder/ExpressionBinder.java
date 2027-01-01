@@ -1524,10 +1524,12 @@ final class ExpressionBinder {
    * %} keep native's result types. {@code /}, whose native overload is commented out, gives Spark's
    * quotient type: {@code DECIMAL(i + s, s)} for {@code i = p1 - s1 + s2} and {@code s = max(6, s1
    * + p2 + 1)}, or past precision 38 {@code DECIMAL(38, max(38 - i, min(s, 6)))}. {@code +}, {@code
-   * -}, {@code %} and {@code NEGATE} cast their operands to the result type, {@code /} widens them
-   * to {@code DECIMAL(38, s)}, and {@code *} keeps them. A unary overload keeps the operand's type
-   * ({@code NEGATE}, {@code ABS}), except decimal {@code FLOOR} and {@code CEIL}, which give scale
-   * 0. Fills {@code parameterTypes} and returns the result type.
+   * -} and {@code NEGATE} cast their operands to the result type, {@code /} widens them to {@code
+   * DECIMAL(38, s)}, {@code %} casts them to the result type when both have its integer digits and
+   * widens them as {@code /} does otherwise, where native casts them to the result type and fails
+   * for the operand with more integer digits, and {@code *} keeps them. A unary overload keeps the
+   * operand's type ({@code NEGATE}, {@code ABS}), except decimal {@code FLOOR} and {@code CEIL},
+   * which give scale 0. Fills {@code parameterTypes} and returns the result type.
    */
   private static LogicalType decimalArithmetic(
       FunctionOverload overload,
@@ -1588,8 +1590,16 @@ final class ExpressionBinder {
         result = LogicalType.decimal(p1 + p2 + 1, s1 + s2);
       }
     } else if (overload.scalarImplementation() == ScalarImplementation.MODULO) {
-      int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + Math.max(s1, s2));
-      result = LogicalType.decimal(precision, Math.min(precision, Math.max(s1, s2)));
+      int scale = Math.max(s1, s2);
+      int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + scale);
+      result = LogicalType.decimal(precision, Math.min(precision, scale));
+      if (p1 - s1 != p2 - s2 || p1 - s1 + scale > limit) {
+        // Native casts the operands to the result type, which fails for an operand with more
+        // integer digits than the remainder; widened, they take the DECIMAL_MODULO kernels.
+        parameterTypes.add(LogicalType.decimal(limit, s1));
+        parameterTypes.add(LogicalType.decimal(limit, s2));
+        return result;
+      }
     } else if (overload.scalarImplementation() == ScalarImplementation.DIVIDE) {
       // Spark's quotient type with precision loss allowed (SQL Server's), over operands widened
       // to DECIMAL(38, s) so that one definition per result width divides them.

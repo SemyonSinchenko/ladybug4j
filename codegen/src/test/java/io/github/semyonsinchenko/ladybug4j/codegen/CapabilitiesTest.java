@@ -112,6 +112,7 @@ class CapabilitiesTest {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           DECIMAL_UPSCALE,
           CAST_FROM_DECIMAL ->
           widestDecimal(physical, 0);
@@ -128,6 +129,7 @@ class CapabilitiesTest {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           DECIMAL_DOWNSCALE,
           CAST_TO_DECIMAL,
           DECIMAL_FLOOR,
@@ -222,12 +224,13 @@ class CapabilitiesTest {
     // The comparison, arithmetic and cast kernels of every integer width; the 61 floating
     // comparison, arithmetic and cast kernels (^ is a scalar-only kernel); the 227 INT128, UINT128
     // and decimal kernels; the 26 temporal casts; the 18 exact comparisons between mismatched
-    // exact types; the six capped decimal products; the 19 fusable interval comparisons and
+    // exact types; the six capped decimal products; the four decimal remainders; the 19 fusable
+    // interval comparisons and
     // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH; the 57 numeric
     // function kernels (PI() has no operand and is folded); OFFSET; the 17 casts from STRING to the
     // integer, floating, BOOL and decimal types; the six 128-bit ABS, FLOOR and CEIL kernels, the
     // eight decimal FLOOR and CEIL kernels, GAMMA and LGAMMA.
-    assertEquals(672, checked);
+    assertEquals(676, checked);
   }
 
   @Test

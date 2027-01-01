@@ -379,3 +379,55 @@ mechanism needs no record. The rules today:
 - **Decision**: keep on 512-bit species (2026-12-24). Re-open or remove when a `shipped` smoke on
   the gate machine is not at most 0.6 of `interpreter` with the flavor off, `node-double` or
   `edge-aml-math` lose beyond a noise twin, or a 256-bit host measures a win (then its own record).
+
+## Decimal factor divisions through the factor's reciprocal (change 512)
+
+- **Kernel**: every `DecimalDefinitions` definition that divides by its power-of-ten factor
+  (`floorDecimal*`, `ceilDecimal*`, `downscaleDecimal*`, `castDecimal*To` an integer type) takes
+  the factor's reciprocal as two kernel constants and divides through `DivisorMagic`:
+  `divideByFactor` (one word, the `DivisorMagic.magic`/`shift` pair, a multiply-high) or
+  `divideByFactorLow`/`High` and `hasRemainderByFactor` (two words, `int128Reciprocal`, Möller and
+  Granlund steps). One form for every tier: the interpreter holds the constants as loop invariants,
+  a fused stage as literals. Reciprocal 0 (the factor 1, two-word factors of 2^63 or more) divides.
+  Plain Java; no Vector API.
+- **Baseline**: the same definitions dividing by the loop-invariant factor (interpreter), by the
+  literal factor (fused stage, C2's own strength reduction), and through `Int128Math` (128-bit).
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C), idle states not changed, Temurin JDK
+  25.0.4.1 (2027-01-01).
+- **JMH configuration**: `DecimalFloorBenchmark`, JMH 1.37 run directly with 4 forks, 3 x 1 s
+  warm-up, 5 x 1 s measurement, GC profiler.
+- **Grid**: `FLOOR` of 2,048 values over `DECIMAL(18, s)`, s = 2, 4, 10; 64-bit and 128-bit
+  definitions; 128-bit dividends with a sign-only and a used high word.
+- **Result** (ns per 2,048 values, before / now): interpreter 5,706-5,707 / 2,021-2,384 (0.35-0.42);
+  fused 1,754-1,829 / 1,683-1,808 (0.92-0.99); 128-bit pair 21,402-30,529 / 17,421-18,277
+  (0.60-0.83); 128-bit pair with a used high word 106,568-108,172 / 28,575-34,200 (0.26-0.32). No
+  allocation. A single inline `Int128Math` division per row beats the reciprocal pair on sign-only
+  high words (14,259-19,956), because the pair computes the quotient per word (draft 514).
+- **Decision**: keep (2027-01-01). Re-open or remove when a smoke on the gate machine shows the
+  definitions slower than the division forms in either tier, or a decimal gate query loses beyond a
+  noise twin. Not measured end to end.
+
+## Two-word decimal quotients and remainders computed once per row (change 514)
+
+- **Kernel**: `divideDecimal128To128Wide` and `moduloDecimal128To128Wide`, carrying definitions that
+  run `DecimalDivision` once, return the high word and hand the low word to the `ErrorSink`
+  (`carryLow`), which the interpreter, fused stages and folding read back with `carriedLow()`.
+  Replace the `Low`/`High` pairs, each of which ran the long division (the quotient's High a third
+  time for a negative quotient's carry). Plain Java; no Vector API.
+- **Baseline**: the replaced pair's work (`pair`, same session), the shipped pair on the tree
+  before the change, the unsigned magnitude alone (`oneMagnitude`, the floor), `BigDecimal`.
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C), idle states not changed, Temurin JDK
+  25.0.4.1 (2027-01-01).
+- **JMH configuration**: `DecimalDivideBenchmark`, JMH 1.37 run directly with 4 forks, 3 x 1 s
+  warm-up, 5 x 1 s measurement, GC profiler.
+- **Grid**: 1,024 quotients, half negative: `DECIMAL(18, 2)` operands to `DECIMAL(38, 20)`
+  (one-word divisors), `DECIMAL(38, 10)` operands with divisors above 2^64 to `DECIMAL(38, 6)`, and
+  a one-word result as a control.
+- **Result** (ns per 1,024 rows): before 82,036 and 81,178, now 31,873 and 32,586 (0.39-0.40),
+  equal to the floor (31,934 and 31,610); the same-session `pair` 79,117 and 79,918; one-word
+  results unchanged (11,696 / 11,698); `BigDecimal` 114,459-115,840 with 390-409 KB/op. No
+  allocation. Whole queries over `benchmark-small-db` (about 900 us each, interpreted and eager)
+  did not resolve the difference (noise 90-200 us).
+- **Decision**: keep (2027-01-01). Re-open when a smoke on the gate machine shows the carrying
+  definitions above the floor by more than noise, or a decimal gate query loses beyond a noise
+  twin.

@@ -610,6 +610,7 @@ final class StageBytecodeEmitter {
       int[] temps = temps(arguments);
       List<Runnable> loads = loads(temps, types);
       boolean wideOutput = node.kernel().wideOutput();
+      boolean carrying = node.kernel().carriesLowWord();
       int divisorSlot = constantDivisorSlot(node);
       if (divisorSlot >= 0) {
         // The constant divisor's reciprocal, computed when the constants were bound: high
@@ -627,6 +628,13 @@ final class StageBytecodeEmitter {
         } else {
           invoke(node, "ByMagic", magicLoads, magicTypes, locals.value());
         }
+      } else if (carrying) {
+        // One call computes both words: the high word returned, the low word carried by the sink.
+        invoke(node, "Wide", loads, types, locals.high());
+        cob.aload(frame)
+            .getfield(CD_FRAME, "errors", CD_SINK)
+            .invokevirtual(CD_SINK, "carriedLow", MethodTypeDesc.of(ConstantDescs.CD_long))
+            .lstore(locals.value());
       } else if (wideOutput) {
         invoke(node, "Low", loads, types, locals.value());
         invoke(node, "High", loads, types, locals.high());
@@ -634,7 +642,7 @@ final class StageBytecodeEmitter {
         invoke(node, "", loads, types, locals.value());
       }
       if (node.kernel().errorBehavior() != ErrorBehavior.NEVER) {
-        failure(node, wideOutput ? "High" : "", loads, types, exit);
+        failure(node, carrying ? "Wide" : wideOutput ? "High" : "", loads, types, exit);
       }
       cob.labelBinding(skip);
     }

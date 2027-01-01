@@ -397,4 +397,16 @@ class ExactDivergenceQueriesTest {
         "MATCH (n:T) WHERE n.id = 2 RETURN n.s - -n.s",
         "Decimal Subtraction result is out of range");
   }
+
+  /**
+   * A remainder of operands with unequal integer digits is computed at the larger scale, where
+   * native casts both operands to the remainder type and fails.
+   */
+  @Test
+  void decimalRemaindersKeepTheOperandsIntegerDigits() {
+    assertRows(
+        "MATCH (n:T) WHERE n.id < 4 RETURN n.id, n.e % n.i64, n.i64 % n.e",
+        "[0, 1.50, 1.00]", "[1, -0.99, -3.00]", "[2, 0.01, 0.00]", "[3, null, null]");
+    assertFails("MATCH (n:T) WHERE n.id = 0 RETURN n.e % (n.i64 - 100)", "Modulo by zero.");
+  }
 }

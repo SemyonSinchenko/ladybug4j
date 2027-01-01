@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.DecimalDivision;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -22,10 +23,11 @@ import org.openjdk.jmh.annotations.State;
  * narrow128}, {@code DECIMAL(18, 2) / DECIMAL(18, 2)} into {@code DECIMAL(38, 20)}, whose divisors
  * fit one word; {@code wide128}, {@code DECIMAL(38, 10)} operands with divisors above {@code 2^64}
  * into {@code DECIMAL(38, 6)}. {@code definitions} calls the shipped definitions as the interpreter
- * does (the 128-bit result as its Low and High definitions, each computing the quotient); {@code
- * oneMagnitude} computes the magnitude once per row, the floor for a definition returning both
- * words; {@code bigDecimal} divides precomputed {@link BigDecimal} operands with {@code HALF_UP}
- * and unpacks the unscaled result, the obvious alternative. A smoke measurement, not a benchmark
+ * does (a 128-bit result through its carrying {@code Wide} definition, computed once per row);
+ * {@code pair} repeats the work of the replaced Low and High definitions, which computed the
+ * quotient per word; {@code oneMagnitude} computes the unsigned magnitude once per row, the floor;
+ * {@code bigDecimal} divides precomputed {@link BigDecimal} operands with {@code HALF_UP} and
+ * unpacks the unscaled result, the obvious alternative. A smoke measurement, not a benchmark
  * conclusion.
  */
 @State(Scope.Thread)
@@ -132,11 +134,8 @@ public class DecimalDivideBenchmark {
       }
     } else {
       for (int i = 0; i < ROWS; i++) {
-        out[2 * i] =
-            DecimalDefinitions.divideDecimal128To128Low(
-                leftLow[i], leftHigh[i], rightLow[i], rightHigh[i], exponent, boundLow, boundHigh);
         out[2 * i + 1] =
-            DecimalDefinitions.divideDecimal128To128High(
+            DecimalDefinitions.divideDecimal128To128Wide(
                 leftLow[i],
                 leftHigh[i],
                 rightLow[i],
@@ -145,10 +144,37 @@ public class DecimalDivideBenchmark {
                 boundLow,
                 boundHigh,
                 errors);
+        out[2 * i] = errors.carriedLow();
       }
     }
     if (errors.takeFailure()) {
       throw new IllegalStateException("unexpected division failure");
+    }
+    return out;
+  }
+
+  /**
+   * The replaced two-word form: a Low and a High definition, each running the division, and the
+   * High one a third time for a negative quotient's carry.
+   */
+  @Benchmark
+  public long[] pair() {
+    for (int i = 0; i < ROWS; i++) {
+      long l = leftLow[i];
+      long lh = leftHigh[i];
+      long r = rightLow[i];
+      long rh = rightHigh[i];
+      DecimalDivision.magnitudeHigh(l, lh, r, rh, exponent, boundLow, boundHigh, errors);
+      long lowMagnitude = errors.carriedLow();
+      boolean negate = DecimalDivision.negative(lh, rh);
+      out[2 * i] = negate ? Int128Math.negateLow(lowMagnitude) : lowMagnitude;
+      long highMagnitude =
+          DecimalDivision.magnitudeHigh(l, lh, r, rh, exponent, boundLow, boundHigh, errors);
+      if (negate) {
+        DecimalDivision.magnitudeHigh(l, lh, r, rh, exponent, boundLow, boundHigh, errors);
+        highMagnitude = Int128Math.negateHigh(errors.carriedLow(), highMagnitude);
+      }
+      out[2 * i + 1] = highMagnitude;
     }
     return out;
   }
@@ -158,7 +184,14 @@ public class DecimalDivideBenchmark {
     for (int i = 0; i < ROWS; i++) {
       out[i] =
           DecimalDivision.magnitudeHigh(
-              leftLow[i], leftHigh[i], rightLow[i], rightHigh[i], exponent, boundLow, boundHigh);
+              leftLow[i],
+              leftHigh[i],
+              rightLow[i],
+              rightHigh[i],
+              exponent,
+              boundLow,
+              boundHigh,
+              errors);
     }
     return out;
   }

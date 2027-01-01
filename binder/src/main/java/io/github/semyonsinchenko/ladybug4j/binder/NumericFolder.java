@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DecimalDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.MathDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
@@ -132,11 +133,35 @@ final class NumericFolder {
     boolean floor = implementation == ScalarImplementation.DECIMAL_FLOOR;
     return new BoundValue.DecimalValue(
         floor
-            ? DecimalDefinitions.floorDecimal128Low(low, high, factorLow, factorHigh)
-            : DecimalDefinitions.ceilDecimal128Low(low, high, factorLow, factorHigh),
+            ? DecimalDefinitions.floorDecimal128Low(
+                low,
+                high,
+                factorLow,
+                factorHigh,
+                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                DivisorMagic.int128Shift(factorLow, factorHigh))
+            : DecimalDefinitions.ceilDecimal128Low(
+                low,
+                high,
+                factorLow,
+                factorHigh,
+                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                DivisorMagic.int128Shift(factorLow, factorHigh)),
         floor
-            ? DecimalDefinitions.floorDecimal128High(low, high, factorLow, factorHigh)
-            : DecimalDefinitions.ceilDecimal128High(low, high, factorLow, factorHigh),
+            ? DecimalDefinitions.floorDecimal128High(
+                low,
+                high,
+                factorLow,
+                factorHigh,
+                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                DivisorMagic.int128Shift(factorLow, factorHigh))
+            : DecimalDefinitions.ceilDecimal128High(
+                low,
+                high,
+                factorLow,
+                factorHigh,
+                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
+                DivisorMagic.int128Shift(factorLow, factorHigh)),
         function.type());
   }
 

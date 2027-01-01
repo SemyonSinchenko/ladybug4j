@@ -492,6 +492,7 @@ final class TemporalFolder {
           DECIMAL_GREATER_THAN_EQUALS,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,

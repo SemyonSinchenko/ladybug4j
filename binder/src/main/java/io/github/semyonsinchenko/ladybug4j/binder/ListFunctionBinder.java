@@ -225,6 +225,7 @@ final class ListFunctionBinder {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,

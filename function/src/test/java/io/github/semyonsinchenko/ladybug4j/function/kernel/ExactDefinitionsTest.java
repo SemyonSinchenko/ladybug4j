@@ -302,9 +302,13 @@ class ExactDefinitionsTest {
     // One cast serves every scale pair through its factor: 1.25 as DECIMAL(3, 2) to scale 1 and
     // 1.2500 as DECIMAL(5, 4) to scale 3.
     assertEquals(
-        13, DecimalDefinitions.downscaleDecimal16ToDecimal16((short) 125, 10, 1000, 2, sink));
+        13,
+        DecimalDefinitions.downscaleDecimal16ToDecimal16(
+            (short) 125, 10, 1000, 2, DivisorMagic.magic(10), DivisorMagic.shift(10), sink));
     assertEquals(
-        1250, DecimalDefinitions.downscaleDecimal16ToDecimal16((short) 12500, 10, 10_000, 4, sink));
+        1250,
+        DecimalDefinitions.downscaleDecimal16ToDecimal16(
+            (short) 12500, 10, 10_000, 4, DivisorMagic.magic(10), DivisorMagic.shift(10), sink));
     assertFalse(sink.takeFailure());
     for (Method method : DecimalDefinitions.class.getMethods()) {
       assertFalse(
@@ -483,6 +487,9 @@ class ExactDefinitionsTest {
       arguments.addAll(constant(BigInteger.TEN.pow(shift), bits(source) == 128 || wideTarget));
       arguments.addAll(constant(BigInteger.TEN.pow(targetDecimal[0]), wideTarget));
       arguments.add((long) sourceDecimal[1]);
+      if (!up) {
+        arguments.addAll(reciprocal(BigInteger.TEN.pow(shift), bits(source) == 128 || wideTarget));
+      }
       name =
           "DecimalDefinitions."
               + (up ? "upscale" : "downscale")
@@ -495,6 +502,9 @@ class ExactDefinitionsTest {
       name = "DecimalDefinitions.cast" + typeSuffix(source) + "To" + decimalSuffix(target);
     } else if (sourceDecimal != null) {
       arguments.addAll(constant(BigInteger.TEN.pow(sourceDecimal[1]), bits(source) == 128));
+      if (!target.equals("DOUBLE") && !target.equals("FLOAT")) {
+        arguments.addAll(reciprocal(BigInteger.TEN.pow(sourceDecimal[1]), bits(source) == 128));
+      }
       name = "DecimalDefinitions.cast" + decimalSuffix(source) + "To" + typeSuffix(target);
     } else {
       name = "Int128Definitions.cast" + typeSuffix(source) + "To" + typeSuffix(target);
@@ -625,6 +635,19 @@ class ExactDefinitionsTest {
       }
     }
     return arguments;
+  }
+
+  /** The reciprocal constants of a factor a definition divides by, as the descriptors add them. */
+  private static List<Object> reciprocal(BigInteger factor, boolean wide) {
+    return wide
+        ? new ArrayList<>(
+            List.of(
+                DivisorMagic.int128Reciprocal(low(factor), high(factor)),
+                (long) DivisorMagic.int128Shift(low(factor), high(factor))))
+        : new ArrayList<>(
+            List.of(
+                DivisorMagic.magic(factor.longValueExact()),
+                (long) DivisorMagic.shift(factor.longValueExact())));
   }
 
   private static List<Object> constant(BigInteger value, boolean wide) {

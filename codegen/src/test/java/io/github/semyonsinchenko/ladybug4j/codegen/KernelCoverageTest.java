@@ -612,6 +612,26 @@ class KernelCoverageTest {
               TestRegions.cast(
                   y, LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(right)))));
     }
+    // Remainders over operands widened to DECIMAL(38, s), as the binder widens operands of
+    // unequal integer digits, at native's remainder type: by DECIMAL(1, 0) and by DECIMAL(38,
+    // 10), which together reach every result width.
+    for (LogicalType right : List.of(LogicalType.decimal(1, 0), LogicalType.decimal(38, 10))) {
+      ExpressionDescription y = operands.get(DECIMALS.indexOf(right));
+      int remainderScale = Math.max(scale(left), scale(right));
+      int remainderPrecision =
+          Math.min(
+              LogicalType.MAX_DECIMAL_PRECISION,
+              Math.min(precision(left) - scale(left), precision(right) - scale(right))
+                  + remainderScale);
+      results.add(
+          TestRegions.call(
+              "%",
+              LogicalType.decimal(remainderPrecision, remainderScale),
+              TestRegions.cast(
+                  x, LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left))),
+              TestRegions.cast(
+                  y, LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(right)))));
+    }
     // Decimal ABS keeps its integer kernel; FLOOR and CEIL give scale 0 at the same precision.
     LogicalType whole = LogicalType.decimal(precision(left), 0);
     results.add(TestRegions.call("FLOOR", whole, x));
@@ -672,6 +692,7 @@ class KernelCoverageTest {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -1235,6 +1256,7 @@ class KernelCoverageTest {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
