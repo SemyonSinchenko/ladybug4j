@@ -4,7 +4,7 @@ Status: draft stub, from the gate of 411-17 (2026-12-30). Not attributed; not im
 2027-01-01 with draft 476 (the adaptive cost of many-source walks, from change 440): both are cells where
 adaptive mode, the default, loses to the path it could have chosen, because the measured choice
 (`PathChoice`, `MeasuredStageTap`) misjudges the paths or costs more than it saves. Case A is the original
-446, case B is 476, case C is LDBC q27 from closed draft 445.
+446, case B is 476, case C is LDBC q27 from closed draft 445, case D is a fused aggregate argument from 411-12.
 
 ## Case A: narrow-integer scan predicates at eight workers
 
@@ -95,9 +95,18 @@ queries unchanged.
 From closed draft 445 (2026-12-30): q27's generated paths were 1.07-1.10 of interpreted in one session
 (0.82 adaptive, 0.80 eager against 0.76 interpreted). Check it under the fix of case A.
 
+## Case D: a fused aggregate argument that loses
+
+From 411-12 (2027-01-01, 411-2's gate, AWS c7i host C, JDK 25, 1 worker, warm, types-small): a fused
+`sum` of 16 fallible terms (`sum-k016`, a 5,524-byte `reduce0`) runs 73.4 ms in adaptive mode against
+52.4 ms interpreted, and adaptive never switches back to the interpreted path. Suspected, not verified:
+the fused argument is evaluated in the aggregate update, outside the region's timed call, so the
+measured choice sees the generated region as cheaper than it is. Attribute by timing the update with
+and without fused arguments.
+
 ## Order
 
-Attribute A and B first on one AWS host (the compute workload of 442 as the control set); fix each
+Attribute A, B and D first on one AWS host (the compute workload of 442 as the control set); fix each
 by what its attribution shows; gate each case on its own cells plus LDBC and LSQB within noise.
 
 ## Scope

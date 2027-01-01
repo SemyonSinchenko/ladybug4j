@@ -72,4 +72,23 @@ class StageDemandTest {
     int threshold = (int) (StageDemand.C2_INVOCATIONS / RUNS) + 1;
     assertEquals(threshold + 75, quanta);
   }
+
+  @Test
+  void aQueuedClassWaitsForTheCompileWithoutFurtherQuanta() {
+    StageDemand.Record record = new StageDemand.Record();
+    int q = 0;
+    while (!record.waitsForCompile(q * QUANTUM_GAP)) {
+      assertFalse(record.recordWarmUp(RUNS, 2_048, RUNS * 2_048L, false, q * QUANTUM_GAP));
+      q++;
+    }
+    // C2's thresholds pass at the 10th quantum; the 1,500 warm-up runs hold after the 24th.
+    assertEquals(24, q);
+    long thresholdAt = 9 * QUANTUM_GAP;
+    assertTrue(record.waitsForCompile(thresholdAt + StageDemand.WARM_COMPILE_NANOS - 1));
+    long after = thresholdAt + StageDemand.WARM_COMPILE_NANOS;
+    assertFalse(record.waitsForCompile(after));
+    // One quantum once the margin passed, whose time per row settled, makes the class warm.
+    assertTrue(record.recordWarmUp(RUNS, 2_048, RUNS * 2_048L, false, after));
+    assertFalse(record.waitsForCompile(after));
+  }
 }

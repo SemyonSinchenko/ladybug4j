@@ -939,3 +939,14 @@ A list literal that fails to bind with a binder error, and has an element that i
 #### Scenario: Arithmetic of the same shape
 - **WHEN** `RETURN [(1)--(2) | 4]` runs
 - **THEN** it returns `[7]`
+
+### Requirement: Comparisons distribute over string CASE results
+The binder SHALL bind a comparison (`=`, `<>`, `<`, `<=`, `>`, `>=`) of a `STRING` `CASE` of at most 8 alternatives whose results are all `STRING` (a bound `COALESCE`, `IFNULL` or `NULLIF` included) with a literal or a parameter as the `CASE` of the comparisons of its results with that operand, in the original operand order, of type `BOOL`, under the original comparison's unique name and rendering: `coalesce(a, b) <> 'x'` as `CASE WHEN a IS NOT NULL THEN a <> 'x' ELSE b <> 'x' END`. Every other comparison SHALL bind unchanged. Both forms have the same values, nulls and errors: a comparison never fails and is null exactly when an operand is, and each row compares only the result its alternative chose.
+
+#### Scenario: A compared string COALESCE keeps its values
+- **WHEN** `coalesce(p.a, p.b) <> 'v2'`, `$v = coalesce(p.a, p.b)`, a three-way `CASE` without `ELSE` compared with `<`, and `nullif(p.a, 'v3') > 'v2'` are returned with `count(*)` over strings with nulls, in every code generation mode
+- **THEN** each group equals the definition, null rows stay null, and the first column is named `NOT_EQUALS(COALESCE(p.a,p.b),v2)`
+
+#### Scenario: A filter over a compared string COALESCE compiles
+- **WHEN** `MATCH (p:Person) WHERE coalesce(p.a, p.b) <> 'v2' AND p.id > 3 RETURN count(*)` is prepared with eager code generation
+- **THEN** the filter's region is generated, with no `CASE result is not fixed-width` fallback
