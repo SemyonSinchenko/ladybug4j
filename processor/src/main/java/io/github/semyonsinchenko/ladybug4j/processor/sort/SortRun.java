@@ -263,17 +263,19 @@ public final class SortRun implements AutoCloseable {
   }
 
   /**
-   * This sorted run's rows in sorted order as blocks of at most {@code blockRows} rows, each a
-   * fresh physically sorted run in a scope from {@code scopes}; this run is left unchanged for its
-   * caller to close. On failure no block stays open.
+   * This sorted run's first {@code k} rows (all of them when it has fewer) in sorted order as
+   * blocks of at most {@code blockRows} rows, each a fresh physically sorted run in a scope from
+   * {@code scopes}; this run is left unchanged for its caller to close. On failure no block stays
+   * open.
    */
   List<SortRun> compactBlocks(
-      int blockRows, java.util.function.Supplier<MemoryScope> scopes, long[] rowScratch) {
+      long k, int blockRows, java.util.function.Supplier<MemoryScope> scopes, long[] rowScratch) {
     List<SortRun> blocks = new java.util.ArrayList<>();
+    long kept = Math.min(k, rows);
     try {
-      for (long first = 0; first < rows; first += blockRows) {
+      for (long first = 0; first < kept; first += blockRows) {
         blocks.add(
-            compactRange(first, Math.min(blockRows, rows - first), scopes.get(), rowScratch));
+            compactRange(first, Math.min(blockRows, kept - first), scopes.get(), rowScratch));
       }
       return blocks;
     } catch (RuntimeException | Error failure) {

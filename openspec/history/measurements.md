@@ -3446,6 +3446,46 @@ Probe, not a gate: AWS c7i.4xlarge, cpuidle C1E/C6 off, types-medium (10M nodes,
 
 u64-expr's 1.02-1.05x of the 411-9 gate (first version, against the base tree) does not reproduce in the archived version at 1 worker; at 8 workers its rounds overlap (on 26.6-27.6 ms, off 24.7-26.7 ms) and no twin was run there. Laptop check (i5-1335U, types-small, interpreted, 1 worker, 3 forks): u64-expr on/off 1.009, twin 0.995. Re-open with a gate that shows a loss beyond a HEAD-vs-HEAD twin at 8 workers.
 
+### 512 — decimal factor division through the reciprocal, kernel JMH (2027-01-01)
+
+`DecimalFloorBenchmark` (function JMH source set), JMH 1.37 run directly: 4 forks, 3 x 1 s warm-up,
+5 x 1 s measurement, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread,
+idle states not changed. One operation floors 2,048 values over `DECIMAL(18, s)` (seed 364);
+`Wide` dividends have a used high word. ns/op; every cell allocates below 1 B/op.
+
+| Form | s=2 | s=4 | s=10 |
+|---|---|---|---|
+| interpreter before: division by a loop-invariant factor | 5707 | 5706 | 5707 |
+| interpreter now: reciprocal loop invariants | 2021 | 2384 | 2382 |
+| fused before: division by a literal | 1829 | 1824 | 1754 |
+| fused now: literal constants | 1808 | 1683 | 1721 |
+| 128-bit pair before (prototype run, same day and instance) | 30529 | 21451 | 21402 |
+| 128-bit pair now | 18277 | 17727 | 17421 |
+| 128-bit, one inline division per row (reference) | 19956 | 14259 | 14267 |
+| 128-bit `Wide` pair before (prototype run) | 107301 | 106568 | 108172 |
+| 128-bit `Wide` pair now | 34200 | 34097 | 28575 |
+| 128-bit `Wide`, one inline division per row (reference) | 57871 | 57752 | 59970 |
+
+A kernel measurement on one host; no query measured. Re-opened by draft 514.
+
+### 514 — two-word decimal quotient once per row, kernel JMH (2027-01-01)
+
+Scope: AWS `c7i.4xlarge` (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, JMH 1.37, 4 forks,
+3 x 1 s warm-up, 5 x 1 s measurement, one thread, warm JVM, GC profiler; base = the tree before the
+change, same session. ns per 1,024 rows.
+
+| Shape | base `definitions` | carrying `definitions` | `pair` (same session) | `oneMagnitude` floor | `BigDecimal` |
+|---|---|---|---|---|---|
+| `DECIMAL(4, 1)` / `DECIMAL(4, 1)` to `DECIMAL(10, 6)` (one word) | 11,696 | 11,698 | 27,356 | 11,273 | 17,469 |
+| `DECIMAL(18, 2)` / `DECIMAL(18, 2)` to `DECIMAL(38, 20)` | 82,036 | 31,873 | 79,117 | 31,934 | 115,840 |
+| `DECIMAL(38, 10)`, divisors above 2^64, to `DECIMAL(38, 6)` | 81,178 | 32,586 | 79,918 | 31,610 | 114,459 |
+
+`INT128` division (`Int128DividePairBenchmark`, same session): the `Low`/`High` pair 18,634
+(divisors below 2^64) and 22,985 (above) against 8,543 and 11,106 for the `Low` definition alone,
+so C2 does not share that division either (draft 521). `DecimalArithmeticQueryBenchmark` (whole
+`sum` queries over the `Comment` table, 4 forks): 750-1,000 us per query in both trees and tiers,
+error 90-200 us, no resolvable difference.
+
 ### 411-14 and 422 — warm-up inside a morsel, compared string CASE (2027-01-01)
 
 AWS c7i.4xlarge host C, cpuidle C1E/C6 off, JDK 25.0.4, 1 worker on CPUs 2,3. Head is 411-14 with 422, base the
@@ -3507,6 +3547,116 @@ LSQB q8 (SF1), join-order trace estimates against exact counts: `tag1<-message<-
 2,580,332-2,684,582 / 8,694,715; `message<-comment->tag2` 2,580,332-2,684,582 / 3,148,317; the
 chain 2,580,332-2,793,043 / 15,276,319; with `tag1.TagId <> tag2.TagId` (true share 0.905) and
 `NOT (comment)-[:Message_hasTag_Tag]->(tag1)` (true share 0.50) 26,845-27,930 / 6,907,213.
+
+### 436 — large top-k under a spill directory (2027-01-01)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, idle states not changed,
+default workers (12 used), LDBC SNB SF0.1, spill directory configured, plan cache off. Per cell 4
+JVM launches of 5 runs each; the value is the median over launches of each launch's median, ms;
+before is the same tree with `topKSpills` false (the old behaviour), twin a second run of after.
+so1: `MATCH (a:Person)-[:knows]-(b:Person)-[:knows]-(c:Person)` (1,602,774 rows) returning two
+names and three ids, `ORDER BY` all five `SKIP 801387 LIMIT 10`; so2: three columns, ids first,
+descending, `SKIP 1200000 LIMIT 10`; so1 full: so1 with `SKIP 1602764` and no limit (a full sort);
+small: 20 latest comments. Every cell returned the same rows as the others of its query.
+
+| query | query limit | before | after | twin | after: spilled runs, high water |
+|---|---|---|---|---|---|
+| so1 | 4 GiB | 454 | 1,192 | 1,177 | 0, 515 MiB (before 733 MiB) |
+| so1 | 256 MiB | memory limit | 1,348 | 1,257 | 0, 242 MiB |
+| so1 | 128 MiB | memory limit | 1,580 | 1,574 | 49, 128 MiB |
+| so2 | 4 GiB | 350 | 797 | 747 | 0, 352 MiB (before 573 MiB) |
+| so2 | 256 MiB | memory limit | 899 | 933 | 0, 195 MiB |
+| so2 | 128 MiB | memory limit | 1,170 | 1,071 | 31, 128 MiB |
+| so1 full | 4 GiB | 1,463 | 1,411 | 1,364 | 0 |
+| so1 full | 128 MiB | 2,240 | 2,168 | 2,098 | 49 |
+| small | 4 GiB / 128 MiB | 26 / 19 | 17 / 23 | 19 / 19 | 0 |
+
+JFR on the laptop (so1, 4 GiB): the spilling top-k took 2,866 samples against 1,676, with
+`MemorySessionImpl.checkValidStateRaw` under `RunSort.radixSort` at 405 samples against 91 (the
+spillable scopes give each buffer its own arena). Spill-unit scopes for the runs brought the sink
+pipeline back to 992 ms against 917 ms unpressured, but so1 at 128 MiB went from 1,477 to 3,445 ms
+(54 stolen runs, 283 MB read back): draft 525. SF1 not run.
+
+### 516 — pass-through match merging screen (2027-01-01)
+
+Laptop, LDBC SF0.1 and LSQB SF1 databases, one run per text, plans compared as explain text, rule
+`MergePassThroughMatches` against the same tree without it.
+
+| Texts | Under the rule |
+|---|---|
+| LDBC queries, 14 `WITH *` split variants (q01, q03, q07, q10, q16-q19, q22, q24, q26-q28, q30) | plan equals the original's, rows equal |
+| LDBC shapes: bi04 and ic13 `WITH *` splits, bi07 chain split before its optional legs | plan equals the original's, rows equal |
+| LSQB q2 and q4 `WITH *` splits | plan equals the original's, rows equal |
+| Unmodified LDBC (30), LDBC shapes (21), LSQB (9) | no plan changes |
+
+The split variants' cost without the rule is in "407 — GOpt audit screens".
+
+
+### 517 — label-pruned nodes, single-label removal screen (2027-01-01)
+
+Laptop, LDBC SF0.1 database, the LDBC queries and shapes with one labelled node's label removed
+(135 variants), one run for plan shapes, 12 runs (median of the last 5, against the labelled
+original) for the residuals; rows equal the original's except bi01 without `c`'s label.
+
+| Tree | Variants planning differently |
+|---|---|
+| before (407) | 78 |
+| estimator prices pruned tables only | 39 |
+| plus property infos and references narrowed | 17 |
+| final (ID and properties narrowed, references republished, fixpoint, recursive endpoints) | 16 |
+
+Residuals (all count the unlabelled variable's key): q22 1.79, q14 1.66, q12 1.58, q13 1.43, q19
+1.39, q28 1.38, q11 1.35, q26 1.28, q18 1.24, q16 1.18, q24 0.87, q27 0.85, q29 0.84, q20 0.74, q25
+0.68, q15 0.42. No unmodified LDBC (30), shapes (21) or LSQB (9) text changes plan.
+
+### 399 — path mask on the relationship build's extension (2027-01-01)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, idle states not changed,
+default workers, plan cache off, warm. Per cell 4 JVM launches, before and after interleaved, each
+of 10 warm and 30 measured runs; the value is the median over launches of each launch's median,
+ms, with the launch range. Before is the tree without 399, after the same tree with it; no
+HEAD-vs-HEAD cell. Hub database: synthetic, built with the v0.22.1 CLI, 200,000 `Account` nodes
+and 1,600,000 `Transfer` relationships (amount DOUBLE, ts INT64); node 0 has 500,000 outgoing and
+500,000 incoming relationships; paths 1 -> 0 -> 2 and 1 -> 5 -> 2. SNB: LDBC SNB SF0.1, `knows`
+paths from Person 26388279067534 (hub) and 619 (mid). Every cell returned the same row count
+before and after. The relationship build is the wall time of its pipeline (profile), median.
+
+| database | query | rows | before | after | rel build before -> after |
+|---|---|---|---|---|---|
+| hub | `(a {id: 1})-[* SHORTEST 1..3]->(b {id: 2}) RETURN p` | 1 | 23.7 (22.7-24.3) | 15.2 (13.8-15.6) | 2.25 -> 1.01 |
+| hub | `(a {id: 1})-[*1..2]->(b {id: 2}) RETURN p` | 2 | 95.8 (85.6-106.5) | 74.0 (73.4-74.5) | 3.71 -> 1.99 |
+| hub | `(a {id: 1})-[*1..2]->(b) RETURN p` | 500,009 | 1,063.7 (1,060.7-1,066.6) | 1,073.0 (1,070.1-1,078.1) | 31.2 -> 33.5 |
+| SNB | hub `*1..2` undirected | 9,172 | 24.3 (23.5-25.1) | 24.7 (24.2-25.9) | 1.29 -> 1.33 |
+| SNB | hub `*1..3` undirected | 552,881 | 1,714.2 (1,694.8-1,758.9) | 1,729.8 (1,701.5-1,741.3) | 1.44 -> 1.52 |
+| SNB | mid `*1..3` undirected | 30,016 | 95.5 (94.0-96.2) | 95.8 (94.6-97.2) | 1.40 -> 1.46 |
+| SNB | mid to hub `SHORTEST 1..10` | 1 | 5.3 (5.2-5.6) | 5.2 (5.0-5.3) | - |
+| SNB | `a.id % 10 = 3`, `*1..2` undirected | 159,958 | 306.0 (303.0-313.4) | 308.2 (303.0-319.0) | 1.42 -> 1.39 |
+
+The wide hub path (every path through the hub, the mask filters almost nothing) is 0.9% slower with
+non-overlapping launch ranges: the mask pipeline 39.5 -> 42.8 ms and the relationship build 31.2 ->
+33.5 ms. Skipping the mask there is draft 526. FinBench was not run (no data in the agent's
+container).
+
+### 527 — correlated key masks on intersections, is7 (2027-01-01)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, idle states not changed,
+default workers, plan cache off. SNB SF0.1 rebuilt with the v0.22.1 CLI in the benchmark project's
+shape (`HAS_CREATOR` from Post and Comment to Person and `REPLY_OF` from Comment to Post and
+Comment as one relationship table each; `KNOWS`; dates as strings), the benchmark's
+`is7.ladybug.cypher` with the most replied post (893353237791, 19 rows) and comment (824633825676,
+13 rows). Per cell 4 JVM launches of 60 runs each, the three jars interleaved; the value is each
+launch's median over all 60 runs, including result rendering, ms (range over launches), and the
+execution memory high water. 86912b8 is the benchmark's earlier commit, before is the tree after
+changes 399 and 523, without 437 and 527. Rows equal in every cell.
+
+| message | 86912b8 | before | after | high water 86912b8 / before / after |
+|---|---|---|---|---|
+| post | 17-18 | 51-53 | 17-18 | 7 / 55 / 7 MiB |
+| comment | 9-10 | 39 | 9-10 | 7 / 55 / 7 MiB |
+
+Before, the intersection's builds read all 286,744 messages' creator edges and all 1,528 persons'
+`KNOWS` edges; after, 1 message and 11 persons, as at 86912b8. The benchmark's SF1 cells (155 ms at
+92c580d against 2.22 ms at 86912b8, maintainer's report) were not rerun.
 
 ## 446: measured path choice with fused aggregate arguments (2027-01-01)
 

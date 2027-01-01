@@ -137,9 +137,19 @@ class CycleShapeTest {
     assertTrue(
         shapes(
                 PlannerFixtures.bind(
+                    "MATCH (p:Person)-[:likeComment|likePost]->(m)"
+                        + "-[:commentHasCreator|postHasCreator]->(q:Person)-[:knows]->(p)"
+                        + " RETURN p.ID"))
+            .isEmpty(),
+        "a node of two tables");
+    // Label pruning leaves an unlabelled node between two knows relationships one table.
+    assertEquals(
+        1,
+        shapes(
+                PlannerFixtures.bind(
                     "MATCH (a)-[:knows]->(b:Person)-[:knows]->(c:Person)-[:knows]->(a) RETURN"
                         + " b.ID"))
-            .isEmpty(),
-        "a node of every table");
+            .size(),
+        "a node pruned to one table");
   }
 }

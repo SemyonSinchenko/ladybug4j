@@ -27,6 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
@@ -44,14 +45,18 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Path masks of path-property builds: 4,000 {@code P} nodes and 3 {@code Q} nodes, of which only
- * the {@code K} chain 1 -> 2 -> 3 -> 4, the branch 2 -> 5 and the {@code L} edges 3 -> q1 and 5 ->
- * q2 have edges. A path query's build scans read only the nodes on its emitted paths, and every
- * result equals the plan without path masks in every execution tier with one and four workers.
+ * the {@code K} chain 1 -> 2 -> 3 -> 4, the branch 2 -> 5, the {@code L} edges 3 -> q1 and 5 -> q2
+ * and a {@code K} chain 1001 -> ... -> 1021 that no anchored path reaches have edges. A path
+ * query's build scans read only the nodes on its emitted paths, its relationship build reads only
+ * the relationships between them, and every result equals the plan without path masks in every
+ * execution tier with one and four workers.
  */
 @Timeout(300)
 class PathPropertyMaskQueryTest {
 
   private static final int NODES = 4000;
+
+  private static final int OFF_PATH_EDGES = 20;
 
   private static final InMemoryTables TABLES = tables();
 
@@ -80,17 +85,22 @@ class PathPropertyMaskQueryTest {
       ids[i] = (long) i + 1;
       names[i] = "n" + (i + 1);
     }
-    return InMemoryTables.builder(catalog)
-        .column("P", "id", ids)
-        .column("P", "name", names)
-        .column("Q", "id", new Object[] {101L, 102L, 103L})
-        .edge("K", 0, 1, 10L)
-        .edge("K", 1, 2, 20L)
-        .edge("K", 2, 3, 30L)
-        .edge("K", 1, 4, 40L)
-        .edge("L", 2, 0, 50L)
-        .edge("L", 4, 1, 60L)
-        .build();
+    InMemoryTables.Builder builder =
+        InMemoryTables.builder(catalog)
+            .column("P", "id", ids)
+            .column("P", "name", names)
+            .column("Q", "id", new Object[] {101L, 102L, 103L})
+            .edge("K", 0, 1, 10L)
+            .edge("K", 1, 2, 20L)
+            .edge("K", 2, 3, 30L)
+            .edge("K", 1, 4, 40L)
+            .edge("L", 2, 0, 50L)
+            .edge("L", 4, 1, 60L);
+    // A chain of edges on no anchored path, which a masked relationship build never reads.
+    for (int i = 0; i < OFF_PATH_EDGES; i++) {
+      builder.edge("K", 1000 + i, 1001 + i, 1000L + i);
+    }
+    return builder.build();
   }
 
   /** Runs after the SIP pass and removes every path mask. */
@@ -155,8 +165,9 @@ class PathPropertyMaskQueryTest {
   }
 
   /**
-   * Checks the results with and without path masks in every tier, and that the masked build scans
-   * read at most {@code maxScanned} rows each.
+   * Checks the results with and without path masks in every tier, that the mask also targets the
+   * relationship build's extension, and that every masked build scan and extension reads at most
+   * {@code maxScanned} rows.
    */
   private static void check(String cypher, List<String> expected, long maxScanned) {
     PhysicalPlan plan = plan(cypher);
@@ -182,6 +193,13 @@ class PathPropertyMaskQueryTest {
         assertEquals(expected, rows(outcome(cypher, unmasked, mode, threads)), what + " unmasked");
         SemiMasker masker = pathMaskers(masked.plan()).getFirst();
         assertFalse(masker.targetIds().isEmpty(), what);
+        assertTrue(
+            masker.targetIds().stream()
+                .anyMatch(
+                    target ->
+                        masked.plan().operator(target).type()
+                            == PhysicalOperatorType.SCAN_REL_TABLE),
+            what + " " + masked.plan().explain());
         for (int target : masker.targetIds()) {
           long scanned = masked.profile().get(QueryProfile.Metric.OUTPUT_ROWS, target);
           assertTrue(scanned <= maxScanned, what + ": target #" + target + " read " + scanned);
@@ -276,8 +294,9 @@ class PathPropertyMaskQueryTest {
     PathPropertyProbe probe = probes(masked.plan().root()).getFirst();
     assertEquals(List.of(0L), probe.pathMaskTables(), masked.plan().explain());
     assertEquals(2, probe.pathMaskTargets().size());
+    assertEquals(1, probe.pathMaskExtends().size());
     assertTrue(
-        masked.trace().render().contains(": path mask over [0], 2 build scans"),
+        masked.trace().render().contains(": path mask over [0], 2 build scans, 1 build extensions"),
         masked.trace().render());
 
     OptimizedPlan unmasked =

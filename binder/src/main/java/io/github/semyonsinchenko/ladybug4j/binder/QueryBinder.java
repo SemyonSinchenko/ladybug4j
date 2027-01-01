@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.TableFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
@@ -618,16 +619,26 @@ final class QueryBinder {
   }
 
   /**
-   * Native {@code QueryGraphLabelAnalyzer::pruneLabel} with {@code throwOnViolate = false}: each
-   * node keeps the tables its relationships can connect to, then each relationship keeps the groups
-   * that connect its current endpoint tables. Entries may become empty.
+   * Native {@code QueryGraphLabelAnalyzer::pruneLabel} with {@code throwOnViolate = false},
+   * repeated until nothing changes: each node keeps the tables its relationships can connect to,
+   * then each relationship keeps the groups that connect its current endpoint tables. Native runs
+   * one pass, so a node stays at tables only a relationship group pruned in that pass connected it
+   * to; the repetition narrows it further (no row can bind a table no remaining group reaches). The
+   * endpoints of a recursive relationship of at least one step keep the tables its groups start or
+   * end at; native skips recursive relationships. Entries may become empty.
    */
   private static void pruneLabels(QueryGraphState graph) {
+    while (pruneNodes(graph) | pruneRels(graph)) {
+      // Each pass only removes entries, so the loop ends.
+    }
+  }
+
+  private static boolean pruneNodes(QueryGraphState graph) {
+    boolean changed = false;
     for (NodeState node : List.copyOf(graph.nodes)) {
       for (RelState rel : graph.rels) {
-        // Native pruneNode skips a recursive relationship: its endpoints are connected
-        // transitively through the intermediate node tables, not by a direct endpoint overlap.
-        if (rel.recursive != null) {
+        // A walk of zero steps ends where it starts, so its endpoints may be any table.
+        if (rel.recursive != null && rel.recursive.lowerBound() < 1) {
           continue;
         }
         boolean isSrc = rel.src.uniqueName.equals(node.uniqueName);
@@ -644,25 +655,33 @@ final class QueryBinder {
         if (candidates.isEmpty()) {
           continue;
         }
-        node.entries.removeIf(entry -> !candidates.contains(entry.oid().value()));
+        changed |= node.entries.removeIf(entry -> !candidates.contains(entry.oid().value()));
       }
     }
+    return changed;
+  }
+
+  private static boolean pruneRels(QueryGraphState graph) {
+    boolean changed = false;
     for (RelState rel : graph.rels) {
-      // Native pruneRel leaves a recursive relationship's entries untouched, for the same reason.
+      // Native pruneRel leaves a recursive relationship's entries untouched: its endpoints are
+      // connected transitively through the intermediate node tables, not by a direct overlap.
       if (rel.recursive != null) {
         continue;
       }
       Set<Long> srcTables = tableIds(rel.src.entries);
       Set<Long> dstTables = tableIds(rel.dst.entries);
-      rel.entries.removeIf(
-          entry -> {
-            Set<Long> relSrc = endpointTables(entry, true);
-            Set<Long> relDst = endpointTables(entry, false);
-            boolean forward = overlaps(srcTables, relSrc) && overlaps(dstTables, relDst);
-            boolean backward = overlaps(dstTables, relSrc) && overlaps(srcTables, relDst);
-            return !(forward || (rel.undirected && backward));
-          });
+      changed |=
+          rel.entries.removeIf(
+              entry -> {
+                Set<Long> relSrc = endpointTables(entry, true);
+                Set<Long> relDst = endpointTables(entry, false);
+                boolean forward = overlaps(srcTables, relSrc) && overlaps(dstTables, relDst);
+                boolean backward = overlaps(dstTables, relSrc) && overlaps(srcTables, relDst);
+                return !(forward || (rel.undirected && backward));
+              });
     }
+    return changed;
   }
 
   private static Set<Long> endpointTables(CatalogEntry relGroup, boolean source) {
@@ -695,7 +714,8 @@ final class QueryBinder {
    * Native shares one mutable pattern object between the query graph and every expression that
    * references it, so variable reuse, the self-loop rewrite, and label pruning are visible
    * everywhere. Ladybug4j publishes immutable snapshots while binding, so every node and
-   * relationship reference is replaced by its final state once the patterns stop changing.
+   * relationship reference is replaced by its final state once the patterns stop changing, and a
+   * node property's infos by the tables the node finally binds.
    */
   private BoundExpression republishPatterns(BoundExpression expression) {
     return switch (expression) {
@@ -716,15 +736,20 @@ final class QueryBinder {
               function.fixedUniqueName(),
               function.fixedRendering());
       case AggregateFunctionExpression aggregate ->
-          new AggregateFunctionExpression(
-              aggregate.uniqueName(),
-              aggregate.overload(),
-              republishPatterns(aggregate.children()),
-              aggregate.alias(),
-              aggregate.span());
+          countPrimaryKeyAsInternalId(
+              aggregate,
+              new AggregateFunctionExpression(
+                  aggregate.uniqueName(),
+                  aggregate.overload(),
+                  republishPatterns(aggregate.children()),
+                  aggregate.alias(),
+                  aggregate.span()));
       case BoundExpression.CaseExpression caseExpression ->
           caseExpression.withChildren(republishPatterns(caseExpression.children()));
-      case PropertyExpression property -> property;
+      case PropertyExpression property -> {
+        NodeState node = state.nodes.get(property.variableUniqueName());
+        yield node == null ? property : node.republish(property);
+      }
       case LiteralExpression literal -> literal;
       case BoundExpression.ParameterExpression parameter -> parameter;
       case BoundExpression.VariableExpression variable -> variable;
@@ -744,6 +769,42 @@ final class QueryBinder {
               subquery.alias(),
               subquery.span());
     };
+  }
+
+  /**
+   * Native decides {@code rewritePrimaryKeyToInternalID} while binding {@code COUNT}, before label
+   * pruning; a node written without its label that pruning narrows to one table gets the same
+   * rewrite here, so it plans like the labelled node. Only an argument {@code bound} read on a node
+   * variable in scope where the {@code COUNT} was bound qualifies, as natively: a key carried as a
+   * value through a {@code WITH} has no internal ID in scope. The aggregate keeps its unique name,
+   * which projections and later parts already reference, and its rendering; only its argument and
+   * the overload matched for it change. The count is equal: the key is unique and never null where
+   * the node is bound.
+   */
+  private AggregateFunctionExpression countPrimaryKeyAsInternalId(
+      AggregateFunctionExpression bound, AggregateFunctionExpression aggregate) {
+    if (!aggregate.overload().name().equals("COUNT")
+        || aggregate.children().size() != 1
+        || !state.countedNodeProperties.contains(bound.children().getFirst())
+        || !(aggregate.children().getFirst() instanceof PropertyExpression property)) {
+      return aggregate;
+    }
+    NodeState node = state.nodes.get(property.variableUniqueName());
+    if (node == null) {
+      return aggregate;
+    }
+    BoundExpression internalId = ExpressionBinder.primaryKeyAsInternalId(property, node.snapshot());
+    if (internalId == null) {
+      return aggregate;
+    }
+    FunctionOverload overload =
+        state
+            .registry
+            .lookup("COUNT")
+            .orElseThrow()
+            .matchAggregate(List.of(internalId.type().id()), aggregate.overload().distinct());
+    return new AggregateFunctionExpression(
+        aggregate.uniqueName(), overload, List.of(internalId), aggregate.alias(), aggregate.span());
   }
 
   private List<BoundExpression> republishPatterns(List<BoundExpression> expressions) {

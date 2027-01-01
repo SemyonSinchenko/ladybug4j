@@ -586,6 +586,18 @@ public final class OptimizerContracts {
                 + " preserves results"),
         implemented(
             "optimizer",
+            "MergePassThroughMatches",
+            "LBJ-optimizer-rule-merge-pass-through-matches",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before JoinOrder: before"
+                + " planning, two plain MATCH"
+                + " clauses adjacent in a part, or the last clause of a part and the first of the"
+                + " next when the WITH between them keeps every row, has no predicate left after"
+                + " the pass-through filter move and projects only node and relationship"
+                + " variables, become one MATCH with both patterns and the AND of both predicates,"
+                + " unless the later predicate can raise an error; preserves results"),
+        implemented(
+            "optimizer",
             "UnrollShortWalks",
             "LBJ-optimizer-rule-unroll-short-walks",
             Set.of(),

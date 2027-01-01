@@ -14,8 +14,13 @@ package io.github.semyonsinchenko.ladybug4j.common.types.internal;
  * <p>The methods return the quotient's magnitude; the caller applies the sign, which is negative
  * when exactly one operand is. A magnitude at or above the bound, or a zero divisor, is a failure:
  * every method then returns -1, which is no high word of a magnitude below {@code 10^38} (below
- * 2^63) and no magnitude below {@code 10^18}; {@link #magnitudeLow}'s -1 is also a valid low word,
- * so its caller detects failures through {@link #magnitudeHigh}. Nothing allocates.
+ * 2^63) and no magnitude below {@code 10^18}. A two-word magnitude is computed once: {@link
+ * #magnitudeHigh} returns its high word and hands the low word to a {@link LowWordSink}. Nothing
+ * allocates.
+ *
+ * <p>{@link #remainderWord} and {@link #remainderHigh} give the magnitude of the truncated
+ * remainder of two decimals at the larger of their scales with the same chunked steps, keeping only
+ * the remainder.
  */
 public final class DecimalDivision {
 
@@ -25,24 +30,12 @@ public final class DecimalDivision {
   /** The largest chunk of the exponent one step multiplies by: {@code 10^18 < 2^60}. */
   private static final int CHUNK_DIGITS = 18;
 
-  private static final int LOW = 0;
-  private static final int HIGH = 1;
-
   private DecimalDivision() {}
 
-  /** The low word of the quotient's magnitude; unspecified on failure. */
-  public static long magnitudeLow(
-      long leftLow,
-      long leftHigh,
-      long rightLow,
-      long rightHigh,
-      long exponent,
-      long boundLow,
-      long boundHigh) {
-    return magnitude(leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh, LOW);
-  }
-
-  /** The high word of the quotient's magnitude, or {@link #FAILED}. */
+  /**
+   * The high word of the quotient's magnitude, or {@link #FAILED}; the low word goes to {@code
+   * low}, and is unspecified on failure.
+   */
   public static long magnitudeHigh(
       long leftLow,
       long leftHigh,
@@ -50,8 +43,9 @@ public final class DecimalDivision {
       long rightHigh,
       long exponent,
       long boundLow,
-      long boundHigh) {
-    return magnitude(leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh, HIGH);
+      long boundHigh,
+      LowWordSink low) {
+    return magnitude(leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh, low);
   }
 
   /**
@@ -62,7 +56,7 @@ public final class DecimalDivision {
       long leftLow, long leftHigh, long rightLow, long rightHigh, long exponent, long bound) {
     // Every failure returns FAILED whichever word is asked for, and a magnitude below 10^18 is
     // its own low word.
-    return magnitude(leftLow, leftHigh, rightLow, rightHigh, exponent, bound, 0, LOW);
+    return magnitude(leftLow, leftHigh, rightLow, rightHigh, exponent, bound, 0, null);
   }
 
   /** Whether the quotient of the signed operands is negative or a negative zero's sign. */
@@ -78,7 +72,7 @@ public final class DecimalDivision {
       long exponent,
       long boundLow,
       long boundHigh,
-      int word) {
+      LowWordSink low) {
     if ((rightLow | rightHigh) == 0) {
       return FAILED;
     }
@@ -142,7 +136,92 @@ public final class DecimalDivision {
         return FAILED;
       }
     }
-    return word == HIGH ? quotientHigh : quotientLow;
+    return words(quotientLow, quotientHigh, low);
+  }
+
+  /**
+   * The magnitude of the truncated remainder of two unscaled decimals brought to their larger
+   * scale, for a remainder below 2^64: {@code |left| * 10^exponent mod |right|} for an exponent of
+   * at least 0 (the dividend has the smaller scale), else {@code |left| mod (|right| *
+   * 10^-exponent)}, which is {@code |left|} when the scaled divisor passes 128 bits. The magnitude
+   * is below the scaled divisor and at most the scaled dividend, so it never overflows. Unspecified
+   * for a zero divisor, which the caller rejects.
+   */
+  public static long remainderWord(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long exponent) {
+    return remainder(leftLow, leftHigh, rightLow, rightHigh, exponent, null);
+  }
+
+  /**
+   * The high word of {@link #remainderWord}'s magnitude at any size; the low word goes to {@code
+   * low}.
+   */
+  public static long remainderHigh(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long exponent, LowWordSink low) {
+    return remainder(leftLow, leftHigh, rightLow, rightHigh, exponent, low);
+  }
+
+  private static long remainder(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long exponent, LowWordSink low) {
+    if ((rightLow | rightHigh) == 0) {
+      return 0;
+    }
+    long dividendLow = leftHigh < 0 ? Int128Math.negateLow(leftLow) : leftLow;
+    long dividendHigh = leftHigh < 0 ? Int128Math.negateHigh(leftLow, leftHigh) : leftHigh;
+    long divisorLow = rightHigh < 0 ? Int128Math.negateLow(rightLow) : rightLow;
+    long divisorHigh = rightHigh < 0 ? Int128Math.negateHigh(rightLow, rightHigh) : rightHigh;
+    if (exponent < 0) {
+      int digits = (int) -exponent;
+      long factorLow = Int128Math.pow10Low(digits);
+      long factorHigh = Int128Math.pow10High(digits);
+      if (Int128Math.unsignedMultiplyOverflows(divisorLow, divisorHigh, factorLow, factorHigh)) {
+        // The scaled divisor is at least 2^128, above every dividend below 10^38.
+        return words(dividendLow, dividendHigh, low);
+      }
+      long scaledLow = Int128Math.multiplyLow(divisorLow, factorLow);
+      long scaledHigh = Int128Math.multiplyHigh(divisorLow, divisorHigh, factorLow, factorHigh);
+      return words(
+          Int128Math.remainderUnsignedLow(dividendLow, dividendHigh, scaledLow, scaledHigh),
+          Int128Math.remainderUnsignedHigh(dividendLow, dividendHigh, scaledLow, scaledHigh),
+          low);
+    }
+    // (a * 10^k) mod d = ((a mod d) * 10^k) mod d, one chunk of the exponent at a time.
+    long remainderLow =
+        Int128Math.remainderUnsignedLow(dividendLow, dividendHigh, divisorLow, divisorHigh);
+    long remainderHigh =
+        Int128Math.remainderUnsignedHigh(dividendLow, dividendHigh, divisorLow, divisorHigh);
+    int shift = divisorHigh == 0 ? 0 : Long.numberOfLeadingZeros(divisorHigh);
+    long normalizedHigh = shiftLeftHigh(divisorLow, divisorHigh, shift);
+    long normalizedLow = divisorLow << shift;
+    for (int remaining = (int) exponent; remaining > 0; remaining -= CHUNK_DIGITS) {
+      long factor = Int128Math.pow10Low(Math.min(remaining, CHUNK_DIGITS));
+      if (divisorHigh == 0) {
+        // remainder < divisor < 2^64, so remainder * factor < 2^124.
+        long productLow = remainderLow * factor;
+        long productHigh = Math.unsignedMultiplyHigh(remainderLow, factor);
+        remainderLow = Int128Math.remainderUnsignedLow(productLow, productHigh, divisorLow, 0);
+      } else {
+        long digits =
+            stepQuotient(remainderLow, remainderHigh, factor, normalizedLow, normalizedHigh, shift);
+        long usedLow = digits * divisorLow;
+        long usedHigh = Int128Math.multiplyHigh(digits, 0, divisorLow, divisorHigh);
+        long scaledRemainderLow = remainderLow * factor;
+        long scaledRemainderHigh = Int128Math.multiplyHigh(remainderLow, remainderHigh, factor, 0);
+        remainderHigh =
+            Int128Math.subtractHigh(scaledRemainderLow, scaledRemainderHigh, usedLow, usedHigh);
+        remainderLow = scaledRemainderLow - usedLow;
+      }
+    }
+    return words(remainderLow, remainderHigh, low);
+  }
+
+  /** The low word without a sink, else the high word after handing the low word to {@code low}. */
+  private static long words(long lowWord, long highWord, LowWordSink low) {
+    if (low == null) {
+      return lowWord;
+    }
+    low.carryLow(lowWord);
+    return highWord;
   }
 
   /**

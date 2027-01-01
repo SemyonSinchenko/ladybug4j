@@ -39,13 +39,11 @@ final class NodeState {
   /** Whether an {@code OPTIONAL MATCH} created the node, so it may be null-extended. */
   final boolean optional;
 
-  List<CatalogEntry> entries;
-
   /**
-   * The tables the node's labels name: its creation entries, replaced or extended by a later
-   * labelled mention. Label pruning narrows {@link #entries} only.
+   * The tables the node binds: its creation entries, replaced or extended by a later labelled
+   * mention, then narrowed by label pruning.
    */
-  List<CatalogEntry> labelledEntries;
+  List<CatalogEntry> entries;
 
   /** Native {@code propertyDataExprs}: inline map values by case-folded property name. */
   final Map<String, PropertyData> propertyData = new LinkedHashMap<>();
@@ -63,7 +61,6 @@ final class NodeState {
     this.uniqueName = uniqueName;
     this.variableName = variableName;
     this.entries = new ArrayList<>(entries);
-    this.labelledEntries = List.copyOf(entries);
     this.labelled = labelled;
     this.properties = List.copyOf(properties);
     this.internalId = internalId;
@@ -93,29 +90,51 @@ final class NodeState {
   }
 
   /**
-   * The internal ID with one info per table the node's labels name, so a node labelled at a later
-   * mention is estimated as one labelled at its first. Label pruning, which does not depend on the
-   * order of the patterns, keeps the creation-time infos.
+   * {@code property} of this node, bound while the patterns could still change, with the infos of
+   * the node's current snapshot: the internal ID's or the same-named property's.
+   */
+  PropertyExpression republish(PropertyExpression property) {
+    PropertyExpression current = null;
+    if (property.uniqueName().equals(internalId.uniqueName())) {
+      current = currentInternalId();
+    } else {
+      for (PropertyExpression candidate : currentProperties()) {
+        if (candidate.uniqueName().equals(property.uniqueName())) {
+          current = candidate;
+          break;
+        }
+      }
+    }
+    return current == null || current.infos().equals(property.infos())
+        ? property
+        : property.withInfos(current.infos());
+  }
+
+  /**
+   * The internal ID with one info per table the node binds, so a node labelled at a later mention
+   * is estimated as one labelled at its first, and a node that label pruning narrowed is priced,
+   * counted and fetched over the tables its scans read rather than every table its labels name. A
+   * node pruned to no table (its pattern plans to an empty result) keeps the creation-time infos.
    */
   private PropertyExpression currentInternalId() {
-    if (sameTables(internalId.infos())) {
+    if (entries.isEmpty() || sameTables(internalId.infos())) {
       return internalId;
     }
-    List<PropertyInfo> current = new ArrayList<>(labelledEntries.size());
-    for (CatalogEntry entry : labelledEntries) {
+    List<PropertyInfo> current = new ArrayList<>(entries.size());
+    for (CatalogEntry entry : entries) {
       current.add(new PropertyInfo(entry.oid().value(), false, false, -1));
     }
     return internalId.withInfos(current);
   }
 
   /**
-   * The properties with their infos restricted to the labelled tables: the set stays the
+   * The properties with their infos restricted to the tables the node binds: the set stays the
    * creation-time one, but a table the node no longer binds is never read, and a property over more
    * tables than the node binds could not be fetched where the node is a neighbour. A property none
    * of whose tables remains keeps its infos.
    */
   private List<PropertyExpression> currentProperties() {
-    if (sameTables(internalId.infos())) {
+    if (entries.isEmpty() || sameTables(internalId.infos())) {
       return properties;
     }
     List<PropertyExpression> current = new ArrayList<>(properties.size());
@@ -135,7 +154,7 @@ final class NodeState {
   }
 
   private boolean binds(long tableId) {
-    for (CatalogEntry entry : labelledEntries) {
+    for (CatalogEntry entry : entries) {
       if (entry.oid().value() == tableId) {
         return true;
       }
@@ -144,9 +163,9 @@ final class NodeState {
   }
 
   private boolean sameTables(List<PropertyInfo> infos) {
-    boolean same = infos.size() == labelledEntries.size();
+    boolean same = infos.size() == entries.size();
     for (int i = 0; same && i < infos.size(); i++) {
-      same = infos.get(i).tableId() == labelledEntries.get(i).oid().value();
+      same = infos.get(i).tableId() == entries.get(i).oid().value();
     }
     return same;
   }

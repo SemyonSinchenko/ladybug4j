@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
 import java.util.Optional;
 
 /**
@@ -16,7 +17,9 @@ import java.util.Optional;
  * {@code v0.22.1} keeps depends on the iteration order of its subplan table, an unordered map, so
  * the rule masks the leg in the orientation native's rule leaves unmasked. It runs after {@code
  * HashJoinSIPOptimizer} and changes only joins that pass left without SIP ({@link
- * HashJoinSipOptimizer#maskFromCorrelatedKeys}).
+ * HashJoinSipOptimizer#maskFromCorrelatedKeys}). An intersection over a leg's keys, such as a
+ * triangle closed between two correlated nodes, gets the same masks on its builds' scans of the key
+ * nodes ({@link HashJoinSipOptimizer#maskIntersectFromCorrelatedKeys}).
  */
 final class CorrelatedKeyMasks implements OptimizerRule {
 
@@ -34,9 +37,14 @@ final class CorrelatedKeyMasks implements OptimizerRule {
   public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root,
-        operator ->
-            operator instanceof HashJoin join
-                ? HashJoinSipOptimizer.maskFromCorrelatedKeys(join, context)
-                : operator);
+        operator -> {
+          if (operator instanceof HashJoin join) {
+            return HashJoinSipOptimizer.maskFromCorrelatedKeys(join, context);
+          }
+          if (operator instanceof Intersect intersect) {
+            return HashJoinSipOptimizer.maskIntersectFromCorrelatedKeys(intersect, context);
+          }
+          return operator;
+        });
   }
 }

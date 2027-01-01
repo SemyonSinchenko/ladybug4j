@@ -3046,13 +3046,13 @@
   native-failure: defect
   query: "MATCH (n:T) RETURN n.a + n.b, n.a - 1, n.a * n.b, n.a % n.b, -n.a, n.a / n.b"
   schema: exact-types
-  note: "native's + and - add the extra digit to the scale and cast 1 to the decimal's type; Ladybug4j adds an integer digit and types the constant 1 DECIMAL(1, 0) (change 135.17, D13)"
+  note: "native's + and - add the extra digit to the scale and cast 1 to the decimal's type; Ladybug4j adds an integer digit and types the constant 1 DECIMAL(1, 0) (change 135.17, D13), and widens the operands of % to DECIMAL(38, s1) and DECIMAL(38, s2) where native casts them to the remainder type (change 513)"
 - id: exact-arith-decimal-integer
   intent: beyond-native
   native-failure: defect
   query: "MATCH (n:T) RETURN n.d9 + n.i32, n.d * n.i32, n.d38 % n.d4, n.d + n.h"
   schema: exact-types
-  note: "native casts an integer operand to the decimal operand's type; Ladybug4j types it DECIMAL(digits, 0) (change 135.17, D13)"
+  note: "native casts an integer operand to the decimal operand's type; Ladybug4j types it DECIMAL(digits, 0) (change 135.17, D13), and widens the operands of % to DECIMAL(38, s1) and DECIMAL(38, s2) where native casts them to the remainder type (change 513)"
 - id: decimal-divide-types
   intent: beyond-native
   native-failure: defect
@@ -3170,6 +3170,27 @@
   intent: runtime-error
   query: "RETURN CAST(1 AS DECIMAL(4, 1)) % CAST(0 AS DECIMAL(4, 1))"
   span: "CAST(1 AS DECIMAL(4, 1)) % CAST(0 AS DECIMAL(4, 1))"
+- id: exact-arith-fold-decimal-modulo-integer-digits
+  intent: beyond-native
+  native-failure: overflow-error
+  query: "RETURN CAST(123.45 AS DECIMAL(5, 2)) % CAST(1000 AS DECIMAL(6, 0))"
+  note: "native casts both operands to the remainder type DECIMAL(5, 2), which 1000 overflows; Ladybug4j takes the remainder of the operands widened to DECIMAL(38, s), 123.45 (change 513)"
+- id: exact-arith-fold-decimal-modulo-scales
+  intent: beyond-native
+  native-failure: overflow-error
+  query: "RETURN CAST(12.345 AS DECIMAL(5, 3)) % CAST(0.1 AS DECIMAL(2, 1)), CAST(123 AS DECIMAL(3, 0)) % CAST(1.5 AS DECIMAL(2, 1))"
+  note: "native casts 12.345 to the remainder type DECIMAL(4, 3) and fails; Ladybug4j gives 0.045 and 0.0 at the larger scale (change 513)"
+- id: exact-arith-fold-decimal-modulo-integer
+  intent: beyond-native
+  native-failure: overflow-error
+  query: "RETURN 1000 % CAST(7.5 AS DECIMAL(4, 2))"
+  note: "native casts 1000 to DECIMAL(4, 2) and fails; Ladybug4j types it DECIMAL(4, 0) and gives 2.50 (change 513)"
+- id: exact-arith-decimal-modulo-columns
+  intent: beyond-native
+  native-failure: defect
+  query: "MATCH (n:T) RETURN n.d4 % n.d4, n.a % n.c, n.e % n.d4, n.d38 % n.g"
+  schema: exact-types
+  note: "native casts both operands to the remainder type, which fails at run time for the operand with more integer digits; Ladybug4j keeps that cast only for operands with equal integer digits and widens the others to DECIMAL(38, s1) and DECIMAL(38, s2) (change 513)"
 - id: exact-cast-columns
   intent: bound
   query: "MATCH (n:T) RETURN CAST(n.i64 AS DECIMAL(20, 2)), CAST(n.d AS INT32), to_int128(n.u64), CAST(n.d, 'DOUBLE')"
@@ -3896,6 +3917,10 @@
 - id: num-fold-nan-signs
   intent: bound
   query: "RETURN ln(-2.0), log(-2.0), log2(-2.0), acos(2.0), sqrt(-2.0), cbrt(-8.0), sin(1.0 / 0.0), cos(1.0 / 0.0), tan(1.0 / 0.0), cot(1.0 / 0.0), atan2(0.0 / 0.0, 1.0), ln(0.0 / 0.0), sqrt(0.0 / 0.0), floor(0.0 / 0.0), abs(0.0 / 0.0), even(0.0 / 0.0), round(0.0 / 0.0, 1), degrees(0.0 / 0.0)"
+  schema: float-types
+- id: num-fold-two-nans
+  intent: bound
+  query: "RETURN (0.0 / 0.0) + (-(0.0 / 0.0)), (-(0.0 / 0.0)) + (0.0 / 0.0), (0.0 / 0.0) - (-(0.0 / 0.0)), (-(0.0 / 0.0)) - (0.0 / 0.0), (0.0 / 0.0) * (-(0.0 / 0.0)), (-(0.0 / 0.0)) * (0.0 / 0.0), (0.0 / 0.0) / (-(0.0 / 0.0)), (-(0.0 / 0.0)) / (0.0 / 0.0), (0.0 / 0.0) % (-(0.0 / 0.0)), (-(0.0 / 0.0)) % (0.0 / 0.0), (0.0 / 0.0) ^ (-(0.0 / 0.0)), (-(0.0 / 0.0)) ^ (0.0 / 0.0), atan2(0.0 / 0.0, -(0.0 / 0.0)), atan2(-(0.0 / 0.0), 0.0 / 0.0)"
   schema: float-types
 - id: num-fold-integer
   intent: bound

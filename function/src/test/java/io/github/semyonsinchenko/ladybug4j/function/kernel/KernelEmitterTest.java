@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.model.ErrorBehavior;
@@ -238,6 +239,54 @@ class KernelEmitterTest {
     // Propagating rule skips a failing body: a null dividend over a zero divisor is null.
     assertEquals("null", compute(source, types, 1L, 0L, false, true));
     assertEquals("null", compute(source, types, 1L, 0L, true, false));
+  }
+
+  /**
+   * A carrying two-word definition is called once per row: its high word is the call's result and
+   * its low word is read from the sink, with no Low definition call.
+   */
+  @Test
+  void aCarryingTwoWordDefinitionIsCalledOnce() throws Exception {
+    KernelDescriptor divide =
+        KernelDescriptors.forTypes(
+                ScalarImplementation.DIVIDE,
+                List.of(LogicalType.decimal(38, 2), LogicalType.decimal(38, 2)),
+                LogicalType.decimal(38, 20))
+            .orElseThrow();
+    assertTrue(divide.carriesLowWord());
+    String rendered =
+        KernelEmitter.render(
+            divide,
+            List.of("leftLow", "leftHigh", "rightLow", "rightHigh", "7L", "boundLow", "boundHigh"),
+            List.of("true", "true"),
+            "result$",
+            "valid$",
+            "errors$",
+            "    ",
+            call -> "return " + call + ".nativeMessage();");
+    assertEquals(1, rendered.split("divideDecimal128To128Wide\\(", -1).length - 1, rendered);
+    assertTrue(rendered.contains("result$Low = errors$.carriedLow();"), rendered);
+    assertTrue(!rendered.contains("To128Low(") && !rendered.contains("To128High("), rendered);
+    String source =
+        "import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;\n"
+            + "import io.github.semyonsinchenko.ladybug4j.function.kernel.DecimalDefinitions;\n"
+            + "public final class Emitted {\n"
+            + "  public static Object compute(long leftLow, long leftHigh, long rightLow,"
+            + " long rightHigh, long boundLow, long boundHigh) {\n"
+            + "    long result$Low = 0L;\n"
+            + "    long result$High = 0L;\n"
+            + "    boolean valid$ = false;\n"
+            + "    final ErrorSink errors$ = new ErrorSink();\n"
+            + rendered
+            + "    return result$Low + \",\" + result$High;\n"
+            + "  }\n}\n";
+    Class<?>[] types =
+        types(long.class, long.class, long.class, long.class, long.class, long.class);
+    long bound = (long) 1e18;
+    // -2.00 / 3.00 at 7 digits is -0.6666667; 1.00 / 0.00 fails.
+    assertEquals("-6666667,-1", compute(source, types, -200L, -1L, 300L, 0L, bound, 0L));
+    assertEquals(
+        "Runtime exception: Divide by zero.", compute(source, types, 100L, 0L, 0L, 0L, bound, 0L));
   }
 
   @Test

@@ -66,6 +66,32 @@ final class GraphPatternBinder {
   }
 
   /**
+   * The inline maps of every node and relationship bound so far, to restore once a subquery that
+   * may mention them is bound: a map belongs to the clause that wrote it, so a subquery in that
+   * clause's {@code WHERE} neither consumes it nor leaves its own maps behind on outer variables.
+   */
+  List<SavedInlineMap> saveInlineMaps() {
+    List<SavedInlineMap> saved = new ArrayList<>(state.nodes.size() + state.rels.size());
+    for (NodeState node : state.nodes.values()) {
+      saved.add(new SavedInlineMap(node.propertyData, new LinkedHashMap<>(node.propertyData)));
+    }
+    for (RelState rel : state.rels.values()) {
+      saved.add(new SavedInlineMap(rel.propertyData, new LinkedHashMap<>(rel.propertyData)));
+    }
+    return saved;
+  }
+
+  static void restoreInlineMaps(List<SavedInlineMap> saved) {
+    for (SavedInlineMap map : saved) {
+      map.live().clear();
+      map.live().putAll(map.copy());
+    }
+  }
+
+  record SavedInlineMap(
+      Map<String, NodeState.PropertyData> live, Map<String, NodeState.PropertyData> copy) {}
+
+  /**
    * Native {@code Binder::bindGraphPattern}. Nodes and relationships the pattern creates are marked
    * {@code optional} when an {@code OPTIONAL MATCH} binds it; reused nodes keep their mark.
    */
@@ -144,7 +170,6 @@ final class GraphPatternBinder {
             }
           }
         }
-        node.labelledEntries = List.copyOf(node.entries);
         state.scope.refresh(node.snapshot());
       }
     } else {

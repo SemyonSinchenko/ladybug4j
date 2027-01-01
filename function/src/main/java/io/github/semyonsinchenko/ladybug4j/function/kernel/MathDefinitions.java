@@ -301,8 +301,15 @@ public final class MathDefinitions {
     return StrictMath.atan(operand);
   }
 
+  /**
+   * glibc's {@code atan2(y, x)} returns {@code x + y} for a NaN operand, which x86-64 evaluates to
+   * {@code x}'s NaN when both are NaN; Java's order of that addition depends on the JIT tier, so
+   * the NaN operand is returned explicitly, quieted ({@code x + x}), the right one first.
+   */
   public static double atan2Double(double left, double right) {
-    return StrictMath.atan2(left, right);
+    return right != right
+        ? right + right
+        : left != left ? left + left : StrictMath.atan2(left, right);
   }
 
   /** Native {@code x * 180 / M_PI}, in that order. */

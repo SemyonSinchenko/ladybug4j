@@ -14,8 +14,11 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * and the rescaling factor {@code 10^k} as trailing {@code long} arguments, two words each when the
  * computation is 128-bit; the kernel passes them from the bound types, and a fused stage inlines
  * them as constants. A downscaling cast also takes the source scale, which only its failure message
- * reads. A 128-bit result is a {@code ...Low} and {@code ...High} pair, as in {@link
- * Int128Definitions}.
+ * reads. A definition that divides by the factor ({@code FLOOR}, {@code CEIL}, downscaling casts,
+ * casts to an integer) takes the factor's reciprocal last, and divides through {@link
+ * DivisorMagic}: a one-word computation its magic number and shift, a two-word one its {@code
+ * int128Reciprocal} and shift; reciprocal 0 divides. A 128-bit result is a {@code ...Low} and
+ * {@code ...High} pair, as in {@link Int128Definitions}.
  *
  * <p>Results are exact: where native computes in a narrower type and wraps, or rounds a floating
  * value twice, the definition fails or rounds once instead. A decimal's comparison, {@code %},
@@ -2214,9 +2217,17 @@ public final class DecimalDefinitions {
   }
 
   public static short downscaleDecimal16ToDecimal16(
-      short value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      short value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2224,7 +2235,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal16ToDecimal16Failure(
-      short value, long factor, long bound, long sourceScale) {
+      short value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2237,9 +2248,17 @@ public final class DecimalDefinitions {
   }
 
   public static int downscaleDecimal16ToDecimal32(
-      short value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      short value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2247,7 +2266,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal16ToDecimal32Failure(
-      short value, long factor, long bound, long sourceScale) {
+      short value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2260,9 +2279,17 @@ public final class DecimalDefinitions {
   }
 
   public static long downscaleDecimal16ToDecimal64(
-      short value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      short value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2270,7 +2297,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal16ToDecimal64Failure(
-      short value, long factor, long bound, long sourceScale) {
+      short value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2288,7 +2315,9 @@ public final class DecimalDefinitions {
       long factorHigh,
       long boundLow,
       long boundHigh,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -2299,7 +2328,14 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     return low;
   }
 
@@ -2310,6 +2346,8 @@ public final class DecimalDefinitions {
       long boundLow,
       long boundHigh,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2321,8 +2359,22 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
@@ -2335,7 +2387,9 @@ public final class DecimalDefinitions {
       long factorHigh,
       long boundLow,
       long boundHigh,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2348,9 +2402,17 @@ public final class DecimalDefinitions {
   }
 
   public static short downscaleDecimal32ToDecimal16(
-      int value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      int value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2358,7 +2420,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal32ToDecimal16Failure(
-      int value, long factor, long bound, long sourceScale) {
+      int value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2371,9 +2433,17 @@ public final class DecimalDefinitions {
   }
 
   public static int downscaleDecimal32ToDecimal32(
-      int value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      int value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2381,7 +2451,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal32ToDecimal32Failure(
-      int value, long factor, long bound, long sourceScale) {
+      int value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2394,9 +2464,17 @@ public final class DecimalDefinitions {
   }
 
   public static long downscaleDecimal32ToDecimal64(
-      int value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      int value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2404,7 +2482,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal32ToDecimal64Failure(
-      int value, long factor, long bound, long sourceScale) {
+      int value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2417,7 +2495,14 @@ public final class DecimalDefinitions {
   }
 
   public static long downscaleDecimal32ToDecimal128Low(
-      int value, long factorLow, long factorHigh, long boundLow, long boundHigh, long sourceScale) {
+      int value,
+      long factorLow,
+      long factorHigh,
+      long boundLow,
+      long boundHigh,
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -2428,7 +2513,14 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     return low;
   }
 
@@ -2439,6 +2531,8 @@ public final class DecimalDefinitions {
       long boundLow,
       long boundHigh,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2450,8 +2544,22 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
@@ -2459,7 +2567,14 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal32ToDecimal128HighFailure(
-      int value, long factorLow, long factorHigh, long boundLow, long boundHigh, long sourceScale) {
+      int value,
+      long factorLow,
+      long factorHigh,
+      long boundLow,
+      long boundHigh,
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2472,9 +2587,17 @@ public final class DecimalDefinitions {
   }
 
   public static short downscaleDecimal64ToDecimal16(
-      long value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      long value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2482,7 +2605,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal64ToDecimal16Failure(
-      long value, long factor, long bound, long sourceScale) {
+      long value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2495,9 +2618,17 @@ public final class DecimalDefinitions {
   }
 
   public static int downscaleDecimal64ToDecimal32(
-      long value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      long value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2505,7 +2636,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal64ToDecimal32Failure(
-      long value, long factor, long bound, long sourceScale) {
+      long value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2518,9 +2649,17 @@ public final class DecimalDefinitions {
   }
 
   public static long downscaleDecimal64ToDecimal64(
-      long value, long factor, long bound, long sourceScale, ErrorSink errors) {
+      long value,
+      long factor,
+      long bound,
+      long sourceScale,
+      long factorMagic,
+      long factorShift,
+      ErrorSink errors) {
     long half = factor / 2;
-    long scaled = (value + (value < 0 ? -half : half)) / factor;
+    long scaled =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (scaled >= bound || scaled <= -bound) {
       errors.fail();
     }
@@ -2528,7 +2667,7 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException downscaleDecimal64ToDecimal64Failure(
-      long value, long factor, long bound, long sourceScale) {
+      long value, long factor, long bound, long sourceScale, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2546,7 +2685,9 @@ public final class DecimalDefinitions {
       long factorHigh,
       long boundLow,
       long boundHigh,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -2557,7 +2698,14 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     return low;
   }
 
@@ -2568,6 +2716,8 @@ public final class DecimalDefinitions {
       long boundLow,
       long boundHigh,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2579,8 +2729,22 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
@@ -2593,7 +2757,9 @@ public final class DecimalDefinitions {
       long factorHigh,
       long boundLow,
       long boundHigh,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(value, (value < 0 ? -1L : 0L), (int) sourceScale)
@@ -2612,6 +2778,8 @@ public final class DecimalDefinitions {
       long factorHigh,
       long bound,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2623,8 +2791,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, bound, 0L)) {
       errors.fail();
     }
@@ -2637,7 +2819,9 @@ public final class DecimalDefinitions {
       long factorLow,
       long factorHigh,
       long bound,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(valueLow, valueHigh, (int) sourceScale)
@@ -2656,6 +2840,8 @@ public final class DecimalDefinitions {
       long factorHigh,
       long bound,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2667,8 +2853,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, bound, 0L)) {
       errors.fail();
     }
@@ -2681,7 +2881,9 @@ public final class DecimalDefinitions {
       long factorLow,
       long factorHigh,
       long bound,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(valueLow, valueHigh, (int) sourceScale)
@@ -2700,6 +2902,8 @@ public final class DecimalDefinitions {
       long factorHigh,
       long bound,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2711,8 +2915,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, bound, 0L)) {
       errors.fail();
     }
@@ -2725,7 +2943,9 @@ public final class DecimalDefinitions {
       long factorLow,
       long factorHigh,
       long bound,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(valueLow, valueHigh, (int) sourceScale)
@@ -2744,7 +2964,9 @@ public final class DecimalDefinitions {
       long factorHigh,
       long boundLow,
       long boundHigh,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -2755,7 +2977,14 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     return low;
   }
 
@@ -2767,6 +2996,8 @@ public final class DecimalDefinitions {
       long boundLow,
       long boundHigh,
       long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift,
       ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
@@ -2778,8 +3009,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
@@ -2793,7 +3038,9 @@ public final class DecimalDefinitions {
       long factorHigh,
       long boundLow,
       long boundHigh,
-      long sourceScale) {
+      long sourceScale,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Decimal Cast Failed: input "
             + Int128Math.toDecimalString(valueLow, valueHigh, (int) sourceScale)
@@ -2809,66 +3056,106 @@ public final class DecimalDefinitions {
   // truncated toward zero, then moved down (floor of a negative value) or up (ceiling of a
   // positive one) when a remainder is left. The result never leaves the width's range.
 
-  public static short floorDecimal16(short value, long factor) {
-    long quotient = value / factor;
+  public static short floorDecimal16(short value, long factor, long factorMagic, long factorShift) {
+    long quotient = DivisorMagic.divideByFactor(value, factor, factorMagic, factorShift);
     return (short) (value < 0 && quotient * factor != value ? quotient - 1 : quotient);
   }
 
-  public static short ceilDecimal16(short value, long factor) {
-    long quotient = value / factor;
+  public static short ceilDecimal16(short value, long factor, long factorMagic, long factorShift) {
+    long quotient = DivisorMagic.divideByFactor(value, factor, factorMagic, factorShift);
     return (short) (value > 0 && quotient * factor != value ? quotient + 1 : quotient);
   }
 
-  public static int floorDecimal32(int value, long factor) {
-    long quotient = value / factor;
+  public static int floorDecimal32(int value, long factor, long factorMagic, long factorShift) {
+    long quotient = DivisorMagic.divideByFactor(value, factor, factorMagic, factorShift);
     return (int) (value < 0 && quotient * factor != value ? quotient - 1 : quotient);
   }
 
-  public static int ceilDecimal32(int value, long factor) {
-    long quotient = value / factor;
+  public static int ceilDecimal32(int value, long factor, long factorMagic, long factorShift) {
+    long quotient = DivisorMagic.divideByFactor(value, factor, factorMagic, factorShift);
     return (int) (value > 0 && quotient * factor != value ? quotient + 1 : quotient);
   }
 
-  public static long floorDecimal64(long value, long factor) {
-    long quotient = value / factor;
+  public static long floorDecimal64(long value, long factor, long factorMagic, long factorShift) {
+    long quotient = DivisorMagic.divideByFactor(value, factor, factorMagic, factorShift);
     return (value < 0 && quotient * factor != value ? quotient - 1 : quotient);
   }
 
-  public static long ceilDecimal64(long value, long factor) {
-    long quotient = value / factor;
+  public static long ceilDecimal64(long value, long factor, long factorMagic, long factorShift) {
+    long quotient = DivisorMagic.divideByFactor(value, factor, factorMagic, factorShift);
     return (value > 0 && quotient * factor != value ? quotient + 1 : quotient);
   }
 
   public static long floorDecimal128Low(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
-    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
-    return valueHigh < 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
+    long quotientLow =
+        DivisorMagic.divideByFactorLow(
+            valueLow, valueHigh, factorLow, factorHigh, factorReciprocal, factorReciprocalShift);
+    return valueHigh < 0
+            && DivisorMagic.hasRemainderByFactor(
+                valueLow, valueHigh, quotientLow, factorLow, factorHigh, factorReciprocal)
         ? Int128Math.subtractLow(quotientLow, 1)
         : quotientLow;
   }
 
   public static long floorDecimal128High(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
-    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
-    long quotientHigh = Int128Math.divideHigh(valueLow, valueHigh, factorLow, factorHigh);
-    return valueHigh < 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
+    long quotientLow =
+        DivisorMagic.divideByFactorLow(
+            valueLow, valueHigh, factorLow, factorHigh, factorReciprocal, factorReciprocalShift);
+    long quotientHigh =
+        DivisorMagic.divideByFactorHigh(
+            valueLow, valueHigh, factorLow, factorHigh, factorReciprocal, factorReciprocalShift);
+    return valueHigh < 0
+            && DivisorMagic.hasRemainderByFactor(
+                valueLow, valueHigh, quotientLow, factorLow, factorHigh, factorReciprocal)
         ? Int128Math.subtractHigh(quotientLow, quotientHigh, 1, 0)
         : quotientHigh;
   }
 
   public static long ceilDecimal128Low(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
-    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
-    return valueHigh >= 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
+    long quotientLow =
+        DivisorMagic.divideByFactorLow(
+            valueLow, valueHigh, factorLow, factorHigh, factorReciprocal, factorReciprocalShift);
+    return valueHigh >= 0
+            && DivisorMagic.hasRemainderByFactor(
+                valueLow, valueHigh, quotientLow, factorLow, factorHigh, factorReciprocal)
         ? Int128Math.addLow(quotientLow, 1)
         : quotientLow;
   }
 
   public static long ceilDecimal128High(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
-    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
-    long quotientHigh = Int128Math.divideHigh(valueLow, valueHigh, factorLow, factorHigh);
-    return valueHigh >= 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
+    long quotientLow =
+        DivisorMagic.divideByFactorLow(
+            valueLow, valueHigh, factorLow, factorHigh, factorReciprocal, factorReciprocalShift);
+    long quotientHigh =
+        DivisorMagic.divideByFactorHigh(
+            valueLow, valueHigh, factorLow, factorHigh, factorReciprocal, factorReciprocalShift);
+    return valueHigh >= 0
+            && DivisorMagic.hasRemainderByFactor(
+                valueLow, valueHigh, quotientLow, factorLow, factorHigh, factorReciprocal)
         ? Int128Math.addHigh(quotientLow, quotientHigh, 1, 0)
         : quotientHigh;
   }
@@ -2926,23 +3213,7 @@ public final class DecimalDefinitions {
             "Overflow encountered when attempting to divide decimals");
   }
 
-  public static long divideDecimal128To128Low(
-      long leftLow,
-      long leftHigh,
-      long rightLow,
-      long rightHigh,
-      long exponent,
-      long boundLow,
-      long boundHigh) {
-    long magnitude =
-        DecimalDivision.magnitudeLow(
-            leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh);
-    return DecimalDivision.negative(leftHigh, rightHigh)
-        ? Int128Math.negateLow(magnitude)
-        : magnitude;
-  }
-
-  public static long divideDecimal128To128High(
+  public static long divideDecimal128To128Wide(
       long leftLow,
       long leftHigh,
       long rightLow,
@@ -2953,22 +3224,17 @@ public final class DecimalDefinitions {
       ErrorSink errors) {
     long magnitudeHigh =
         DecimalDivision.magnitudeHigh(
-            leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh);
+            leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh, errors);
     if (magnitudeHigh == DecimalDivision.FAILED) {
       errors.fail();
     }
-    // Only a negative quotient needs the low word, to propagate the negation's carry.
-    boolean negate =
-        magnitudeHigh != DecimalDivision.FAILED && DecimalDivision.negative(leftHigh, rightHigh);
-    long magnitudeLow =
-        negate
-            ? DecimalDivision.magnitudeLow(
-                leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh)
-            : 0;
+    long magnitudeLow = errors.carriedLow();
+    boolean negate = DecimalDivision.negative(leftHigh, rightHigh);
+    errors.carryLow(negate ? Int128Math.negateLow(magnitudeLow) : magnitudeLow);
     return negate ? Int128Math.negateHigh(magnitudeLow, magnitudeHigh) : magnitudeHigh;
   }
 
-  public static FunctionValueException divideDecimal128To128HighFailure(
+  public static FunctionValueException divideDecimal128To128WideFailure(
       long leftLow,
       long leftHigh,
       long rightLow,
@@ -2983,25 +3249,119 @@ public final class DecimalDefinitions {
             "Overflow encountered when attempting to divide decimals");
   }
 
+  // Remainders: operands widened to DECIMAL(38, s1) and DECIMAL(38, s2), brought to the larger
+  // scale, truncated with the dividend's sign. The magnitude is below the divisor's and at most the
+  // dividend's, so it fits the result and only a zero divisor fails.
+
+  public static short moduloDecimal128To16(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long scaleDifference,
+      ErrorSink errors) {
+    if ((rightLow | rightHigh) == 0) {
+      errors.fail();
+    }
+    long magnitude =
+        DecimalDivision.remainderWord(leftLow, leftHigh, rightLow, rightHigh, scaleDifference);
+    return (short) (leftHigh < 0 ? -magnitude : magnitude);
+  }
+
+  public static FunctionValueException moduloDecimal128To16Failure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long scaleDifference) {
+    return FunctionValueException.runtime("Modulo by zero.");
+  }
+
+  public static int moduloDecimal128To32(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long scaleDifference,
+      ErrorSink errors) {
+    if ((rightLow | rightHigh) == 0) {
+      errors.fail();
+    }
+    long magnitude =
+        DecimalDivision.remainderWord(leftLow, leftHigh, rightLow, rightHigh, scaleDifference);
+    return (int) (leftHigh < 0 ? -magnitude : magnitude);
+  }
+
+  public static FunctionValueException moduloDecimal128To32Failure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long scaleDifference) {
+    return FunctionValueException.runtime("Modulo by zero.");
+  }
+
+  public static long moduloDecimal128To64(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long scaleDifference,
+      ErrorSink errors) {
+    if ((rightLow | rightHigh) == 0) {
+      errors.fail();
+    }
+    long magnitude =
+        DecimalDivision.remainderWord(leftLow, leftHigh, rightLow, rightHigh, scaleDifference);
+    return leftHigh < 0 ? -magnitude : magnitude;
+  }
+
+  public static FunctionValueException moduloDecimal128To64Failure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long scaleDifference) {
+    return FunctionValueException.runtime("Modulo by zero.");
+  }
+
+  public static long moduloDecimal128To128Wide(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long scaleDifference,
+      ErrorSink errors) {
+    if ((rightLow | rightHigh) == 0) {
+      errors.fail();
+    }
+    long magnitudeHigh =
+        DecimalDivision.remainderHigh(
+            leftLow, leftHigh, rightLow, rightHigh, scaleDifference, errors);
+    long magnitudeLow = errors.carriedLow();
+    errors.carryLow(leftHigh < 0 ? Int128Math.negateLow(magnitudeLow) : magnitudeLow);
+    return leftHigh < 0 ? Int128Math.negateHigh(magnitudeLow, magnitudeHigh) : magnitudeHigh;
+  }
+
+  public static FunctionValueException moduloDecimal128To128WideFailure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long scaleDifference) {
+    return FunctionValueException.runtime("Modulo by zero.");
+  }
+
   // Casts from a decimal: divided by 10^s, rounding half away from zero, then checked
   // against the target range. A floating target divides in its own type.
 
-  public static long castDecimal16ToInt64(short value, long factor) {
+  public static long castDecimal16ToInt64(
+      short value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static int castDecimal16ToInt32(short value, long factor, ErrorSink errors) {
+  public static int castDecimal16ToInt32(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -2147483648L && rounded <= 2147483647L)) {
       errors.fail();
     }
     return (int) rounded;
   }
 
-  public static FunctionValueException castDecimal16ToInt32Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToInt32Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3009,16 +3369,20 @@ public final class DecimalDefinitions {
             + " is not in INT32 range");
   }
 
-  public static short castDecimal16ToInt16(short value, long factor, ErrorSink errors) {
+  public static short castDecimal16ToInt16(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -32768L && rounded <= 32767L)) {
       errors.fail();
     }
     return (short) rounded;
   }
 
-  public static FunctionValueException castDecimal16ToInt16Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToInt16Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3026,16 +3390,20 @@ public final class DecimalDefinitions {
             + " is not in INT16 range");
   }
 
-  public static byte castDecimal16ToInt8(short value, long factor, ErrorSink errors) {
+  public static byte castDecimal16ToInt8(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -128L && rounded <= 127L)) {
       errors.fail();
     }
     return (byte) rounded;
   }
 
-  public static FunctionValueException castDecimal16ToInt8Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToInt8Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3043,16 +3411,20 @@ public final class DecimalDefinitions {
             + " is not in INT8 range");
   }
 
-  public static long castDecimal16ToUInt64(short value, long factor, ErrorSink errors) {
+  public static long castDecimal16ToUInt64(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0)) {
       errors.fail();
     }
     return rounded;
   }
 
-  public static FunctionValueException castDecimal16ToUInt64Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToUInt64Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3060,16 +3432,20 @@ public final class DecimalDefinitions {
             + " is not in UINT64 range");
   }
 
-  public static int castDecimal16ToUInt32(short value, long factor, ErrorSink errors) {
+  public static int castDecimal16ToUInt32(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 4294967295L)) {
       errors.fail();
     }
     return (int) rounded;
   }
 
-  public static FunctionValueException castDecimal16ToUInt32Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToUInt32Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3077,16 +3453,20 @@ public final class DecimalDefinitions {
             + " is not in UINT32 range");
   }
 
-  public static short castDecimal16ToUInt16(short value, long factor, ErrorSink errors) {
+  public static short castDecimal16ToUInt16(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 65535L)) {
       errors.fail();
     }
     return (short) rounded;
   }
 
-  public static FunctionValueException castDecimal16ToUInt16Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToUInt16Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3094,16 +3474,20 @@ public final class DecimalDefinitions {
             + " is not in UINT16 range");
   }
 
-  public static byte castDecimal16ToUInt8(short value, long factor, ErrorSink errors) {
+  public static byte castDecimal16ToUInt8(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 255L)) {
       errors.fail();
     }
     return (byte) rounded;
   }
 
-  public static FunctionValueException castDecimal16ToUInt8Failure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToUInt8Failure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3111,32 +3495,43 @@ public final class DecimalDefinitions {
             + " is not in UINT8 range");
   }
 
-  public static long castDecimal16ToInt128Low(short value, long factor) {
+  public static long castDecimal16ToInt128Low(
+      short value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static long castDecimal16ToInt128High(short value, long factor) {
+  public static long castDecimal16ToInt128High(
+      short value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded < 0 ? -1L : 0L;
   }
 
-  public static long castDecimal16ToUInt128Low(short value, long factor) {
+  public static long castDecimal16ToUInt128Low(
+      short value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static long castDecimal16ToUInt128High(short value, long factor, ErrorSink errors) {
+  public static long castDecimal16ToUInt128High(
+      short value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     if (value < 0) {
       errors.fail();
     }
     return 0L;
   }
 
-  public static FunctionValueException castDecimal16ToUInt128HighFailure(short value, long factor) {
+  public static FunctionValueException castDecimal16ToUInt128HighFailure(
+      short value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow("Cannot cast negative value to UINT128.");
   }
 
@@ -3148,22 +3543,29 @@ public final class DecimalDefinitions {
     return (float) value / (float) factor;
   }
 
-  public static long castDecimal32ToInt64(int value, long factor) {
+  public static long castDecimal32ToInt64(
+      int value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static int castDecimal32ToInt32(int value, long factor, ErrorSink errors) {
+  public static int castDecimal32ToInt32(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -2147483648L && rounded <= 2147483647L)) {
       errors.fail();
     }
     return (int) rounded;
   }
 
-  public static FunctionValueException castDecimal32ToInt32Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToInt32Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3171,16 +3573,20 @@ public final class DecimalDefinitions {
             + " is not in INT32 range");
   }
 
-  public static short castDecimal32ToInt16(int value, long factor, ErrorSink errors) {
+  public static short castDecimal32ToInt16(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -32768L && rounded <= 32767L)) {
       errors.fail();
     }
     return (short) rounded;
   }
 
-  public static FunctionValueException castDecimal32ToInt16Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToInt16Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3188,16 +3594,20 @@ public final class DecimalDefinitions {
             + " is not in INT16 range");
   }
 
-  public static byte castDecimal32ToInt8(int value, long factor, ErrorSink errors) {
+  public static byte castDecimal32ToInt8(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -128L && rounded <= 127L)) {
       errors.fail();
     }
     return (byte) rounded;
   }
 
-  public static FunctionValueException castDecimal32ToInt8Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToInt8Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3205,16 +3615,20 @@ public final class DecimalDefinitions {
             + " is not in INT8 range");
   }
 
-  public static long castDecimal32ToUInt64(int value, long factor, ErrorSink errors) {
+  public static long castDecimal32ToUInt64(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0)) {
       errors.fail();
     }
     return rounded;
   }
 
-  public static FunctionValueException castDecimal32ToUInt64Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToUInt64Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3222,16 +3636,20 @@ public final class DecimalDefinitions {
             + " is not in UINT64 range");
   }
 
-  public static int castDecimal32ToUInt32(int value, long factor, ErrorSink errors) {
+  public static int castDecimal32ToUInt32(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 4294967295L)) {
       errors.fail();
     }
     return (int) rounded;
   }
 
-  public static FunctionValueException castDecimal32ToUInt32Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToUInt32Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3239,16 +3657,20 @@ public final class DecimalDefinitions {
             + " is not in UINT32 range");
   }
 
-  public static short castDecimal32ToUInt16(int value, long factor, ErrorSink errors) {
+  public static short castDecimal32ToUInt16(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 65535L)) {
       errors.fail();
     }
     return (short) rounded;
   }
 
-  public static FunctionValueException castDecimal32ToUInt16Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToUInt16Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3256,16 +3678,20 @@ public final class DecimalDefinitions {
             + " is not in UINT16 range");
   }
 
-  public static byte castDecimal32ToUInt8(int value, long factor, ErrorSink errors) {
+  public static byte castDecimal32ToUInt8(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 255L)) {
       errors.fail();
     }
     return (byte) rounded;
   }
 
-  public static FunctionValueException castDecimal32ToUInt8Failure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToUInt8Failure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3273,32 +3699,43 @@ public final class DecimalDefinitions {
             + " is not in UINT8 range");
   }
 
-  public static long castDecimal32ToInt128Low(int value, long factor) {
+  public static long castDecimal32ToInt128Low(
+      int value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static long castDecimal32ToInt128High(int value, long factor) {
+  public static long castDecimal32ToInt128High(
+      int value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded < 0 ? -1L : 0L;
   }
 
-  public static long castDecimal32ToUInt128Low(int value, long factor) {
+  public static long castDecimal32ToUInt128Low(
+      int value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static long castDecimal32ToUInt128High(int value, long factor, ErrorSink errors) {
+  public static long castDecimal32ToUInt128High(
+      int value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     if (value < 0) {
       errors.fail();
     }
     return 0L;
   }
 
-  public static FunctionValueException castDecimal32ToUInt128HighFailure(int value, long factor) {
+  public static FunctionValueException castDecimal32ToUInt128HighFailure(
+      int value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow("Cannot cast negative value to UINT128.");
   }
 
@@ -3310,22 +3747,29 @@ public final class DecimalDefinitions {
     return (float) value / (float) factor;
   }
 
-  public static long castDecimal64ToInt64(long value, long factor) {
+  public static long castDecimal64ToInt64(
+      long value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static int castDecimal64ToInt32(long value, long factor, ErrorSink errors) {
+  public static int castDecimal64ToInt32(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -2147483648L && rounded <= 2147483647L)) {
       errors.fail();
     }
     return (int) rounded;
   }
 
-  public static FunctionValueException castDecimal64ToInt32Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToInt32Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3333,16 +3777,20 @@ public final class DecimalDefinitions {
             + " is not in INT32 range");
   }
 
-  public static short castDecimal64ToInt16(long value, long factor, ErrorSink errors) {
+  public static short castDecimal64ToInt16(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -32768L && rounded <= 32767L)) {
       errors.fail();
     }
     return (short) rounded;
   }
 
-  public static FunctionValueException castDecimal64ToInt16Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToInt16Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3350,16 +3798,20 @@ public final class DecimalDefinitions {
             + " is not in INT16 range");
   }
 
-  public static byte castDecimal64ToInt8(long value, long factor, ErrorSink errors) {
+  public static byte castDecimal64ToInt8(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= -128L && rounded <= 127L)) {
       errors.fail();
     }
     return (byte) rounded;
   }
 
-  public static FunctionValueException castDecimal64ToInt8Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToInt8Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3367,16 +3819,20 @@ public final class DecimalDefinitions {
             + " is not in INT8 range");
   }
 
-  public static long castDecimal64ToUInt64(long value, long factor, ErrorSink errors) {
+  public static long castDecimal64ToUInt64(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0)) {
       errors.fail();
     }
     return rounded;
   }
 
-  public static FunctionValueException castDecimal64ToUInt64Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToUInt64Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3384,16 +3840,20 @@ public final class DecimalDefinitions {
             + " is not in UINT64 range");
   }
 
-  public static int castDecimal64ToUInt32(long value, long factor, ErrorSink errors) {
+  public static int castDecimal64ToUInt32(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 4294967295L)) {
       errors.fail();
     }
     return (int) rounded;
   }
 
-  public static FunctionValueException castDecimal64ToUInt32Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToUInt32Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3401,16 +3861,20 @@ public final class DecimalDefinitions {
             + " is not in UINT32 range");
   }
 
-  public static short castDecimal64ToUInt16(long value, long factor, ErrorSink errors) {
+  public static short castDecimal64ToUInt16(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 65535L)) {
       errors.fail();
     }
     return (short) rounded;
   }
 
-  public static FunctionValueException castDecimal64ToUInt16Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToUInt16Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3418,16 +3882,20 @@ public final class DecimalDefinitions {
             + " is not in UINT16 range");
   }
 
-  public static byte castDecimal64ToUInt8(long value, long factor, ErrorSink errors) {
+  public static byte castDecimal64ToUInt8(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     if (!(rounded >= 0 && rounded <= 255L)) {
       errors.fail();
     }
     return (byte) rounded;
   }
 
-  public static FunctionValueException castDecimal64ToUInt8Failure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToUInt8Failure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3435,32 +3903,43 @@ public final class DecimalDefinitions {
             + " is not in UINT8 range");
   }
 
-  public static long castDecimal64ToInt128Low(long value, long factor) {
+  public static long castDecimal64ToInt128Low(
+      long value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static long castDecimal64ToInt128High(long value, long factor) {
+  public static long castDecimal64ToInt128High(
+      long value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded < 0 ? -1L : 0L;
   }
 
-  public static long castDecimal64ToUInt128Low(long value, long factor) {
+  public static long castDecimal64ToUInt128Low(
+      long value, long factor, long factorMagic, long factorShift) {
     long half = factor / 2;
-    long rounded = (value + (value < 0 ? -half : half)) / factor;
+    long rounded =
+        DivisorMagic.divideByFactor(
+            value + (value < 0 ? -half : half), factor, factorMagic, factorShift);
     return rounded;
   }
 
-  public static long castDecimal64ToUInt128High(long value, long factor, ErrorSink errors) {
+  public static long castDecimal64ToUInt128High(
+      long value, long factor, long factorMagic, long factorShift, ErrorSink errors) {
     if (value < 0) {
       errors.fail();
     }
     return 0L;
   }
 
-  public static FunctionValueException castDecimal64ToUInt128HighFailure(long value, long factor) {
+  public static FunctionValueException castDecimal64ToUInt128HighFailure(
+      long value, long factor, long factorMagic, long factorShift) {
     return FunctionValueException.overflow("Cannot cast negative value to UINT128.");
   }
 
@@ -3473,7 +3952,13 @@ public final class DecimalDefinitions {
   }
 
   public static long castDecimal128ToInt64(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3484,8 +3969,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == low >> 63)) {
       errors.fail();
     }
@@ -3493,7 +3992,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToInt64Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3502,7 +4006,13 @@ public final class DecimalDefinitions {
   }
 
   public static int castDecimal128ToInt32(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3513,8 +4023,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == low >> 63 && low >= -2147483648L && low <= 2147483647L)) {
       errors.fail();
     }
@@ -3522,7 +4046,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToInt32Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3531,7 +4060,13 @@ public final class DecimalDefinitions {
   }
 
   public static short castDecimal128ToInt16(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3542,8 +4077,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == low >> 63 && low >= -32768L && low <= 32767L)) {
       errors.fail();
     }
@@ -3551,7 +4100,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToInt16Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3560,7 +4114,13 @@ public final class DecimalDefinitions {
   }
 
   public static byte castDecimal128ToInt8(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3571,8 +4131,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == low >> 63 && low >= -128L && low <= 127L)) {
       errors.fail();
     }
@@ -3580,7 +4154,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToInt8Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3589,7 +4168,13 @@ public final class DecimalDefinitions {
   }
 
   public static long castDecimal128ToUInt64(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3600,8 +4185,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == 0)) {
       errors.fail();
     }
@@ -3609,7 +4208,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToUInt64Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3618,7 +4222,13 @@ public final class DecimalDefinitions {
   }
 
   public static int castDecimal128ToUInt32(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3629,8 +4239,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == 0 && Long.compareUnsigned(low, 4294967295L) <= 0)) {
       errors.fail();
     }
@@ -3638,7 +4262,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToUInt32Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3647,7 +4276,13 @@ public final class DecimalDefinitions {
   }
 
   public static short castDecimal128ToUInt16(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3658,8 +4293,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == 0 && Long.compareUnsigned(low, 65535L) <= 0)) {
       errors.fail();
     }
@@ -3667,7 +4316,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToUInt16Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3676,7 +4330,13 @@ public final class DecimalDefinitions {
   }
 
   public static byte castDecimal128ToUInt8(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3687,8 +4347,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     if (!(high == 0 && Long.compareUnsigned(low, 255L) <= 0)) {
       errors.fail();
     }
@@ -3696,7 +4370,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToUInt8Failure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow(
         "Cast Failed: "
             + Int128Math.toDecimalString(
@@ -3705,7 +4384,12 @@ public final class DecimalDefinitions {
   }
 
   public static long castDecimal128ToInt128Low(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3716,12 +4400,24 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     return low;
   }
 
   public static long castDecimal128ToInt128High(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow =
@@ -3732,8 +4428,22 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low = Int128Math.divideLow(roundedLow, roundedHigh, factorLow, factorHigh);
-    long high = Int128Math.divideHigh(roundedLow, roundedHigh, factorLow, factorHigh);
+    long low =
+        DivisorMagic.divideByFactorLow(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
+    long high =
+        DivisorMagic.divideByFactorHigh(
+            roundedLow,
+            roundedHigh,
+            factorLow,
+            factorHigh,
+            factorReciprocal,
+            factorReciprocalShift);
     return high;
   }
 
@@ -3742,7 +4452,12 @@ public final class DecimalDefinitions {
   // with UINT128's maximum, so every INT128-backed decimal fails there.
 
   public static long castDecimal128ToUInt128Low(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     long halfLow = (factorLow >>> 1) | (factorHigh << 63);
     long halfHigh = factorHigh >> 1;
     long roundedLow = Int128Math.addLow(valueLow, halfLow);
@@ -3751,7 +4466,13 @@ public final class DecimalDefinitions {
   }
 
   public static long castDecimal128ToUInt128High(
-      long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift,
+      ErrorSink errors) {
     if (valueHigh < 0) {
       errors.fail();
     }
@@ -3762,7 +4483,12 @@ public final class DecimalDefinitions {
   }
 
   public static FunctionValueException castDecimal128ToUInt128HighFailure(
-      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+      long valueLow,
+      long valueHigh,
+      long factorLow,
+      long factorHigh,
+      long factorReciprocal,
+      long factorReciprocalShift) {
     return FunctionValueException.overflow("Cannot cast negative value to UINT128.");
   }
 

@@ -86,7 +86,7 @@ class ExactReferenceTest {
             BigDecimal left = new BigDecimal(record[3]);
             BigDecimal right = new BigDecimal(record[4]);
             if (operator != ScalarImplementation.MULTIPLY) {
-              // +, - and % bind both operands cast to the result type.
+              // +, - and % over operands of one type bind them cast to the result type.
               left = left.setScale(scale);
               right = right.setScale(scale);
             }

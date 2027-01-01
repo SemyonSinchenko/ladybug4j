@@ -200,6 +200,12 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
    * quotient scale, rounded half away from zero and checked against the result bound.
    */
   DECIMAL_DIVIDE(293),
+  /**
+   * Decimal {@code %} whose operands do not both have the result type: the remainder of operands
+   * widened to {@code DECIMAL(38, s1)} and {@code DECIMAL(38, s2)} at the larger scale, truncated
+   * with the dividend's sign; bounded by construction, so only a zero divisor fails.
+   */
+  DECIMAL_MODULO(294),
 
   // Temporal casts, one per target among DATE and the timestamp types. The kernel is
   // chosen by the source and target logical types, since every timestamp is physical INT64.
@@ -595,6 +601,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -855,6 +862,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -1077,6 +1085,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_DIVIDE,
+          DECIMAL_MODULO,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -1281,6 +1290,9 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
     }
     if (this == DECIMAL_DIVIDE) {
       return registered == DIVIDE;
+    }
+    if (this == DECIMAL_MODULO) {
+      return registered == MODULO;
     }
     if (this == DECIMAL_UPSCALE || this == DECIMAL_DOWNSCALE) {
       return registered == CAST_TO_DECIMAL;

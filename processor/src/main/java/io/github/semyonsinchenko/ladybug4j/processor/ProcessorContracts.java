@@ -967,11 +967,12 @@ public final class ProcessorContracts {
               + " native's Cannot order by message; per-worker sorted runs in Arrow-layout columns"
               + " leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k"
               + " state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary"
-              + " filter; LIMIT 0 stores nothing; with a spill directory a full sort's workers"
-              + " seal sorted runs into physically sorted blocks written as Arrow IPC, and the"
-              + " scan merges them block by block, in passes when their blocks do not fit, while"
-              + " a top-k never spills; without one, memory denial fails with"
-              + " LBJ-processor-memory-limit");
+              + " filter; LIMIT 0 stores nothing; with a spill directory a full sort's workers,"
+              + " and a top-k's when 2 x (skip + limit) passes 5 vectors of rows, seal sorted"
+              + " runs (a top-k its first skip + limit rows) into physically sorted blocks"
+              + " written as Arrow IPC, and the scan merges them block by block, in passes when"
+              + " their blocks do not fit, while a smaller top-k never spills; without one,"
+              + " memory denial fails with LBJ-processor-memory-limit");
 
   /** RecursiveExtend: the variable-length search of a recursive pattern. */
   public static final SupportEntry RECURSIVE_EXTEND =

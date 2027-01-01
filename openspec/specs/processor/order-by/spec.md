@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a full sort or a bounded top-k, with an explicit tie contract and sort state that a full sort spills as sorted runs under a configured spill directory. Memory, cleanup, steady-state allocation, generated-path equivalence, state layout and generic spill rules are those of processor/pipeline-runtime "Operator resource contract", "Arrow-shaped operator state" and "Operator spill contract".
+Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a full sort or a bounded top-k, with an explicit tie contract and sort state that a full sort, and a top-k with a large bound, spill as sorted runs under a configured spill directory. Memory, cleanup, steady-state allocation, generated-path equivalence, state layout and generic spill rules are those of processor/pipeline-runtime "Operator resource contract", "Arrow-shaped operator state" and "Operator spill contract".
 
 ## Requirements
 
@@ -94,7 +94,7 @@ An order-by SHALL store a payload group that stays unflat at its input as one fa
 - **THEN** the vectors hold the run's rows in sorted order exactly
 
 ### Requirement: Bounded top-k state
-Each worker's top-k state SHALL hold at most a bound of sorted rows plus one input batch, whatever the input size; the default bound is `max(10 240, 2 × (skip + limit))` rows. When `skip + limit` overflows, the order-by SHALL run as a full sort with the window applied at its result. The top-k result SHALL equal the full sort's window under the tie contract, on the interpreted and the generated path.
+Each worker's top-k state SHALL hold at most a bound of sorted rows plus one input batch, whatever the input size; the default bound is `max(10 240, 2 × (skip + limit))` rows. A top-k that spills ("Full sort spills sorted runs") SHALL keep that bound for its open run and at most `skip + limit` rows in each sealed run. When `skip + limit` overflows, the order-by SHALL run as a full sort with the window applied at its result. The top-k result SHALL equal the full sort's window under the tie contract, on the interpreted and the generated path.
 
 #### Scenario: Large input, small k
 - **WHEN** a top-k with `LIMIT 10` runs with one worker over 200 000 rows
@@ -113,7 +113,7 @@ Each worker's top-k state SHALL hold at most a bound of sorted rows plus one inp
 - **THEN** after every batch both runs hold the same encoded records in the same order, and the profile reports the same boundary-rejected rows
 
 ### Requirement: Order-by profile counters
-Per order-by operator, the profile SHALL report input rows, rows stored, sorted runs, rows emitted, and state bytes; a top-k SHALL also report its reductions and the input rows its boundary rejected; a full sort SHALL also report its merge passes and the spill counters of processor/pipeline-runtime "Operator spill contract".
+Per order-by operator, the profile SHALL report input rows, rows stored, sorted runs, rows emitted, and state bytes; a top-k SHALL also report its reductions and the input rows its boundary rejected; a full sort, and a top-k that spills, SHALL also report its merge passes and the spill counters of processor/pipeline-runtime "Operator spill contract".
 
 #### Scenario: Counters match work
 - **WHEN** a full sort over 1 000 rows, and a top-k with `LIMIT 5` over 50 000 rows, run with one worker
@@ -158,7 +158,7 @@ Full sort and top-k SHALL store and emit nested payload columns through the shar
 - **THEN** the query fails with `LBJ-processor-memory-limit` and parent, child and scratch bytes return to baseline after cleanup
 
 ### Requirement: Full sort spills sorted runs
-With a spill directory, each full-sort worker SHALL register one spillable consumer and check its grant once per batch; a top-k, whose state is bounded, SHALL NOT spill. A seal SHALL sort the open run and copy it in sorted order into blocks of bounded rows forming one sealed run, written as an Arrow IPC spill file with one record batch per block holding the key records, weights, payload columns in execution layout, and each unflat payload group as a list of its columns.
+With a spill directory, each full-sort worker, and each worker of a top-k whose `2 × (skip + limit)` passes the smallest reduction threshold (five vectors of rows: 10 240 at the default vector capacity), SHALL register one spillable consumer and check its grant once per batch; a top-k with a smaller bound SHALL NOT spill. A seal SHALL sort the open run and copy it, for a top-k only its first `skip + limit` rows, in sorted order into blocks of bounded rows forming one sealed run, written as an Arrow IPC spill file with one record batch per block holding the key records, weights, payload columns in execution layout, and each unflat payload group as a list of its columns.
 
 #### Scenario: Full sort spills and completes
 - **WHEN** an `ORDER BY` over three hundred thousand rows with string, `INT64` and `DOUBLE` keys runs with a spill directory under a small query limit, with one and with several workers
@@ -167,6 +167,14 @@ With a spill directory, each full-sort worker SHALL register one spillable consu
 #### Scenario: Top-k never spills
 - **WHEN** an `ORDER BY ... LIMIT 10` runs with a spill directory under a small query limit
 - **THEN** it spills nothing and returns the rows of the same query without a limit
+
+#### Scenario: Top-k with a large bound spills
+- **WHEN** top-k queries over three hundred thousand rows with a skip of half the rows and a limit of 10, a skip of 17 and a limit of a third of the rows, and a skip of all but five rows, run with a spill directory under a small query limit that the top-k's state passes, with one and with three workers
+- **THEN** each spills runs and returns the rows of the same query without spilling, and leaves no spill file and no leak
+
+#### Scenario: Which top-k spills
+- **WHEN** the spill rule is asked for `skip + limit` of 0, of half the smallest reduction threshold, and of one more, at vector capacities 1 and 2 048
+- **THEN** only the last spills
 
 ### Requirement: Merge reads spilled runs block by block
 The result scan SHALL merge runs with one resident block per run: an in-memory run pinned while merged, a spilled block read back and validated before use. An exhausted block SHALL be released before the next is read, unless a row of it is still being emitted. When the runs' largest blocks do not fit the room together, the scan SHALL first merge runs in groups into new spilled runs. Window, nulls, ties and factorization SHALL be unchanged; runs and blocks are released before their state closes.

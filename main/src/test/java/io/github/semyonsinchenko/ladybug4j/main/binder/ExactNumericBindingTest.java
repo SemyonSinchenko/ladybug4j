@@ -350,7 +350,7 @@ class ExactNumericBindingTest {
             "+(CAST(n.a, DECIMAL(13, 4)),CAST(n.b, DECIMAL(13, 4))) : DECIMAL(13, 4)",
             "-(CAST(n.a, DECIMAL(11, 2)),CAST(1, DECIMAL(11, 2))) : DECIMAL(11, 2)",
             "*(n.a,n.b) : DECIMAL(17, 6)",
-            "%(CAST(n.a, DECIMAL(6, 4)),n.b) : DECIMAL(6, 4)",
+            "%(CAST(n.a, DECIMAL(38, 2)),CAST(n.b, DECIMAL(38, 4))) : DECIMAL(6, 4)",
             "NEGATE(n.a) : DECIMAL(10, 2)",
             "/(CAST(n.a, DECIMAL(38, 2)),CAST(n.b, DECIMAL(38, 4))) : DECIMAL(21, 9)"),
         columns("MATCH (n:T) RETURN n.a + n.b, n.a - 1, n.a * n.b, n.a % n.b, -n.a, n.a / n.b"));
@@ -379,10 +379,19 @@ class ExactNumericBindingTest {
             "*(n.d4,CAST(n.i64, DECIMAL(19, 0))) : DECIMAL(24, 1)",
             "*(CAST(n.u64, DECIMAL(20, 0)),n.d4) : DECIMAL(25, 1)",
             "-(CAST(n.d4, DECIMAL(38, 1)),CAST(n.h, DECIMAL(38, 1))) : DECIMAL(38, 1)",
-            "%(n.d4,CAST(n.i64, DECIMAL(4, 1))) : DECIMAL(4, 1)"),
+            "%(CAST(n.d4, DECIMAL(38, 1)),CAST(n.i64, DECIMAL(38, 0))) : DECIMAL(4, 1)"),
         columns(
             "MATCH (n:T) RETURN n.d4 + n.i8, n.d4 * n.i8, n.d4 * n.i32, n.d4 * n.i64, n.u64 * n.d4,"
                 + " n.d4 - n.h, n.d4 % n.i64"));
+    // A remainder's operands keep native's cast to the result type only when both have its
+    // integer digits; otherwise they are widened as a quotient's are, where native's cast fails.
+    assertEquals(
+        List.of(
+            "%(n.d4,n.d4) : DECIMAL(4, 1)",
+            "%(CAST(n.a, DECIMAL(12, 4)),n.c) : DECIMAL(12, 4)",
+            "%(CAST(n.e, DECIMAL(38, 2)),CAST(n.d4, DECIMAL(38, 1))) : DECIMAL(5, 2)",
+            "%(n.d38,n.g) : DECIMAL(38, 20)"),
+        columns("MATCH (n:T) RETURN n.d4 % n.d4, n.a % n.c, n.e % n.d4, n.d38 % n.g"));
     // A product whose integer operand's digits take it past precision 38 is capped at 38, where
     // native casts the integer to the decimal's type and binds; when native fails too (twice the
     // decimal's precision plus one past 38), binding fails with native's message.
@@ -501,6 +510,39 @@ class ExactNumericBindingTest {
         failure("RETURN CAST(999999999999999999 AS DECIMAL(18, 0)) + CAST(1 AS DECIMAL(18, 0))"));
     assertEquals(
         List.of("+(n.s2,n.s2) : DECIMAL(18, 2)"), columns("MATCH (n:T) RETURN n.s2 + n.s2"));
+  }
+
+  /**
+   * Remainders of operands with unequal integer digits fold at the larger scale; native casts both
+   * operands to the remainder type and fails with a decimal cast overflow for each of these.
+   */
+  @Test
+  void decimalRemaindersFoldWithoutCastingToTheResultType() {
+    BoundStatementResult result =
+        bind("RETURN CAST(123.45 AS DECIMAL(5, 2)) % CAST(1000 AS DECIMAL(6, 0)) AS a,"
+                + " CAST(99.99 AS DECIMAL(4, 2)) % CAST(100 AS DECIMAL(3, 0)) AS b,"
+                + " CAST(123 AS DECIMAL(3, 0)) % CAST(1.5 AS DECIMAL(2, 1)) AS c,"
+                + " CAST(12.345 AS DECIMAL(5, 3)) % CAST(0.1 AS DECIMAL(2, 1)) AS d,"
+                + " CAST(7.5 AS DECIMAL(4, 2)) % 1000 AS e, 1000 % CAST(7.5 AS DECIMAL(4, 2)) AS f,"
+                + " CAST(-7.5 AS DECIMAL(4, 2)) % CAST(2 AS DECIMAL(3, 0)) AS g")
+            .statementResult();
+    List<String> values = new ArrayList<>();
+    for (BoundStatementResult.Column column : result.columns()) {
+      values.add(((LiteralExpression) column.expression()).value() + " : " + column.type());
+    }
+    assertEquals(
+        List.of(
+            new BoundValue.DecimalValue(12345, 0, LogicalType.decimal(5, 2)) + " : DECIMAL(5, 2)",
+            new BoundValue.DecimalValue(9999, 0, LogicalType.decimal(4, 2)) + " : DECIMAL(4, 2)",
+            new BoundValue.DecimalValue(0, 0, LogicalType.decimal(2, 1)) + " : DECIMAL(2, 1)",
+            new BoundValue.DecimalValue(45, 0, LogicalType.decimal(4, 3)) + " : DECIMAL(4, 3)",
+            new BoundValue.DecimalValue(750, 0, LogicalType.decimal(4, 2)) + " : DECIMAL(4, 2)",
+            new BoundValue.DecimalValue(250, 0, LogicalType.decimal(4, 2)) + " : DECIMAL(4, 2)",
+            new BoundValue.DecimalValue(-150, -1, LogicalType.decimal(4, 2)) + " : DECIMAL(4, 2)"),
+        values);
+    assertEquals(
+        "Runtime exception: Modulo by zero.",
+        failure("RETURN CAST(7.5 AS DECIMAL(4, 2)) % CAST(0 AS DECIMAL(6, 0))"));
   }
 
   @Test

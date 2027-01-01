@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.internal.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorSharedState;
@@ -45,6 +46,13 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * null row that belongs in the window. {@code combine} reduces the run to {@code k} rows. With
  * {@code k = 0} a worker stores nothing and stops pulling after its first batch, through the
  * ordinary end of its run.
+ *
+ * <p>With a spill directory, a full sort's workers are spillable consumers, and so are a top-k's
+ * once {@code 2k} passes the smallest reduction threshold ({@link #topKSpills}): such a bound can
+ * be the whole input (a skip of half the rows), and its state is bounded only by {@code 2k}. A
+ * top-k seal keeps the first {@code k} rows of the sorted run, and the boundary starts again from
+ * the next reduction, since it points into the open run. The result scan merges the sealed runs and
+ * applies the window as it does for a full sort. A smaller top-k keeps its state in memory.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the published runs are the execution's
  * shared state ({@code EXECUTION_GLOBAL}); a run is worker-local until combined ({@code
@@ -192,18 +200,30 @@ public final class OrderBySink implements PhysicalOperator {
     return (long) MIN_REDUCE_VECTORS * vectorCapacity;
   }
 
+  /**
+   * Whether a top-k with bound {@code k} spills: {@code 2k} passes {@link #minReduceRows}, so its
+   * state is not bounded by the smallest reduction threshold.
+   */
+  public static boolean topKSpills(long k, int vectorCapacity) {
+    return k > minReduceRows(vectorCapacity) / 2;
+  }
+
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     return new Runs(
         id,
         context,
-        type == PhysicalOperatorType.ORDER_BY ? OperatorSpill.of(context, id, "sort") : null);
+        spills(context.vectorCapacity()) ? OperatorSpill.of(context, id, "sort") : null);
   }
 
-  /** A full sort spills its runs; a top-k's state is bounded and never spills. */
+  /** A full sort spills its runs, and so does a top-k whose bound {@link #topKSpills}. */
   @Override
-  public boolean spillable() {
-    return type == PhysicalOperatorType.ORDER_BY;
+  public boolean spillable(ExecutionOptions options) {
+    return spills(options.vectorCapacity());
+  }
+
+  private boolean spills(int vectorCapacity) {
+    return type == PhysicalOperatorType.ORDER_BY || topKSpills(bound, vectorCapacity);
   }
 
   /** The rows of one block of a sealed run: four vectors. */
@@ -217,8 +237,9 @@ public final class OrderBySink implements PhysicalOperator {
     private final int operatorId;
     private final ExecutionContext context;
     private final AtomicReferenceArray<SortRun> runs;
-    // The full sort's spill state; null when the execution spills nothing or for a top-k. With
-    // it, the workers' sealed runs live in its consumers instead of being published here.
+    // The sort's spill state; null when the execution spills nothing or for a top-k that keeps
+    // its state in memory. With it, the workers' sealed runs live in its consumers instead of being
+    // published here.
     final OperatorSpill spill;
     private boolean finalized;
 
@@ -390,7 +411,7 @@ public final class OrderBySink implements PhysicalOperator {
     private long[] compactScratch = HeapScratch.emptyLongs();
     private final int rowCapacity;
     private SortRun run;
-    // The worker's spillable consumer while a spilling full sort runs; else null.
+    // The worker's spillable consumer while a spilling sort runs; else null.
     private SortConsumer consumer;
     private int runCount;
     private long boundary = -1;
@@ -495,9 +516,10 @@ public final class OrderBySink implements PhysicalOperator {
     }
 
     /**
-     * The worker's full-sort state as a spillable consumer: its open run is the current {@link
-     * SortRun}; a seal sorts it and copies it into sorted blocks, a {@link SortedRun}. Its open
-     * bytes and growth are computed on the owning thread and cached for others.
+     * The worker's sort state as a spillable consumer: its open run is the current {@link SortRun};
+     * a seal sorts it and copies it, or a top-k's first {@code k} rows of it, into sorted blocks, a
+     * {@link SortedRun}. Its open bytes and growth are computed on the owning thread and cached for
+     * others.
      */
     private final class SortConsumer extends SpillableConsumer {
 
@@ -562,9 +584,17 @@ public final class OrderBySink implements PhysicalOperator {
         }
         run.sort(cancellation);
         SortRun sealed = run;
+        long kept = bound >= 0 ? bound : Long.MAX_VALUE;
         java.util.List<SortRun> blocks =
             sealed.compactBlocks(
-                blockRows(worker.vectorCapacity()), LocalState.this::freshScope, compactScratch());
+                kept,
+                blockRows(worker.vectorCapacity()),
+                LocalState.this::freshScope,
+                compactScratch());
+        if (sealed.rows() > kept) {
+          profile.add(QueryProfile.Metric.TOP_K_REDUCTIONS, id, 1);
+        }
+        boundary = -1;
         run = null;
         cachedOpenBytes = 0;
         sealed.close();

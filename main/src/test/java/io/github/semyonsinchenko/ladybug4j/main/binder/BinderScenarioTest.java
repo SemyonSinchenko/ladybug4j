@@ -54,6 +54,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** Named binding behaviors of tasks 5.1-7.3 over the benchmark catalog. */
@@ -501,6 +502,88 @@ class BinderScenarioTest {
   }
 
   @Test
+  void labelPruningNarrowsANodesIdAndEveryReadOfItsProperties() {
+    BoundRegularQuery bound =
+        bind(
+            "MATCH (l:Place)<-[:personIsLocatedIn]-(p:Person)<-[:postHasCreator]-(post)"
+                + " WHERE post.content CONTAINS 'x' RETURN post.creationDate");
+    NodeExpression post =
+        match(bound).collection().graphs().get(0).nodes().stream()
+            .filter(node -> node.variableName().equals("post"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(List.of("Post"), tables(post.entries()));
+    long table = post.entries().getFirst().oid().value();
+    assertEquals(
+        List.of(table), post.internalId().infos().stream().map(PropertyInfo::tableId).toList());
+    PropertyExpression content =
+        (PropertyExpression) match(bound).predicate().orElseThrow().children().getFirst();
+    assertEquals(List.of(table), content.infos().stream().map(PropertyInfo::tableId).toList());
+    PropertyExpression returned =
+        (PropertyExpression) projection(bound).projectionExpressions().getFirst();
+    assertEquals(List.of(table), returned.infos().stream().map(PropertyInfo::tableId).toList());
+  }
+
+  @Test
+  void labelPruningRepeatsUntilNothingChanges() {
+    // One native pass leaves x at the destinations of every relationship group; the groups that
+    // cannot start at a Person go in that pass, and the next narrows x to what remains.
+    NodeExpression x =
+        match(bind("MATCH (a:Person)-[r]->(x) RETURN count(*)"))
+            .collection()
+            .graphs()
+            .get(0)
+            .nodes()
+            .get(1);
+    assertEquals(
+        Set.of("Person", "Tag", "Comment", "Post", "Organisation", "Place"),
+        Set.copyOf(tables(x.entries())));
+  }
+
+  @Test
+  void aWalkOfAtLeastOneStepPrunesItsEndpoints() {
+    NodeExpression walked =
+        match(bind("MATCH (a:Person)-[:knows*1..3]-(f) RETURN f.ID"))
+            .collection()
+            .graphs()
+            .get(0)
+            .nodes()
+            .get(1);
+    assertEquals(List.of("Person"), tables(walked.entries()));
+    int everyTable = TestSchemas.benchmark().catalog().nodeTables().size();
+    for (String query :
+        List.of(
+            "MATCH (a:Person)-[:knows*0..3]-(f) RETURN f.ID",
+            "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows*1..3]-(f) RETURN f.ID")) {
+      BoundRegularQuery bound = bind(query);
+      NodeExpression f = null;
+      for (var clause : bound.singleQueries().getFirst().queryParts().getFirst().readingClauses()) {
+        for (var graph : ((BoundMatchClause) clause).collection().graphs()) {
+          for (NodeExpression node : graph.nodes()) {
+            if (node.variableName().equals("f")) {
+              f = node;
+            }
+          }
+        }
+      }
+      assertEquals(everyTable, f.entries().size(), query);
+    }
+  }
+
+  @Test
+  void aNodePrunedToNoTableKeepsItsCreationInfos() {
+    NodeExpression tag =
+        match(bind("MATCH (a:Tag)-[:knows]->(b) RETURN b.ID"))
+            .collection()
+            .graphs()
+            .get(0)
+            .nodes()
+            .get(0);
+    assertEquals(List.of(), tables(tag.entries()));
+    assertEquals(1, tag.internalId().infos().size());
+  }
+
+  @Test
   void reusedNodesFollowNativeLabelRules() {
     NodeExpression replaced =
         match(bind("MATCH (a), (a:Person) RETURN a.ID"))
@@ -628,6 +711,34 @@ class BinderScenarioTest {
     assertEquals("EQUALS(_12_t.name,_20_Jamaica)", q7.children().get(1).uniqueName());
     assertEquals(
         "EQUALS(_6_.name,_8_Athlete)", match(benchmark(14)).predicate().orElseThrow().uniqueName());
+  }
+
+  @Test
+  void aCountOfAPrunedNodesPrimaryKeyCountsItsInternalId() {
+    AggregateFunctionExpression count =
+        (AggregateFunctionExpression)
+            projection(bind("MATCH (p:Person)-[:knows]->(f) RETURN count(DISTINCT f.ID)"))
+                .aggregateExpressions()
+                .get(0);
+    assertEquals("COUNT(DISTINCT _2_f.ID)", count.uniqueName());
+    assertEquals("COUNT(DISTINCT f.ID)", count.render());
+    assertEquals("_2_f._ID", count.children().get(0).uniqueName());
+    assertTrue(count.overload().distinct());
+    assertEquals(LogicalTypeId.INTERNAL_ID, count.children().get(0).type().id());
+  }
+
+  @Test
+  void aSubqueryInTheWhereLeavesTheClauseItsInlineMap() {
+    BoundExpression predicate =
+        match(
+                bind(
+                    "MATCH (p:Person {ID: 933})-[:knows*2..2]-(f:Person)"
+                        + " WHERE NOT EXISTS { MATCH (f)-[:knows]-(p) } RETURN count(*)"))
+            .predicate()
+            .orElseThrow();
+    assertEquals(ExpressionType.AND, predicate.expressionType());
+    assertEquals("EQUALS(_0_p.ID,_2_933)", predicate.children().get(0).uniqueName());
+    assertEquals(ExpressionType.NOT, predicate.children().get(1).expressionType());
   }
 
   @Test
