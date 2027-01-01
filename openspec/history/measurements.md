@@ -3482,6 +3482,68 @@ change, same session. ns per 1,024 rows.
 
 `INT128` division (`Int128DividePairBenchmark`, same session): the `Low`/`High` pair 18,634
 (divisors below 2^64) and 22,985 (above) against 8,543 and 11,106 for the `Low` definition alone,
-so C2 does not share that division either (draft 516). `DecimalArithmeticQueryBenchmark` (whole
+so C2 does not share that division either (draft 521). `DecimalArithmeticQueryBenchmark` (whole
 `sum` queries over the `Comment` table, 4 forks): 750-1,000 us per query in both trees and tiers,
 error 90-200 us, no resolvable difference.
+
+### 411-14 and 422 — warm-up inside a morsel, compared string CASE (2027-01-01)
+
+AWS c7i.4xlarge host C, cpuidle C1E/C6 off, JDK 25.0.4, 1 worker on CPUs 2,3. Head is 411-14 with 422, base the
+tree before both, twin is head again. Cold cells: 4 forks, a cold execution and 20 series runs, adaptive,
+geomean over forks, ratio to base.
+
+| workload / query | first | runs 1-5 | runs 6-20 | total | total (twin) |
+|---|---|---|---|---|---|
+| compute b1-bool-knows | 1.046 | 0.858 | 0.920 | 0.930 | 0.924 |
+| compute b3-bool-work | 1.020 | 0.835 | 1.008 | 0.950 | 0.927 |
+| compute m1-math-filter | 0.976 | 0.991 | 1.043 | 0.999 | 0.996 |
+| compute p2-sparse-1pct | 1.059 | 0.978 | 1.076 | 1.041 | 1.027 |
+| temporal-medium geomean (a01, a03, a06, a07) | 0.957 | 0.989 | 1.007 | 0.987 | 0.993 |
+
+Warm, 2 forks, LDBC SNB SF1, median ms head / base (ratio), identical checksums:
+
+| query | interpreted | eager | adaptive |
+|---|---|---|---|
+| b4 (custom/boolean, `coalesce(...) <> 'Firefox'` in the filter) | 1,641 / 3,380 (0.486) | 913 / 3,267 (0.280) | 1,009 / 3,245 (0.311) |
+| b4n (comparison pushed into the branches by hand) | 1,629 / 1,623 (1.004) | 907 / 919 (0.987) | 988 / 1,021 (0.968) |
+| b2 (string `CASE` grouping key) | 5,142 / 5,141 (1.000) | 5,146 / 5,146 (1.000) | 5,145 / 5,237 (0.982) |
+| b5 (string `CASE` grouping key) | 326 / 327 (0.998) | 297 / 298 (0.996) | 303 / 304 (1.000) |
+
+LDBC SNB SF1 interactive, 30 queries, adaptive, warm: head/base geomean 0.982, twin/base 1.011 (twin/head
+0.970-1.151 per query); q16 1.050 (twin 1.084), q28 0.768 (twin 0.745).
+
+### 407 — GOpt audit screens (2027-01-01)
+
+Laptop, container, no idle-state control; default rules and workers; 12 runs per text, median of
+the last 5; ratio = variant / twin (the original rerun after its variants); every variant's rows
+and row checksum equal the original's. Smoke timings at small scale, not a gate.
+
+| text (LDBC SF0.1) | `MATCH` split across `WITH *` | one label removed |
+|---|---|---|
+| q10 | 100x | |
+| q22 | 23x | |
+| q16 | 7.4x | 12x (`l`) |
+| q18 | 6.9x | 5.5x (`p`) |
+| q19 | 6.7x | |
+| q07 | 5.4x | |
+| q17 | 4.2x | |
+| q01 | 3.5x | 1.0-1.2x (`p`, `pl`, `t`) |
+| bi04 | 3.4x | 0.97x (`pl`) |
+| q03 | 2.9x | |
+| q30 | 2.7x | |
+| q28 | | 4.5x (`l`) |
+| q12 | | 2.5x (`l`) |
+| bi06 | | 2.2-2.5x (`c2`, `m`) |
+| ic01 | | 1.9x (`f`) |
+| q09 | | 1.8x (`l`) |
+| sc4 | | 1.5x (`p`) |
+| bi02 | | 1.08x (`t`) |
+
+bi07 with its chain split into two `MATCH` clauses before its optional legs: 3.3x. One `MATCH`
+split into two clauses without `WITH`: same plan on all 18 texts. LSQB q3 with its five `MATCH`
+clauses written as one: same plan.
+
+LSQB q8 (SF1), join-order trace estimates against exact counts: `tag1<-message<-comment`
+2,580,332-2,684,582 / 8,694,715; `message<-comment->tag2` 2,580,332-2,684,582 / 3,148,317; the
+chain 2,580,332-2,793,043 / 15,276,319; with `tag1.TagId <> tag2.TagId` (true share 0.905) and
+`NOT (comment)-[:Message_hasTag_Tag]->(tag1)` (true share 0.50) 26,845-27,930 / 6,907,213.

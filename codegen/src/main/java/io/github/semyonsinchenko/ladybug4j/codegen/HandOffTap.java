@@ -7,10 +7,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 /**
  * The tap between an adaptive region's input and its current path (the scalar operators or the
  * adopt-mode generated state). It forwards a batch, and once per morsel it lets the region flush
- * its measurements, request compilation, warm a cold stage, and choose the path of the morsel. When
- * the chosen path is not the running one, the batch is stashed, the running path is unwound with
- * {@code false}, and the region replays the batch into the other path, so every batch of a morsel
- * runs on one path.
+ * its measurements, request compilation, warm a cold stage, and choose the path of the morsel. On
+ * the interpreted path it also lets the region warm a cold stage once per {@link
+ * #WARM_POINT_BATCHES} batches inside a morsel, so a class published while a long morsel runs is
+ * warm for the next one. When the chosen path is not the running one, the batch is stashed, the
+ * running path is unwound with {@code false}, and the region replays the batch into the other path,
+ * so every batch of a morsel runs on one path.
  *
  * <p>In verification mode the scalar chain keeps driving: the tap evaluates the dry generated state
  * on every batch after the switch and the region compares the outcomes.
@@ -35,6 +37,10 @@ final class HandOffTap implements OperatorLocalState {
   private java.util.function.LongSupplier clock;
   private long inputNanos;
   private boolean timed = true;
+  private int sinceWarmPoint;
+
+  /** Batches of one morsel between two warm-up points inside it. */
+  static final int WARM_POINT_BATCHES = 1_024;
 
   HandOffTap(WorkerContext worker, OperatorLocalState input) {
     this.worker = worker;
@@ -120,22 +126,33 @@ final class HandOffTap implements OperatorLocalState {
           wanted = next;
           return false;
         } else if (path == AdaptiveRegion.INTERPRETED) {
-          if (timed) {
-            long warmStart = clock.getAsLong();
-            state.warmUp();
-            // The warm-up is reported apart, so it is excluded from the region's time.
-            inputNanos += clock.getAsLong() - warmStart;
-          } else {
-            state.warmUp();
-          }
+          warmUp();
         }
       }
+      sinceWarmPoint = 0;
+    } else if (path == AdaptiveRegion.INTERPRETED
+        && dry == null
+        && !disabled
+        && ++sinceWarmPoint >= WARM_POINT_BATCHES) {
+      sinceWarmPoint = 0;
+      warmUp();
     }
     if (dry != null) {
       return evaluateDry();
     }
     countBatch();
     return true;
+  }
+
+  private void warmUp() {
+    if (timed) {
+      long warmStart = clock.getAsLong();
+      state.warmUp();
+      // The warm-up is reported apart, so it is excluded from the region's time.
+      inputNanos += clock.getAsLong() - warmStart;
+    } else {
+      state.warmUp();
+    }
   }
 
   private void countBatch() {
