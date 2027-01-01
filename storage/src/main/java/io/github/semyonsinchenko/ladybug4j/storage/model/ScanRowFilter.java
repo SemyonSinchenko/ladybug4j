@@ -4,12 +4,12 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 
 /**
  * Row predicates a node or relationship scan evaluates inside the scan before it decodes the rest
- * of its projection (late materialization). The predicates run in stages, cheapest first: the scan
- * decodes the slots of one stage at the rows that passed the stages before it, evaluates the stage,
- * and keeps the passing rows. A sampled node scan's predicates are an optimization, not semantics:
- * the filters above re-apply every one, so a node source may ignore them unless it reports {@code
- * appliesRowFilter}. An owned node scan's and an extend's predicates have no filter above: their
- * source must apply them whenever {@link #active()}.
+ * of its projection (late materialization). The predicates run in stages, in the order {@link
+ * #stageAt} gives: the scan decodes the slots of one stage at the rows that passed the stages
+ * before it, evaluates the stage, and keeps the passing rows. A sampled node scan's predicates are
+ * an optimization, not semantics: the filters above re-apply every one, so a node source may ignore
+ * them unless it reports {@code appliesRowFilter}. An owned node scan's and an extend's predicates
+ * have no filter above: their source must apply them whenever {@link #active()}.
  *
  * <p>Lifetime: worker-local, one per scan; it borrows the scan's output chunk only during {@link
  * #filter}.
@@ -25,6 +25,18 @@ public interface ScanRowFilter {
 
   /** The number of stages, at least one. */
   int stages();
+
+  /**
+   * The stage the scan evaluates at position {@code position} of the current batch: over positions
+   * 0 to {@code stages() - 1} a permutation of the stages, which changes only at a call of {@link
+   * #active()}. The scan calls it once per position, in position order and before it decodes the
+   * stage's slots, and passes the stage it returns to every per-stage method; state a scan keeps
+   * per stage across batches is kept per returned stage. A stage that may raise is never placed
+   * before a stage that guards it.
+   */
+  default int stageAt(int position) {
+    return position;
+  }
 
   /** Whether stage {@code stage} reads output slot {@code slot}. */
   boolean reads(int stage, int slot);

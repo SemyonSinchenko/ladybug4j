@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHandOff;
 import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanPredicateOrders;
 import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
@@ -76,6 +77,8 @@ public final class ExecutionContext {
   // kept for the cache only once the whole execution ended normally.
   private RetainedChunks retainedChunks;
   private final List<RetainedChunks.WorkerChunks> givenBack = new ArrayList<>();
+  // The measured scan predicate orders: the statement's, or this execution's own without one.
+  private ScanPredicateOrders scanPredicateOrders = new ScanPredicateOrders();
 
   private ExecutionContext(
       Transaction transaction,
@@ -381,6 +384,22 @@ public final class ExecutionContext {
       throw new IllegalStateException("chunk retention is set before the execution starts");
     }
     this.retainedChunks = cache;
+  }
+
+  /**
+   * Lets this execution's scans follow and refine the prepared statement's measured predicate
+   * orders; call before the execution starts. Without it the execution keeps its own.
+   */
+  public void keepScanPredicateOrdersIn(ScanPredicateOrders orders) {
+    if (started) {
+      throw new IllegalStateException("scan predicate orders are set before the execution starts");
+    }
+    this.scanPredicateOrders = orders;
+  }
+
+  /** The measured scan predicate orders this execution's scans follow. */
+  public ScanPredicateOrders scanPredicateOrders() {
+    return scanPredicateOrders;
   }
 
   /** The statement's retained-chunk cache, or null when this execution allocates per execution. */

@@ -3164,6 +3164,21 @@ AWS c7i.4xlarge host C, cpuidle C1E/C6 off; base = `ee405bb9` (411-17, 444). Col
 | LSQB SF1, head / base (twin) | 0.999 (0.987) | |
 | LDBC SF1, head / base, 1 round | 1.004 | |
 
+### 411-9 — measured order of scan predicates (2026-12-31)
+
+Gate g9: AWS c7i.4xlarge host C, cpuidle C1E/C6 off, 4 rounds, warm windows 10-12 s warm-up and 3-4 s measure; base = `f8709fc5`, head = the first version of 411-9 (decode charged to the first stage, every timed call kept), twin = head. Geomean head/base; head/twin at 1 worker. The archived version (decode per column, fastest timed call per window) was not gated.
+
+| Workload (queries) | adaptive t1 | interpreted t1 | adaptive t8 | head/twin |
+|---|---|---|---|---|
+| types-medium `*-expr` (8) | 0.992 | 0.994 | 0.990 | 0.999 |
+| scenario-medium (6) | 0.935 | 0.907 | 0.922 | 1.016 |
+| temporal-medium (8) | 0.964 | 0.959 | 0.955 | 1.001 |
+| LDBC SF1 q20 (1) | 1.006 | 0.996 | 1.014 | 1.003 |
+
+Per query: scenario hub-sparse-1e-1-d16 0.67-0.75, temporal a11_sparse_amount_1pct 0.84-0.87 and a14_sparse_two_hop_0p1pct 0.82-0.87, aml-relay 0.93-0.94, dt-expr 0.96, i64-expr 0.93-0.99; u64-expr 1.019 / 1.017 / 1.045 (twin 1.000, never switches; draft 501); hub-sparse-1e-3-d16 noisy (twin 1.10).
+
+Audit 2 (laptop, 1 worker, 2 forks, forced / planned warm median, interpreted / adaptive, indicative): hub-sparse-1e-1-d16 selective predicate first 0.661 / 0.662; node-bool reversed 0.948 / 0.840; i8-expr modulo last 0.891 / 0.959; i64-expr modulo last 0.835 / 0.986; dt-expr `<>` last 0.972 / 0.905; u64-expr modulo first 1.060 / 1.046; edge-aml-math arithmetic first 1.142 / 1.102; temporal b01_relay_pair_ctl filters reversed 0.992 / 1.032.
+
 ### 409 — masked correlated domains (2026-12-31)
 
 Not a gate. These are the only timings behind turning the rule on by default; neither the 405 corpus nor AWS was run.
