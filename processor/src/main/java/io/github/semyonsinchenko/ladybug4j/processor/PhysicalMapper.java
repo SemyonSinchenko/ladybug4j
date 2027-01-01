@@ -2561,8 +2561,9 @@ public final class PhysicalMapper {
   /**
    * Native {@code mapPathPropertyProbe}'s mask pipeline: a second scan of the extend's result
    * feeding a node-ID-list masker, which marks each row's path node IDs and its bound and neighbour
-   * IDs in the masks of the build sides' scans of the recursive node. The scans are mapped already;
-   * the masker ends its pipeline.
+   * IDs in the masks of the build sides' scans of the recursive node and of the relationship build
+   * side's extension, whose neighbours it filters. The targets are mapped already; the masker ends
+   * its pipeline.
    */
   private SemiMasker pathMask(
       LogicalOperator.PathPropertyProbe probe,
@@ -2578,6 +2579,15 @@ public final class PhysicalMapper {
       if (scan == null) {
         throw new PlannerInvariantException(
             "PATH_PROPERTY_PROBE path mask target " + target.printExpressions() + " is not mapped");
+      }
+      targetIds.add(scan.id());
+    }
+    for (LogicalOperator.Extend relExtend : probe.pathMaskExtends()) {
+      if (!(mappedTargets.get(relExtend) instanceof ScanRelTable scan)) {
+        throw new PlannerInvariantException(
+            "PATH_PROPERTY_PROBE path mask extension "
+                + relExtend.printExpressions()
+                + " is not mapped to a relationship scan");
       }
       targetIds.add(scan.id());
     }

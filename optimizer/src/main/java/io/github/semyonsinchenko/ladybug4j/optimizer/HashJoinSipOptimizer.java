@@ -126,7 +126,8 @@ final class HashJoinSipOptimizer implements OptimizerRule {
 
   /**
    * Native {@code visitPathPropertyProbe}: a path mask over the build sides' plain scans of the
-   * recursive node, filled from the nodes on the emitted paths, without a cost check.
+   * recursive node, filled from the nodes on the emitted paths, without a cost check. Beyond
+   * native, it also filters the neighbours of the relationship build side's extension.
    */
   private static LogicalOperator pathPropertyProbe(PathPropertyProbe probe, RuleContext context) {
     String what = Describe.operator(probe);
@@ -139,7 +140,15 @@ final class HashJoinSipOptimizer implements OptimizerRule {
     for (ScanNodeTable scan : targets) {
       tables.addAll(scan.tableIds());
     }
-    context.reason(what + ": path mask over " + tables + ", " + targets.size() + " build scans");
+    context.reason(
+        what
+            + ": path mask over "
+            + tables
+            + ", "
+            + targets.size()
+            + " build scans, "
+            + probe.pathMaskExtends().size()
+            + " build extensions");
     return probe.withPathMaskTables(List.copyOf(tables));
   }
 
