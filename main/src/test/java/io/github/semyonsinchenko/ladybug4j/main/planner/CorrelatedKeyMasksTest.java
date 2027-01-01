@@ -38,7 +38,7 @@ class CorrelatedKeyMasksTest {
   /**
    * Message {@code m} has tag {@code m % TAGS}, creator {@code m % PERSONS}, likes from persons
    * {@code (m * 7 + k) % PERSONS} for {@code k < m % 4}, and replies {@code m + 1} and {@code m +
-   * 2} when {@code m % 5 == 0}.
+   * 2} when {@code m % 5 == 0}. Person {@code i} knows persons {@code i + 1} and {@code i + 3}.
    */
   private static InMemoryStorage storage() {
     TestCatalog schema =
@@ -49,7 +49,8 @@ class CorrelatedKeyMasksTest {
             .rel("hasTag", "Message", "Tag")
             .rel("hasCreator", "Message", "Person")
             .rel("likes", "Person", "Message")
-            .rel("replyOf", "Message", "Message");
+            .rel("replyOf", "Message", "Message")
+            .rel("knows", "Person", "Person");
     InMemoryTables.Builder tables =
         InMemoryTables.builder(schema)
             .column("Person", "id", ids(PERSONS))
@@ -66,6 +67,10 @@ class CorrelatedKeyMasksTest {
           tables.edge("replyOf", m + r, m);
         }
       }
+    }
+    for (int i = 0; i < PERSONS; i++) {
+      tables.edge("knows", i, (i + 1) % PERSONS);
+      tables.edge("knows", i, (i + 3) % PERSONS);
     }
     return InMemoryStorage.of(tables.build());
   }
@@ -116,6 +121,29 @@ class CorrelatedKeyMasksTest {
       assertTrue(
           scanMasks(explain) > scanMasks(nativePlan.plan().explain()),
           nativePlan.plan().explain() + "\n" + explain);
+      assertEquals(expected, sorted(ruled.rows()), threads + " workers\n" + explain);
+    }
+  }
+
+  @Test
+  void theKeysOfATriangleLegMaskTheIntersectionsBuilds() {
+    // The replies of message 40 are 41 and 42; their creators 41 and 42; the creator of 40 is 40,
+    // who knows 41 but not 42.
+    String query =
+        "MATCH (m:Message {id: 40})<-[:replyOf]-(c:Message)-[:hasCreator]->(p:Person)"
+            + " OPTIONAL MATCH (m)-[:hasCreator]->(a:Person)-[r:knows]-(p)"
+            + " RETURN c.id, p.id, r IS NULL";
+    InMemoryQueries.Outcome nativePlan = run(query, PassSequence.nativeOrder(), 1);
+    List<List<Object>> expected = sorted(nativePlan.rows());
+    assertEquals(List.of(List.of(41L, 41L, false), List.of(42L, 42L, true)), expected);
+    String nativeExplain = nativePlan.plan().explain();
+    assertTrue(nativeExplain.contains("INTERSECT"), nativeExplain);
+    assertEquals(0, scanMasks(nativeExplain), nativeExplain);
+    for (int threads : new int[] {1, 4}) {
+      InMemoryQueries.Outcome ruled = run(query, RULE, threads);
+      String explain = ruled.plan().explain();
+      assertTrue(explain.contains("INTERSECT"), explain);
+      assertEquals(2, scanMasks(explain), explain);
       assertEquals(expected, sorted(ruled.rows()), threads + " workers\n" + explain);
     }
   }
