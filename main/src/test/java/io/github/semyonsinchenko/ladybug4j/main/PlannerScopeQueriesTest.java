@@ -172,6 +172,30 @@ class PlannerScopeQueriesTest {
                 + " MATCH (a)-[:S]->(b {flag: v}) RETURN a.id, b.id"));
   }
 
+  /**
+   * A subquery in the clause's own {@code WHERE} naming the mapped variable leaves the clause's
+   * equality in place; a map the subquery writes on the outer variable stays in the subquery.
+   */
+  @Test
+  void anInlineMapSurvivesASubqueryInItsClause() {
+    assertEquals(
+        expected("3"),
+        rows(
+            "MATCH (a:A {id: 1})-[:E*1..2]->(c:A) WHERE NOT EXISTS { MATCH (a)-[:S]->(c) }"
+                + " RETURN c.id"));
+    assertEquals(
+        expected(),
+        rows(
+            "MATCH (a:A {id: 3})-[:E]->(c:A) WHERE NOT EXISTS { MATCH (a)-[:S]->(c) }"
+                + " RETURN c.id"));
+    assertEquals(
+        expected(),
+        rows("MATCH (a:A {flag: 20}) WHERE COUNT { MATCH (a)-[:S]->(b) } = 0 RETURN a.id"));
+    assertEquals(
+        expected("2", "4"),
+        rows("MATCH (a:A) WHERE NOT EXISTS { MATCH (a {flag: 20})-[:S]->(b) } RETURN a.id"));
+  }
+
   @Test
   void correlatedSubqueriesReadComputedOuterValues() {
     assertEquals(

@@ -144,7 +144,7 @@ A node variable reused across pattern parts SHALL bind to the same node expressi
 - **THEN** the first collection holds one connected query graph with three nodes and two relationships, and the second two query graphs in pattern order
 
 ### Requirement: Property binding and inline maps
-Property access on a pattern variable SHALL resolve case-insensitively against every table bound to it, giving the catalog spelling, per-table property identities and logical type. A property missing from all tables MUST fail with a binder error naming property and variable; one missing from some tables reads null there. Inline map values SHALL bind against the property type (forced cast for nodes, implicit for relationships) and become `EQUALS` predicates under "Match normalization". An inline map SHALL belong to the clause that writes it: a later clause naming the same variable without a map, after a `WITH` that carries it, MUST NOT apply it again (native fails such a query with "Cannot evaluate expression with type VARIABLE"; `upstream-defects.md`).
+Property access on a pattern variable SHALL resolve case-insensitively against every table bound to it, giving the catalog spelling, per-table property identities and logical type. A property missing from all tables MUST fail with a binder error naming property and variable; one missing from some tables reads null there. Inline map values SHALL bind against the property type (forced cast for nodes, implicit for relationships) and become `EQUALS` predicates under "Match normalization". An inline map SHALL belong to the clause that writes it: a later clause naming the same variable without a map, after a `WITH` that carries it, MUST NOT apply it again (native fails such a query with "Cannot evaluate expression with type VARIABLE"; `upstream-defects.md`). A subquery in the writing clause's `WHERE` that names the variable MUST NOT remove the map from that clause; it applies the map too, as native does. A map the subquery writes on an outer variable belongs to the subquery and MUST NOT reach the enclosing clause.
 
 #### Scenario: Catalog spelling
 - **WHEN** `RETURN p.firstname` binds against `Person.firstName`
@@ -161,6 +161,10 @@ Property access on a pattern variable SHALL resolve case-insensitively against e
 #### Scenario: Inline map stays in its clause
 - **WHEN** `UNWIND [20, 30] AS v MATCH (a:A {flag: v}) WITH a MATCH (a)-[:S]->(b) RETURN a.id, b.id` runs, `v` out of scope after the `WITH`
 - **THEN** it binds, the second match carries no equality on `a.flag`, and the rows are each `S` edge from an `a` whose flag is 20 or 30
+
+#### Scenario: Inline map survives a subquery in its clause
+- **WHEN** over `A` 1..4 (flags 20, 30, 20, 40), `E` 1->2, 2->3, 3->4 and `S` 1->2, 3->4, `MATCH (a:A {id: 1})-[:E*1..2]->(c:A) WHERE NOT EXISTS { MATCH (a)-[:S]->(c) } RETURN c.id`, `MATCH (a:A {flag: 20}) WHERE COUNT { MATCH (a)-[:S]->(b) } = 0 RETURN a.id` and `MATCH (a:A) WHERE NOT EXISTS { MATCH (a {flag: 20})-[:S]->(b) } RETURN a.id` run
+- **THEN** they return 3, no row, and 2 and 4; the first clause's bound predicate is the `AND` of `EQUALS(a.id, 1)`, as left operand, and the `NOT`
 
 ### Requirement: Variable scope
 Variables SHALL resolve through a case-insensitive scope in insertion order. An unbound variable MUST fail with a binder error naming it, with its span. The binder SHALL save and restore scopes: a restored scope holds exactly the saved variables in order, and variables added after the save MUST NOT resolve. Scoping after `RETURN` or `WITH` follows "Projection, ordering, and limit" and "WITH scope".

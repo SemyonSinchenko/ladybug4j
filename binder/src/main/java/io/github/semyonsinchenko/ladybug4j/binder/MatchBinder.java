@@ -74,12 +74,20 @@ final class MatchBinder {
    * New variables enter the caller's scope, which the caller restores.
    */
   Bound bindSubqueryPattern(List<PatternElement> elements, Optional<ParsedExpression> where) {
-    QueryGraphState.Collection collection = patterns.bindGraphPattern(elements, false);
-    BoundExpression predicate = where.map(expressions::bindWhere).orElse(null);
-    if (predicate != null) {
-      RecursivePath.requireEvaluable(predicate, "WHERE predicate");
+    // The subquery applies an enclosing clause's map of a variable it names, as native does, but
+    // the enclosing clause, whose own rewrite runs after its WHERE is bound, must still apply it.
+    List<GraphPatternBinder.SavedInlineMap> enclosing = patterns.saveInlineMaps();
+    try {
+      QueryGraphState.Collection collection = patterns.bindGraphPattern(elements, false);
+      BoundExpression predicate = where.map(expressions::bindWhere).orElse(null);
+      if (predicate != null) {
+        RecursivePath.requireEvaluable(predicate, "WHERE predicate");
+      }
+      return new Bound(
+          collection, rewriteMatchPattern(collection, predicate), MatchClauseType.MATCH);
+    } finally {
+      GraphPatternBinder.restoreInlineMaps(enclosing);
     }
-    return new Bound(collection, rewriteMatchPattern(collection, predicate), MatchClauseType.MATCH);
   }
 
   /** Native {@code createQueryNode(name, entries)}: a node outside any pattern or scope. */

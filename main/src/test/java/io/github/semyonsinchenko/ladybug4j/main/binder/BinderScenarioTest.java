@@ -714,6 +714,20 @@ class BinderScenarioTest {
   }
 
   @Test
+  void aSubqueryInTheWhereLeavesTheClauseItsInlineMap() {
+    BoundExpression predicate =
+        match(
+                bind(
+                    "MATCH (p:Person {ID: 933})-[:knows*2..2]-(f:Person)"
+                        + " WHERE NOT EXISTS { MATCH (f)-[:knows]-(p) } RETURN count(*)"))
+            .predicate()
+            .orElseThrow();
+    assertEquals(ExpressionType.AND, predicate.expressionType());
+    assertEquals("EQUALS(_0_p.ID,_2_933)", predicate.children().get(0).uniqueName());
+    assertEquals(ExpressionType.NOT, predicate.children().get(1).expressionType());
+  }
+
+  @Test
   void stringConstantsAreValidatedPooledUtf8() {
     BoundRegularQuery query =
         bind(
