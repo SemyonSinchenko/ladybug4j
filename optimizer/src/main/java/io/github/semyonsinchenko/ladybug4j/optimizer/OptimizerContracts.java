@@ -335,6 +335,18 @@ public final class OptimizerContracts {
                 + " results"),
         implemented(
             "optimizer",
+            "AggregateOptionalMatches",
+            "LBJ-optimizer-rule-aggregate-optional-matches",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before"
+                + " ProjectionPushDownOptimizer: an aggregate over a left join whose keys come from"
+                + " the outer rows and whose counts, integer sums, minima and maxima read only"
+                + " properties of variables the optional side binds, not COUNT(*) alone, aggregates"
+                + " the optional side by the join keys first and merges the partial results above"
+                + " the join, an unmatched outer row counting zero for a count and one for"
+                + " COUNT(*); preserves results"),
+        implemented(
+            "optimizer",
             "CountExtendTrees",
             "LBJ-optimizer-rule-count-extend-trees",
             Set.of(),

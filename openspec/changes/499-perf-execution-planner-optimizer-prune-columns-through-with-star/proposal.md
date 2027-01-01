@@ -1,6 +1,6 @@
 # Proposal: Prune columns through WITH *
 
-Status: draft stub, from the phrasing probe of draft 495 (2026-12-31). Not implemented; unplaced.
+Status: draft stub, from the phrasing probe of draft 500 (2026-12-31). Not implemented; unplaced.
 
 ## Why
 

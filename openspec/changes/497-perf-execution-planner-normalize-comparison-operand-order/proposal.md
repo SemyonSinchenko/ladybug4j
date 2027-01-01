@@ -1,6 +1,6 @@
 # Proposal: Normalize comparison operand order
 
-Status: draft stub, from the phrasing probe of draft 495 (2026-12-31). Not implemented; unplaced.
+Status: draft stub, from the phrasing probe of draft 500 (2026-12-31). Not implemented; unplaced.
 
 ## Why
 
@@ -14,4 +14,4 @@ points at a selectivity or pushdown rule that only recognizes property-first com
 Find where operand order matters (filter selectivity, predicate pushdown into scans, index seek
 detection, seed sampling) and normalize comparisons with one constant side to property-first
 (flipping `<`/`>`), once, before planning. Plans of both spellings must fingerprint alike
-(draft 495's test).
+(draft 500's test).

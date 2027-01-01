@@ -1,6 +1,6 @@
 # Proposal: Plan filters after a pass-through WITH in the match before it
 
-Status: draft stub, from the phrasing probe of draft 495 (2026-12-31). Not implemented; unplaced.
+Status: draft stub, from the phrasing probe of draft 500 (2026-12-31). Not implemented; unplaced.
 
 ## Why
 
@@ -21,4 +21,4 @@ or the planner; check what native `v0.22.1` does (a native limit is not a reason
 
 ## Evidence to collect
 
-Plans and rows of the 44 corpus variants; the phrasing workload of 495 at 1 and 8 workers.
+Plans and rows of the 44 corpus variants; the phrasing workload of 500 at 1 and 8 workers.

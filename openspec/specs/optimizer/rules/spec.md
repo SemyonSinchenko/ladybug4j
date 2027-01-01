@@ -475,7 +475,7 @@ Every optimizer step SHALL implement the one public rule interface of the `optim
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `NegatedEdgeDensity`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedCorrelatedDomains`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `AggregateOptionalMatches`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, then `NegatedEdgeDensity`, then `GreedyJoinOrderBound`, then `UncappedCorrelatedDomains`, then `MaskedCorrelatedDomains`, then `MaskedClosingBuilds`, then `ToOneExtensions`, then `ToOneExtensionCosts`, then `UnrollShortWalks`, then `CorrelatedKeyMasks`, then `MultiTableRelCounts`, each with its placement; `AggregateOptionalMatches`, `WeightedRecursiveWalks`, `TopKBoundaryFlatten`, `MaskedCorrelatedDomains`, `MaskedClosingBuilds`, `UnrollShortWalks`, `CorrelatedKeyMasks` and `MultiTableRelCounts` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -506,7 +506,7 @@ The database options SHALL run the built-in rules that are on by default unless 
 
 #### Scenario: Rules on by default switch off by name
 - **WHEN** a database is opened with default options, one with `TopKBoundaryFlatten` switched off, and one with every rule on by default switched off
-- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts`, the second's the same without `TopKBoundaryFlatten`, and the third's pass list equals the default sequence
+- **THEN** the first's configured rule set is `AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts`, the second's the same without `TopKBoundaryFlatten`, and the third's pass list equals the default sequence
 
 #### Scenario: A rule switched on and off
 - **WHEN** a database is opened with `TopKBoundaryFlatten` both switched on and switched off, or with an unknown name switched off
@@ -570,6 +570,25 @@ When every key the rule replaces is its node's primary key, the aggregates SHALL
 #### Scenario: A primary key keeps its groups
 - **WHEN** a query grouped by a `STRING` primary key with a distinct count and a floating sum runs with the rule enabled
 - **THEN** the reason line says the rule read the primary keys, and the rows equal those without the rule
+
+### Requirement: Aggregate optional matches rule
+The built-in rule `AggregateOptionalMatches`, on by default, switched off by name, placed before `ProjectionPushDownOptimizer`, SHALL rewrite an aggregate whose input is a projection over a `LEFT` hash join on node IDs only, without value conditions and without a weighted build, when every key and payload of the aggregate is evaluable over the join's probe side, and every aggregate is a non-distinct `COUNT_STAR`, a non-distinct `COUNT`, `MIN` or `MAX` with a merge overload for its type, or a non-distinct `SUM` of a 128-bit integer type, whose arguments are properties (or internal IDs) in scope on the build side of variables that the probe side does not bind. The rewrite SHALL aggregate the build side by the join keys, computing each aggregate as a partial result, left-join the probe side with that one row per key, and aggregate again by the original keys and payloads: `COUNT_STAR` as the `SUM` of its partial or 1 where the partial is null, `COUNT` as the `SUM` of its partial or 0 where the partial is null, both cast back to `INT64` under their original names, `SUM` as the `SUM`, `MIN` as the `MIN` and `MAX` as the `MAX` of their partials. A partial `COUNT` of the internal ID of a node that a scan or extension of the build side binds SHALL be a `COUNT_STAR` when the build side holds no `LEFT` hash join and no accumulate or cross product other than `REGULAR`. An aggregate whose aggregates are all `COUNT_STAR`, and a join whose build side is already an aggregate keyed by exactly its join keys, SHALL be left alone. Rows SHALL equal those without the rule; the trace SHALL give a reason line per rewritten aggregate containing `aggregated the optional side by`. The rule is switched off through the engine option `optimizer.disabledRules`, the Python `disabled_optimizer_rules` list and the session's switched-off rule names.
+
+#### Scenario: Messages of friends counted per person before the left join
+- **WHEN** `MATCH (p:Person) OPTIONAL MATCH (p)-[:Knows]-(:Person)<-[:HasCreator]-(m:Post) WITH p, count(m) AS n RETURN n, count(*)` runs with the rule enabled over people who know nobody, people whose friends post nothing and repeated friendships, at 1 and 4 workers
+- **THEN** the trace lists the rule as changed with a reason line containing `aggregated the optional side by`, a count of zero appears, and the rows equal the default sequence's
+
+#### Scenario: Counts, sums, minima and maxima merge over repeated outer keys
+- **WHEN** `count(*)`, `count(m)`, `count` of a nullable property, an integer `sum`, `min` and `max` of the optional side are grouped by an outer property, an optional count is grouped by the other end of an outer relationship so that outer rows repeat the join key, and a two-hop optional match filtered by `a <> c` is counted, with the rule enabled at 1 and 4 workers
+- **THEN** the trace lists the rule as changed for each, and the rows equal the default sequence's
+
+#### Scenario: Aggregates and arguments the rule cannot merge are left alone
+- **WHEN** a distinct count, a floating sum or an average of the optional side, a count of `coalesce` of an optional property, a count of the outer node, a `COUNT(*)` alone without keys or per outer key, or a key of the optional side is planned with the rule enabled
+- **THEN** the trace lists the rule as unchanged
+
+#### Scenario: A second optional match keeps its null-extended rows
+- **WHEN** two chained optional matches are counted per outer node with the rule enabled at 1 and 4 workers
+- **THEN** the rows equal the default sequence's
 
 ### Requirement: Count extend trees rule
 The built-in opt-in rule `CountExtendTrees`, placed before `ForeignJoinPushDownOptimizer`, SHALL rewrite a keyless non-distinct `COUNT(*)` over the extend-chain inputs of `CountRelTableOptimizer` and left joins of one-relationship `OPTIONAL MATCH`es, whose single-label one-direction extensions form a tree with a node of three or more extensions, into a `COUNT_EXTEND_CHAIN` of tree hops rooted at the first node with the most, or at another node as the requirement "Count-chain rewrites read stored directions only" states. The trace SHALL name the tree or the declining condition.

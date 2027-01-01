@@ -25,7 +25,8 @@ class Database:
     and then uses the compiled or the uncompiled form, whichever measures faster, while the query
     runs; ``"interpreted"`` never compiles.
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
-    ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks``,
+    ``disabled_optimizer_rules`` a list to switch off. ``AggregateOptionalMatches``,
+    ``WeightedRecursiveWalks``,
     ``TopKBoundaryFlatten``, ``MaskedCorrelatedDomains``, ``MaskedClosingBuilds``,
     ``UnrollShortWalks``, ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
@@ -33,7 +34,11 @@ class Database:
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
     ``["AggregateKeysByNodeId"]`` makes queries that count or sum per text property of a node,
     such as ``RETURN t.name, count(*)``, group by the node first and read the text once per
-    node; it pays when many rows share a node. ``["CountExtendTrees"]`` answers ``count(*)``
+    node; it pays when many rows share a node. ``AggregateOptionalMatches`` (on by default) makes queries
+    that count or sum what an ``OPTIONAL MATCH`` finds per row, such as
+    ``OPTIONAL MATCH (p)-[:knows]-()<-[:hasCreator]-(m) WITH p, count(m)``, count the matches
+    of each row before joining them to the rows instead of listing every match; it pays when
+    rows have many matches. ``["CountExtendTrees"]`` answers ``count(*)``
     over a pattern where three or more relationships meet at one node, such as a message with
     its tags, likes and replies, by counting relationships per node instead of listing every
     combination. ``["AdaptiveConjunctOrder"]`` checks the conditions of a ``WHERE`` clause that

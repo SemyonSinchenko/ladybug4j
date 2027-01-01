@@ -256,6 +256,7 @@ class ClientSessionOpenOptionsTest {
           "TimeRespectingOrderedSteps",
           "GeneratedTopK",
           "AggregateKeysByNodeId",
+          "AggregateOptionalMatches",
           "CountExtendTrees",
           "AdaptiveConjunctOrder",
           "BatchFlatMatches",
@@ -294,12 +295,13 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "TimeRespectingOrderedSteps;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;"
+          "TimeRespectingOrderedSteps;AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;"
               + "UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     assertArrayEquals(
         new String[] {
+          "AggregateOptionalMatches",
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
           "MaskedCorrelatedDomains",
@@ -321,7 +323,7 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;"
+          "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;UnrollShortWalks;"
               + "CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
@@ -333,6 +335,7 @@ class ClientSessionOpenOptionsTest {
             "INTERPRETED",
             new String[0],
             new String[] {
+              "AggregateOptionalMatches",
               "WeightedRecursiveWalks",
               "TopKBoundaryFlatten",
               "MaskedCorrelatedDomains",
