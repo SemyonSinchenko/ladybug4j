@@ -14,7 +14,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
@@ -141,16 +140,12 @@ class FloatingBindingTest {
   }
 
   @Test
-  void castsOutsideTheNumericTypesStayUnsupported() {
-    for (String query :
-        List.of(
-            "RETURN CAST('1.5' AS DOUBLE)",
-            "RETURN CAST(1.5 AS STRING)",
-            "RETURN to_double('1.5')")) {
-      assertEquals(
-          "LBJ-binder-unsupported-casts",
-          assertThrows(UnsupportedFeatureException.class, () -> items(query)).diagnosticId(),
-          query);
-    }
+  void castsToAndFromStringBind() {
+    List<BoundExpression> items =
+        items("RETURN CAST('1.5' AS DOUBLE), CAST(1.5 AS STRING), to_double('1.5'), to_float('1')");
+    assertEquals(new BoundValue.DoubleValue(1.5), constant(items.get(0)));
+    assertEquals(LogicalTypeId.STRING, items.get(1).type().id());
+    assertEquals(new BoundValue.DoubleValue(1.5), constant(items.get(2)));
+    assertEquals(LogicalTypeId.FLOAT, items.get(3).type().id());
   }
 }

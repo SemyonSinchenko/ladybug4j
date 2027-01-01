@@ -19,6 +19,12 @@ public final class Int128Math {
   private static final long[] POW10_HIGH = new long[MAX_POWER_OF_TEN + 1];
   private static final long TEN_TO_18 = 1_000_000_000_000_000_000L;
 
+  /** 10^19, read as unsigned. */
+  private static final long TEN_TO_19 = 0x8AC7_2304_89E8_0000L;
+
+  /** 10^0 to 10^18. */
+  private static final long[] POWERS_OF_TEN = powersOfTen();
+
   static {
     POW10_LOW[0] = 1;
     for (int i = 1; i <= MAX_POWER_OF_TEN; i++) {
@@ -373,28 +379,14 @@ public final class Int128Math {
 
   /** The signed decimal text. */
   public static String toString(long low, long high) {
-    if (high < 0) {
-      return "-" + toUnsignedString(negateLow(low), negateHigh(low, high));
-    }
-    return toUnsignedString(low, high);
+    byte[] out = new byte[MAX_DECIMAL_TEXT_BYTES];
+    return ascii(out, writeSigned(low, high, out, 0));
   }
 
   /** The unsigned decimal text. */
   public static String toUnsignedString(long low, long high) {
-    if (high == 0) {
-      return Long.toUnsignedString(low);
-    }
-    // Split off 18-digit chunks from the low end until the rest fits a word.
-    StringBuilder digits = new StringBuilder(39);
-    while (high != 0) {
-      long quotientLow = divideWord(Long.remainderUnsigned(high, TEN_TO_18), low, TEN_TO_18);
-      long chunk = low - quotientLow * TEN_TO_18;
-      high = Long.divideUnsigned(high, TEN_TO_18);
-      low = quotientLow;
-      String text = Long.toString(chunk);
-      digits.insert(0, text).insert(0, "0".repeat(18 - text.length()));
-    }
-    return digits.insert(0, Long.toUnsignedString(low)).toString();
+    byte[] out = new byte[MAX_DECIMAL_TEXT_BYTES];
+    return ascii(out, writeUnsigned(low, high, out, 0));
   }
 
   /**
@@ -402,17 +394,134 @@ public final class Int128Math {
    * integer, otherwise a point {@code scale} digits from the end, padded with leading zeros.
    */
   public static String toDecimalString(long low, long high, int scale) {
-    String text = toString(low, high);
+    byte[] out = new byte[MAX_DECIMAL_TEXT_BYTES];
+    return ascii(out, writeDecimal(low, high, scale, out, 0));
+  }
+
+  /**
+   * The most bytes {@link #writeSigned}, {@link #writeUnsigned} and {@link #writeDecimal} write: a
+   * sign, 39 digits, a point and a leading zero.
+   */
+  public static final int MAX_DECIMAL_TEXT_BYTES = 42;
+
+  /**
+   * Writes the signed decimal digits of the 128-bit value as ASCII at {@code position} and returns
+   * the position after them; allocates nothing. {@code out} needs {@link #MAX_DECIMAL_TEXT_BYTES}
+   * bytes from {@code position}.
+   */
+  public static int writeSigned(long low, long high, byte[] out, int position) {
+    if (high < 0) {
+      out[position++] = '-';
+      return writeUnsigned(negateLow(low), negateHigh(low, high), out, position);
+    }
+    return writeUnsigned(low, high, out, position);
+  }
+
+  /** Writes the unsigned decimal digits, as {@link #writeSigned} does. */
+  public static int writeUnsigned(long low, long high, byte[] out, int position) {
+    if (high == 0) {
+      return writeUnsignedWord(low, out, position, 1);
+    }
+    // value = top·10^36 + middle·10^18 + bottom; top < 2^128 / 10^36 < 341.
+    long quotientLow = divideWord(Long.remainderUnsigned(high, TEN_TO_18), low, TEN_TO_18);
+    long quotientHigh = Long.divideUnsigned(high, TEN_TO_18);
+    long bottom = low - quotientLow * TEN_TO_18;
+    if (quotientHigh == 0) {
+      position = writeUnsignedWord(quotientLow, out, position, 1);
+    } else {
+      long top = divideWord(quotientHigh, quotientLow, TEN_TO_18);
+      long middle = quotientLow - top * TEN_TO_18;
+      position = writeUnsignedWord(top, out, position, 1);
+      position = writeUnsignedWord(middle, out, position, 18);
+    }
+    return writeUnsignedWord(bottom, out, position, 18);
+  }
+
+  /**
+   * Writes native {@code DecimalType::insertDecimalPoint} of a signed scaled integer, as {@link
+   * #toDecimalString} returns it, at {@code position}; allocates nothing.
+   */
+  public static int writeDecimal(long low, long high, int scale, byte[] out, int position) {
+    if (high < 0) {
+      out[position++] = '-';
+      long magnitudeLow = negateLow(low);
+      high = negateHigh(low, high);
+      low = magnitudeLow;
+    }
+    int start = position;
+    int end = writeUnsigned(low, high, out, position);
     if (scale == 0) {
-      return text;
+      return end;
     }
-    String sign = text.startsWith("-") ? "-" : "";
-    String digits = text.substring(sign.length());
-    if (scale > digits.length()) {
-      return sign + "0." + "0".repeat(scale - digits.length()) + digits;
+    int digits = end - start;
+    if (digits <= scale) {
+      // 0.<zeros><digits>
+      int shift = scale - digits + 2;
+      System.arraycopy(out, start, out, start + shift, digits);
+      out[start] = '0';
+      out[start + 1] = '.';
+      for (int i = start + 2; i < start + shift; i++) {
+        out[i] = '0';
+      }
+      return end + shift;
     }
-    int point = digits.length() - scale;
-    return sign + (point == 0 ? "0" : digits.substring(0, point)) + "." + digits.substring(point);
+    int point = end - scale;
+    System.arraycopy(out, point, out, point + 1, scale);
+    out[point] = '.';
+    return end + 1;
+  }
+
+  /**
+   * Writes the unsigned decimal digits of one word, at least {@code minimumDigits} of them with
+   * leading zeros, and returns the position after them.
+   */
+  public static int writeUnsignedWord(long value, byte[] out, int position, int minimumDigits) {
+    int digits;
+    if (value < 0) {
+      // At least 2^63: 19 digits below 10^19, else 20.
+      digits = Long.compareUnsigned(value, TEN_TO_19) >= 0 ? 20 : 19;
+    } else {
+      digits = 1;
+      while (digits < 19 && value >= POWERS_OF_TEN[digits]) {
+        digits++;
+      }
+    }
+    if (digits < minimumDigits) {
+      digits = minimumDigits;
+    }
+    int i = position + digits;
+    long remaining = value;
+    if (remaining < 0) {
+      // One unsigned step brings the value below 2^63, where signed division by a constant is a
+      // multiplication.
+      long quotient = Long.divideUnsigned(remaining, 10);
+      out[--i] = (byte) ('0' + (remaining - quotient * 10));
+      remaining = quotient;
+    }
+    while (i - position >= 2) {
+      long quotient = remaining / 100;
+      int pair = (int) (remaining - quotient * 100);
+      out[--i] = (byte) ('0' + pair % 10);
+      out[--i] = (byte) ('0' + pair / 10);
+      remaining = quotient;
+    }
+    if (i > position) {
+      out[--i] = (byte) ('0' + remaining);
+    }
+    return position + digits;
+  }
+
+  private static long[] powersOfTen() {
+    long[] powers = new long[19];
+    powers[0] = 1;
+    for (int i = 1; i < powers.length; i++) {
+      powers[i] = powers[i - 1] * 10;
+    }
+    return powers;
+  }
+
+  private static String ascii(byte[] out, int length) {
+    return new String(out, 0, length, java.nio.charset.StandardCharsets.US_ASCII);
   }
 
   private static long carry(long leftLow, long rightLow) {

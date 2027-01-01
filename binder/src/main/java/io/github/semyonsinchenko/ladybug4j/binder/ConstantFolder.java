@@ -7,10 +7,12 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.ScalarFu
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.TextCastDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ExactScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
@@ -18,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntegerScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampScalars;
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -123,6 +126,7 @@ public final class ConstantFolder {
           CAST_TO_FLOAT,
           CAST_TO_INT128,
           CAST_TO_UINT128,
+          CAST_TO_BOOL,
           CAST_TO_DECIMAL ->
           anyNull ? new BoundValue.NullValue() : cast(function, arguments.get(0));
       case CAST_TO_DATE,
@@ -295,7 +299,14 @@ public final class ConstantFolder {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
-          INTEGER_TO_TEXT,
+          CAST_TO_STRING,
+          DECIMAL_TO_TEXT,
+          DATE_TO_TEXT,
+          TIMESTAMP_TO_TEXT,
+          TIMESTAMP_TZ_TO_TEXT,
+          TIMESTAMP_NS_TO_TEXT,
+          TIMESTAMP_MS_TO_TEXT,
+          TIMESTAMP_SEC_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -587,6 +598,9 @@ public final class ConstantFolder {
    */
   private static BoundValue cast(ScalarFunctionExpression function, BoundValue operand) {
     LogicalTypeId target = function.overload().returnType();
+    if (operand instanceof BoundValue.StringValue text) {
+      return textCast(function, text.value().bytes(), text.value().length());
+    }
     try {
       if (ExactScalars.isExact(target) || isExactValue(operand)) {
         return exactCast(operand, function.type());
@@ -631,6 +645,179 @@ public final class ConstantFolder {
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), function.span());
     }
+  }
+
+  /**
+   * A cast of a {@code STRING} constant to a number or {@code BOOL} through the run-time
+   * definitions, so a malformed constant fails binding with native's message, as native evaluates
+   * the cast of a constant once before execution.
+   */
+  private static BoundValue textCast(
+      ScalarFunctionExpression function, MemorySegment data, int length) {
+    LogicalType type = function.type();
+    ErrorSink errors = new ErrorSink();
+    BoundValue value =
+        switch (type.physicalType()) {
+          case INT8 -> integer(type, TextCastDefinitions.castStringToInt8(data, 0, length, errors));
+          case INT16 ->
+              type.id() == LogicalTypeId.DECIMAL
+                  ? decimal(
+                      type,
+                      TextCastDefinitions.castStringToDecimal16(
+                          data, 0, length, factor(type), bound(type), errors))
+                  : integer(type, TextCastDefinitions.castStringToInt16(data, 0, length, errors));
+          case INT32 ->
+              type.id() == LogicalTypeId.DECIMAL
+                  ? decimal(
+                      type,
+                      TextCastDefinitions.castStringToDecimal32(
+                          data, 0, length, factor(type), bound(type), errors))
+                  : integer(type, TextCastDefinitions.castStringToInt32(data, 0, length, errors));
+          case INT64 ->
+              type.id() == LogicalTypeId.DECIMAL
+                  ? decimal(
+                      type,
+                      TextCastDefinitions.castStringToDecimal64(
+                          data, 0, length, factor(type), bound(type), errors))
+                  : integer(type, TextCastDefinitions.castStringToInt64(data, 0, length, errors));
+          case UINT8 ->
+              integer(type, TextCastDefinitions.castStringToUInt8(data, 0, length, errors) & 0xFFL);
+          case UINT16 ->
+              integer(
+                  type, TextCastDefinitions.castStringToUInt16(data, 0, length, errors) & 0xFFFFL);
+          case UINT32 ->
+              integer(
+                  type,
+                  TextCastDefinitions.castStringToUInt32(data, 0, length, errors) & 0xFFFF_FFFFL);
+          case UINT64 ->
+              integer(type, TextCastDefinitions.castStringToUInt64(data, 0, length, errors));
+          case INT128 -> {
+            int scale = type.id() == LogicalTypeId.DECIMAL ? scaleOf(type) : 0;
+            int precision = type.id() == LogicalTypeId.DECIMAL ? precisionOf(type) : 0;
+            if (type.id() == LogicalTypeId.DECIMAL) {
+              long low =
+                  TextCastDefinitions.castStringToDecimal128Low(
+                      data,
+                      0,
+                      length,
+                      Int128Math.pow10Low(scale),
+                      Int128Math.pow10High(scale),
+                      Int128Math.pow10Low(precision),
+                      Int128Math.pow10High(precision));
+              long high =
+                  TextCastDefinitions.castStringToDecimal128High(
+                      data,
+                      0,
+                      length,
+                      Int128Math.pow10Low(scale),
+                      Int128Math.pow10High(scale),
+                      Int128Math.pow10Low(precision),
+                      Int128Math.pow10High(precision),
+                      errors);
+              yield new BoundValue.DecimalValue(low, high, type);
+            }
+            yield new BoundValue.Int128Value(
+                TextCastDefinitions.castStringToInt128Low(data, 0, length),
+                TextCastDefinitions.castStringToInt128High(data, 0, length, errors));
+          }
+          case UINT128 ->
+              new BoundValue.Uint128Value(
+                  TextCastDefinitions.castStringToUInt128Low(data, 0, length),
+                  TextCastDefinitions.castStringToUInt128High(data, 0, length, errors));
+          case DOUBLE ->
+              new BoundValue.DoubleValue(
+                  TextCastDefinitions.castStringToDouble(data, 0, length, errors));
+          case FLOAT ->
+              new BoundValue.FloatValue(
+                  TextCastDefinitions.castStringToFloat(data, 0, length, errors));
+          case BOOL ->
+              new BoundValue.BooleanValue(
+                  TextCastDefinitions.castStringToBool(data, 0, length, errors));
+          case ANY,
+              INTERVAL,
+              INTERNAL_ID,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              STRING,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalStateException("not a text cast target: " + type);
+        };
+    if (errors.takeFailure()) {
+      throw new BinderException(
+          textCastFailure(type, data, length).nativeMessage(), function.span());
+    }
+    return value;
+  }
+
+  private static FunctionValueException textCastFailure(
+      LogicalType type, MemorySegment data, int length) {
+    if (type.id() == LogicalTypeId.DECIMAL) {
+      int scale = scaleOf(type);
+      int precision = precisionOf(type);
+      return TextCastDefinitions.castStringToDecimal128HighFailure(
+          data,
+          0,
+          length,
+          Int128Math.pow10Low(scale),
+          Int128Math.pow10High(scale),
+          Int128Math.pow10Low(precision),
+          Int128Math.pow10High(precision));
+    }
+    return switch (type.physicalType()) {
+      case INT8 -> TextCastDefinitions.castStringToInt8Failure(data, 0, length);
+      case INT16 -> TextCastDefinitions.castStringToInt16Failure(data, 0, length);
+      case INT32 -> TextCastDefinitions.castStringToInt32Failure(data, 0, length);
+      case INT64 -> TextCastDefinitions.castStringToInt64Failure(data, 0, length);
+      case UINT8 -> TextCastDefinitions.castStringToUInt8Failure(data, 0, length);
+      case UINT16 -> TextCastDefinitions.castStringToUInt16Failure(data, 0, length);
+      case UINT32 -> TextCastDefinitions.castStringToUInt32Failure(data, 0, length);
+      case UINT64 -> TextCastDefinitions.castStringToUInt64Failure(data, 0, length);
+      case INT128 -> TextCastDefinitions.castStringToInt128HighFailure(data, 0, length);
+      case UINT128 -> TextCastDefinitions.castStringToUInt128HighFailure(data, 0, length);
+      case DOUBLE -> TextCastDefinitions.castStringToDoubleFailure(data, 0, length);
+      case FLOAT -> TextCastDefinitions.castStringToFloatFailure(data, 0, length);
+      case BOOL -> TextCastDefinitions.castStringToBoolFailure(data, 0, length);
+      case ANY,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          STRING,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("not a text cast target: " + type);
+    };
+  }
+
+  private static BoundValue integer(LogicalType type, long value) {
+    return new BoundValue.IntegerValue(type.id(), value);
+  }
+
+  private static BoundValue decimal(LogicalType type, long value) {
+    return new BoundValue.DecimalValue(value, value >> 63, type);
+  }
+
+  private static long factor(LogicalType type) {
+    return Int128Math.pow10Low(scaleOf(type));
+  }
+
+  private static long bound(LogicalType type) {
+    return Int128Math.pow10Low(precisionOf(type));
+  }
+
+  private static int scaleOf(LogicalType type) {
+    return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).scale();
+  }
+
+  private static int precisionOf(LogicalType type) {
+    return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).precision();
   }
 
   /**

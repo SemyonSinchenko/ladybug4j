@@ -379,6 +379,7 @@ public final class KernelDescriptors {
     stringDescriptors(table);
     blobUuidDescriptors(table);
     regexDescriptors(table);
+    textCastDescriptors(table);
     return List.copyOf(table);
   }
 
@@ -1109,13 +1110,153 @@ public final class KernelDescriptors {
     for (int i = 0; i < integerTypes.length; i++) {
       table.add(
           blobUuid(
-              ScalarImplementation.INTEGER_TO_TEXT,
+              ScalarImplementation.CAST_TO_STRING,
               integerMethods[i],
               List.of(integerTypes[i]),
               text,
               ErrorBehavior.NEVER,
               computed));
     }
+  }
+
+  /**
+   * Native's casts from {@code STRING} to every numeric type and {@code BOOL}, as {@code STRING}
+   * kernels of the target's cast implementation (fused like {@code TO_DATE}), and the casts of the
+   * remaining scalar types to {@code STRING} (unfused: the fused stage ABI has no string output),
+   * over {@code TextCastDefinitions}.
+   */
+  private static void textCastDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId text = PhysicalTypeId.STRING;
+    String source = "src/include/function/cast/functions/cast_string_non_nested_functions.h";
+    record Target(ScalarImplementation implementation, String suffix, PhysicalTypeId type) {}
+    List<Target> targets =
+        List.of(
+            new Target(ScalarImplementation.CAST_TO_INT8, "Int8", PhysicalTypeId.INT8),
+            new Target(ScalarImplementation.CAST_TO_INT16, "Int16", PhysicalTypeId.INT16),
+            new Target(ScalarImplementation.CAST_TO_INT32, "Int32", PhysicalTypeId.INT32),
+            new Target(ScalarImplementation.CAST_TO_INT64, "Int64", PhysicalTypeId.INT64),
+            new Target(ScalarImplementation.CAST_TO_UINT8, "UInt8", PhysicalTypeId.UINT8),
+            new Target(ScalarImplementation.CAST_TO_UINT16, "UInt16", PhysicalTypeId.UINT16),
+            new Target(ScalarImplementation.CAST_TO_UINT32, "UInt32", PhysicalTypeId.UINT32),
+            new Target(ScalarImplementation.CAST_TO_UINT64, "UInt64", PhysicalTypeId.UINT64),
+            new Target(ScalarImplementation.CAST_TO_INT128, "Int128", PhysicalTypeId.INT128),
+            new Target(ScalarImplementation.CAST_TO_UINT128, "UInt128", PhysicalTypeId.UINT128),
+            new Target(ScalarImplementation.CAST_TO_DOUBLE, "Double", PhysicalTypeId.DOUBLE),
+            new Target(ScalarImplementation.CAST_TO_FLOAT, "Float", PhysicalTypeId.FLOAT),
+            new Target(ScalarImplementation.CAST_TO_BOOL, "Bool", PhysicalTypeId.BOOL));
+    for (Target target : targets) {
+      table.add(
+          textCast(
+              target.implementation(),
+              "castStringTo" + target.suffix(),
+              List.of(text),
+              target.type(),
+              ErrorBehavior.CONVERSION,
+              VectorCapability.SCALAR_ONLY,
+              "",
+              source,
+              List.of()));
+    }
+    for (PhysicalTypeId width : DECIMAL_WIDTHS) {
+      List<KernelConstant> constants = new ArrayList<>(factor(width == PhysicalTypeId.INT128));
+      constants.addAll(bound(width));
+      table.add(
+          textCast(
+              ScalarImplementation.CAST_TO_DECIMAL,
+              "castStringTo" + decimalSuffix(width),
+              List.of(text),
+              width,
+              ErrorBehavior.CONVERSION,
+              VectorCapability.SCALAR_ONLY,
+              "",
+              source,
+              constants));
+    }
+    String computed = "computes a string, and the fused stage ABI has no string output";
+    String rendering = "src/include/common/type_utils.h";
+    record Rendered(ScalarImplementation implementation, String method, PhysicalTypeId type) {}
+    List<Rendered> rendered =
+        List.of(
+            new Rendered(ScalarImplementation.CAST_TO_STRING, "boolToText", PhysicalTypeId.BOOL),
+            new Rendered(ScalarImplementation.CAST_TO_STRING, "floatToText", PhysicalTypeId.FLOAT),
+            new Rendered(
+                ScalarImplementation.CAST_TO_STRING, "doubleToText", PhysicalTypeId.DOUBLE),
+            new Rendered(
+                ScalarImplementation.CAST_TO_STRING, "int128ToText", PhysicalTypeId.INT128),
+            new Rendered(
+                ScalarImplementation.CAST_TO_STRING, "uint128ToText", PhysicalTypeId.UINT128),
+            new Rendered(ScalarImplementation.DATE_TO_TEXT, "dateToText", PhysicalTypeId.INT32),
+            new Rendered(
+                ScalarImplementation.TIMESTAMP_TO_TEXT, "timestampToText", PhysicalTypeId.INT64),
+            new Rendered(
+                ScalarImplementation.TIMESTAMP_TZ_TO_TEXT,
+                "timestampTzToText",
+                PhysicalTypeId.INT64),
+            new Rendered(
+                ScalarImplementation.TIMESTAMP_NS_TO_TEXT,
+                "timestampNsToText",
+                PhysicalTypeId.INT64),
+            new Rendered(
+                ScalarImplementation.TIMESTAMP_MS_TO_TEXT,
+                "timestampMsToText",
+                PhysicalTypeId.INT64),
+            new Rendered(
+                ScalarImplementation.TIMESTAMP_SEC_TO_TEXT,
+                "timestampSecToText",
+                PhysicalTypeId.INT64));
+    for (Rendered value : rendered) {
+      table.add(
+          textCast(
+              value.implementation(),
+              value.method(),
+              List.of(value.type()),
+              text,
+              ErrorBehavior.NEVER,
+              VectorCapability.STRUCTURAL,
+              computed,
+              rendering,
+              List.of()));
+    }
+    for (PhysicalTypeId width : DECIMAL_WIDTHS) {
+      table.add(
+          textCast(
+              ScalarImplementation.DECIMAL_TO_TEXT,
+              decimalSuffix(width).toLowerCase(java.util.Locale.ROOT) + "ToText",
+              List.of(width),
+              text,
+              ErrorBehavior.NEVER,
+              VectorCapability.STRUCTURAL,
+              computed,
+              "src/include/function/cast/functions/cast_decimal.h",
+              List.of(KernelConstant.SOURCE_SCALE)));
+    }
+  }
+
+  private static KernelDescriptor textCast(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      ErrorBehavior errorBehavior,
+      VectorCapability capability,
+      String unfusableReason,
+      String nativeSource,
+      List<KernelConstant> constants) {
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("TextCastDefinitions", method),
+        inputs,
+        output,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        SideEffect.NONE,
+        capability,
+        16,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        nativeSource,
+        constants);
   }
 
   /** The regex functions, over SafeRE. */
@@ -3495,6 +3636,7 @@ public final class KernelDescriptors {
           CAST_TO_FLOAT,
           CAST_TO_INT128,
           CAST_TO_UINT128,
+          CAST_TO_BOOL,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DATE_DIFF,
@@ -3576,7 +3718,14 @@ public final class KernelDescriptors {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
-          INTEGER_TO_TEXT,
+          CAST_TO_STRING,
+          DECIMAL_TO_TEXT,
+          DATE_TO_TEXT,
+          TIMESTAMP_TO_TEXT,
+          TIMESTAMP_TZ_TO_TEXT,
+          TIMESTAMP_NS_TO_TEXT,
+          TIMESTAMP_MS_TO_TEXT,
+          TIMESTAMP_SEC_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,

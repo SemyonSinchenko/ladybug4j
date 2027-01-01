@@ -3259,3 +3259,23 @@ in every cell that ran.
 
 The narrowing that followed (no rewrite when every aggregate is `COUNT(*)`) leaves q7's plan equal
 to the default one; it was not re-measured.
+
+### 396 — casts between STRING and numbers, kernel smoke (2026-12-31)
+
+`TextCastBenchmark` (function JMH source set), smoke preset: 1 fork, 2 × 1 s warm-up, 3 × 1 s
+measurement, GC profiler; AWS c7i.4xlarge (Xeon Platinum 8488C), JDK 25.0.4.1, one thread, no
+pinning, idle states not changed. One operation casts 2,048 values (seed 396): `short` is integers
+below 10^5, doubles with three fraction digits, `DECIMAL(18, 2)` below 10^3; `long` is 18-digit
+integers, 17-significant-digit doubles, 18-digit decimals. Baselines decode a `String` and use
+`Long.parseLong`/`Double.parseDouble`, or `BigDecimal` text into the same writer. µs/op (B/op); the
+engine paths allocate nothing.
+
+| Cast | engine short | baseline short | engine long | baseline long |
+|---|---|---|---|---|
+| `STRING` to `INT64` | 27.2 | 62.7 (229 KB) | 57.4 | 108.9 (295 KB) |
+| `STRING` to `DOUBLE` | 45.2 | 116.1 (344 KB) | 82.5 | 378.3 (838 KB) |
+| `DOUBLE` to `STRING` | 56.1 | 621.8 (2.84 MB) | 56.7 | 656.1 (2.51 MB) |
+| `DECIMAL(18, 2)` to `STRING` | 44.8 | 115.2 (409 KB) | 74.9 | 123.4 (491 KB) |
+
+Before `Int128Math.writeUnsignedWord` counted digits by a power-of-ten table and wrote two digits
+per division, `DECIMAL` long measured 215 µs (slower than `BigDecimal`). A kernel smoke on one host; no query measured.

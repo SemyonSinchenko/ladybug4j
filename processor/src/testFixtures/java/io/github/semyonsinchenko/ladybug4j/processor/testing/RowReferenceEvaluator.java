@@ -522,10 +522,29 @@ public final class RowReferenceEvaluator {
     return new Date(exact.intValue());
   }
 
+  /**
+   * Whether {@code implementation} is a cast to {@code STRING}, which {@link TextReference}
+   * renders.
+   */
+  private static boolean rendersText(ScalarImplementation implementation) {
+    return implementation == ScalarImplementation.CAST_TO_STRING
+        || implementation == ScalarImplementation.DECIMAL_TO_TEXT
+        || implementation == ScalarImplementation.DATE_TO_TEXT
+        || implementation == ScalarImplementation.TIMESTAMP_TO_TEXT
+        || implementation == ScalarImplementation.TIMESTAMP_TZ_TO_TEXT
+        || implementation == ScalarImplementation.TIMESTAMP_NS_TO_TEXT
+        || implementation == ScalarImplementation.TIMESTAMP_MS_TO_TEXT
+        || implementation == ScalarImplementation.TIMESTAMP_SEC_TO_TEXT;
+  }
+
   private static Object function(ScalarFunctionExpression function, Map<String, Object> row) {
     ScalarImplementation implementation = function.overload().scalarImplementation();
     if (implementation.isListLambda()) {
       return listLambda(function, row);
+    }
+    if (rendersText(implementation)) {
+      Object operand = evaluate(function.children().getFirst(), row);
+      return operand == null ? null : TextReference.render(operand);
     }
     if (implementation != ScalarImplementation.LABEL && ListReference.handles(function)) {
       List<Object> arguments = new ArrayList<>();
@@ -640,10 +659,16 @@ public final class RowReferenceEvaluator {
           CAST_TO_FLOAT,
           CAST_TO_INT128,
           CAST_TO_UINT128,
-          CAST_TO_DECIMAL -> {
+          CAST_TO_DECIMAL,
+          CAST_TO_BOOL -> {
         BoundExpression child = function.children().getFirst();
         Object operand = evaluate(child, row);
-        return operand == null ? null : ExactReference.cast(operand, child.type(), function.type());
+        if (operand == null) {
+          return null;
+        }
+        return child.type().id() == LogicalTypeId.STRING
+            ? TextReference.parse((Str) operand, function.type())
+            : ExactReference.cast(operand, child.type(), function.type());
       }
       case CAST_TO_DATE,
           CAST_TO_TIMESTAMP,

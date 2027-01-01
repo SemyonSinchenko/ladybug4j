@@ -75,7 +75,7 @@ RETURN 170141183460469231731687303715884105728
 ```cypher
 MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID
 ```
-<!-- expect: unsupported LBJ-binder-unsupported-casts -->
+<!-- expect: bound p.ID:INT64 -->
 
 ```cypher
 MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN count(e)

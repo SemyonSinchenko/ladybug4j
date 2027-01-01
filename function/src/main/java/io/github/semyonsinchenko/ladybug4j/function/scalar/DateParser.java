@@ -37,7 +37,7 @@ public final class DateParser {
   static final long INVALID_PREFIX = Long.MIN_VALUE;
 
   /** The longest {@link #formatTo} output: an 8-digit year, month, day and {@code " (BC)"}. */
-  static final int MAX_TEXT_BYTES = 19;
+  public static final int MAX_TEXT_BYTES = 19;
 
   /** Days from 0000-01-01 to 1970-01-01, as {@link LocalDate} counts them. */
   private static final long DAYS_0000_TO_1970 = 719_528;
@@ -214,7 +214,7 @@ public final class DateParser {
    * {@code position}. The civil date is {@link LocalDate#ofEpochDay}'s, computed without the
    * object.
    */
-  static int formatTo(int days, byte[] out, int position) {
+  public static int formatTo(int days, byte[] out, int position) {
     long shifted = days + DAYS_0000_TO_1970 - 60;
     long era = Math.floorDiv(shifted, 146_097);
     long dayOfEra = shifted - era * 146_097;
