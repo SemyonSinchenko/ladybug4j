@@ -196,6 +196,21 @@ class PlannerScopeQueriesTest {
         rows("MATCH (a:A) WHERE NOT EXISTS { MATCH (a {flag: 20})-[:S]->(b) } RETURN a.id"));
   }
 
+  /** A count of the key of a node that label pruning narrows to {@code A} counts its rows. */
+  @Test
+  void aCountOfAPrunedNodesPrimaryKeyCountsItsRows() {
+    assertEquals(
+        expected("2|2|2"),
+        rows("MATCH (a:A)-[:S]->(b) RETURN count(b.id), count(DISTINCT b.id), count(*)"));
+    assertEquals(
+        expected("1|1", "3|1"),
+        rows("MATCH (a:A)-[:S]->(b) RETURN a.id, count(DISTINCT b.id) ORDER BY a.id"));
+    // The key carried as a value has no internal ID in scope after the WITH.
+    assertEquals(
+        expected("2"),
+        rows("MATCH (a:A)-[:S]->(b) WITH b.id AS k, count(*) AS c RETURN count(DISTINCT k)"));
+  }
+
   @Test
   void correlatedSubqueriesReadComputedOuterValues() {
     assertEquals(

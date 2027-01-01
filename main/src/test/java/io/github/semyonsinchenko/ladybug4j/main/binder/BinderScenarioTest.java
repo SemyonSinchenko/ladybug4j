@@ -714,6 +714,20 @@ class BinderScenarioTest {
   }
 
   @Test
+  void aCountOfAPrunedNodesPrimaryKeyCountsItsInternalId() {
+    AggregateFunctionExpression count =
+        (AggregateFunctionExpression)
+            projection(bind("MATCH (p:Person)-[:knows]->(f) RETURN count(DISTINCT f.ID)"))
+                .aggregateExpressions()
+                .get(0);
+    assertEquals("COUNT(DISTINCT _2_f.ID)", count.uniqueName());
+    assertEquals("COUNT(DISTINCT f.ID)", count.render());
+    assertEquals("_2_f._ID", count.children().get(0).uniqueName());
+    assertTrue(count.overload().distinct());
+    assertEquals(LogicalTypeId.INTERNAL_ID, count.children().get(0).type().id());
+  }
+
+  @Test
   void aSubqueryInTheWhereLeavesTheClauseItsInlineMap() {
     BoundExpression predicate =
         match(

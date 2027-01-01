@@ -243,7 +243,7 @@ Nullability SHALL never change typing. Properties and null literals are nullable
 - **THEN** the first two columns are non-nullable and the third is nullable
 
 ### Requirement: Aggregate and grouping analysis
-Projection binding SHALL identify aggregates, `DISTINCT` aggregate inputs and grouping keys: when aggregates are present every non-aggregate item is a grouping key, extended by the internal IDs of grouped nodes and relationships. A node or relationship `COUNT` argument SHALL count its internal ID, as SHALL a `COUNT` (with or without `DISTINCT`) of a single-table node's primary-key property, keeping its column name. Nested aggregates MUST fail with a binder error.
+Projection binding SHALL identify aggregates, `DISTINCT` aggregate inputs and grouping keys: when aggregates are present every non-aggregate item is a grouping key, extended by the internal IDs of grouped nodes and relationships. A node or relationship `COUNT` argument SHALL count its internal ID, as SHALL a `COUNT` (with or without `DISTINCT`) of a single-table node's primary-key property, keeping its column name. A node that label pruning narrows to one table SHALL get the same argument after pruning (with the `COUNT` overload matched again for it), keeping the aggregate's unique name, which projections and later parts reference, and its column name; native decides before pruning and keeps the key. Nested aggregates MUST fail with a binder error.
 
 #### Scenario: Implicit grouping key
 - **WHEN** `RETURN COUNT(DISTINCT p.ID) AS num_e, o.name` is bound
@@ -262,8 +262,12 @@ Projection binding SHALL identify aggregates, `DISTINCT` aggregate inputs and gr
 - **THEN** the argument is `p`'s internal ID, its unique name the structural form over the internal ID's unique name, the column is still named `COUNT(p.ID)` or `COUNT(DISTINCT p.ID)`, and the plan scans no `p.ID` column for it
 
 #### Scenario: Non-key count is unchanged
-- **WHEN** a query binds `COUNT(p.firstName)`, or `COUNT(n.ID)` for an unlabeled `n` over several tables
+- **WHEN** a query binds `COUNT(p.firstName)`, or `COUNT(n.ID)` for an unlabeled `n` over several tables that label pruning does not narrow to one
 - **THEN** the aggregate's argument is the property
+
+#### Scenario: A pruned node's primary-key count counts the internal ID
+- **WHEN** `MATCH (p:Person)-[:knows]->(f) RETURN count(DISTINCT f.ID)` is bound, and `MATCH (p:Person)-[:knows]->(f) WHERE p.firstName = 'John' RETURN count(f.ID), count(DISTINCT f.ID)` is optimized with fixed statistics, and again with `f:Person`
+- **THEN** the aggregate's argument is `f`'s internal ID under the `DISTINCT` `COUNT` overload for `INTERNAL_ID`, its unique name stays `COUNT(DISTINCT _2_f.ID)` and its column `COUNT(DISTINCT f.ID)`; the plan equals the labelled form's up to the aggregates' unique names and reads no `f.ID` column
 
 ### Requirement: Aggregates outside a projection
 An aggregate in a `WHERE` or inline map MUST fail at binding with a binder error. An expression resolving to an aggregate an earlier part projected (its alias, or in `WITH … WHERE` an expression equal to it) is a carried column. Any other aggregate in a later clause gets a fresh unique name and fails with a binder error naming it, or with `LBJ-binder-unsupported-expressions` where native accepts it. `WITH` aggregates and `DISTINCT` bind as in `RETURN`.
