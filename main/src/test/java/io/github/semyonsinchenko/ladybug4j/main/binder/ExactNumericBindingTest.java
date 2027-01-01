@@ -140,17 +140,11 @@ class ExactNumericBindingTest {
         columns(
             "MATCH (n:T) RETURN SUM(n.h), AVG(n.h), MIN(n.h), MAX(n.h), SUM(n.u), AVG(n.u),"
                 + " MIN(n.u), MAX(n.u), SUM(n.u64)"));
-    // COUNT over a decimal binds beyond native; SUM, AVG, MIN and MAX keep native's mismatch.
+    // COUNT over a decimal binds beyond native, as SUM, AVG, MIN and MAX do
+    // (decimalAggregateTypes).
     assertEquals(
         List.of("COUNT(n.s2) : INT64", "COUNT(DISTINCT n.s2) : INT64"),
         columns("MATCH (n:T) RETURN COUNT(n.s2), COUNT(DISTINCT n.s2)"));
-    for (String name : List.of("SUM", "AVG", "MIN", "MAX")) {
-      assertEquals(
-          true,
-          failure("MATCH (n:T) RETURN " + name + "(n.s2)")
-              .startsWith("Binder exception: Function " + name + " did not receive correct"),
-          name);
-    }
   }
 
   @Test
@@ -299,6 +293,49 @@ class ExactNumericBindingTest {
   }
 
   /**
+   * Beyond native, whose decimal {@code /} overload is commented out: Spark's quotient type with
+   * precision loss allowed, over operands widened to {@code DECIMAL(38, s)}; an integer operand is
+   * typed as for {@code *}; a floating operand keeps native's floating overloads.
+   */
+  @Test
+  void decimalQuotientTypes() {
+    assertEquals(
+        List.of(
+            "/(CAST(n.s2, DECIMAL(38, 2)),CAST(n.s2, DECIMAL(38, 2))) : DECIMAL(38, 20)",
+            "/(n.d38,n.d38) : DECIMAL(38, 6)",
+            "/(CAST(n.d4, DECIMAL(38, 1)),CAST(2, DECIMAL(38, 0))) : DECIMAL(9, 6)",
+            "/(CAST(n.i64, DECIMAL(38, 0)),CAST(n.d4, DECIMAL(38, 1))) : DECIMAL(26, 6)",
+            "/(CAST(n.d4, DOUBLE),n.dbl) : DOUBLE",
+            "/(n.g,CAST(n.i8, DECIMAL(38, 0))) : DECIMAL(38, 20)"),
+        columns(
+            "MATCH (n:T) RETURN n.s2 / n.s2, n.d38 / n.d38, n.d4 / 2, n.i64 / n.d4, n.d4 / n.dbl,"
+                + " n.g / n.i8"));
+  }
+
+  /**
+   * Beyond native, which fails to bind them: {@code SUM} over {@code DECIMAL(p, s)} is {@code
+   * DECIMAL(38, s)}, {@code AVG} is {@code DECIMAL(38, max(s, min(6, 38 - (p - s))))}, and {@code
+   * MIN}/{@code MAX} keep the type; {@code COLLECT} lists the decimal type, as native does.
+   */
+  @Test
+  void decimalAggregateTypes() {
+    assertEquals(
+        List.of(
+            "SUM(n.s2) : DECIMAL(38, 2)",
+            "AVG(n.s2) : DECIMAL(38, 6)",
+            "MIN(n.d4) : DECIMAL(4, 1)",
+            "MAX(DISTINCT n.d38) : DECIMAL(38, 10)",
+            "SUM(DISTINCT n.d38) : DECIMAL(38, 10)",
+            "AVG(n.d38) : DECIMAL(38, 10)",
+            "AVG(n.d4) : DECIMAL(38, 6)",
+            "AVG(n.g) : DECIMAL(38, 20)",
+            "COLLECT(n.d9) : DECIMAL(9, 2)[]"),
+        columns(
+            "MATCH (n:T) RETURN SUM(n.s2), AVG(n.s2), MIN(n.d4), MAX(DISTINCT n.d38),"
+                + " SUM(DISTINCT n.d38), AVG(n.d38), AVG(n.d4), AVG(n.g), COLLECT(n.d9)"));
+  }
+
+  /**
    * Beyond native: {@code +} and {@code -} add an integer digit, at most precision 18 over two
    * operands of precision at most 18; an integer column is typed {@code DECIMAL(d, 0)} with its
    * type's digit count and an integer constant with its value's; a product with an integer operand
@@ -315,7 +352,7 @@ class ExactNumericBindingTest {
             "*(n.a,n.b) : DECIMAL(17, 6)",
             "%(CAST(n.a, DECIMAL(6, 4)),n.b) : DECIMAL(6, 4)",
             "NEGATE(n.a) : DECIMAL(10, 2)",
-            "/(CAST(n.a, DOUBLE),CAST(n.b, DOUBLE)) : DOUBLE"),
+            "/(CAST(n.a, DECIMAL(38, 2)),CAST(n.b, DECIMAL(38, 4))) : DECIMAL(21, 9)"),
         columns("MATCH (n:T) RETURN n.a + n.b, n.a - 1, n.a * n.b, n.a % n.b, -n.a, n.a / n.b"));
     assertEquals(
         "Overflow exception: Resulting precision of decimal multiplication greater than 38",

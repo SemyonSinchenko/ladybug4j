@@ -17447,6 +17447,111 @@
       }
     },
     {
+      "id": "decimal-divide-types",
+      "intent": "beyond-native",
+      "query": "MATCH (n:T) RETURN n.s2 / n.s2, n.d38 / n.d38, n.d4 / n.d9, n.g / n.d4",
+      "schema": "exact-types",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "/(CAST(n.s2, DOUBLE),CAST(n.s2, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.d38, DOUBLE),CAST(n.d38, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.d4, DOUBLE),CAST(n.d9, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.g, DOUBLE),CAST(n.d4, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "decimal-divide-integer",
+      "intent": "beyond-native",
+      "query": "MATCH (n:T) RETURN n.d4 / 2, n.i64 / n.d4, n.d9 / n.i32, n.d / n.h, n.d4 / n.u64",
+      "schema": "exact-types",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "/(CAST(n.d4, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.i64, DOUBLE),CAST(n.d4, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.d9, DOUBLE),CAST(n.i32, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.d, DOUBLE),CAST(n.h, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.d4, DOUBLE),CAST(n.u64, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "decimal-divide-uint128",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN n.d4 / n.u",
+      "schema": "exact-types",
+      "span": {
+        "text": "n.d4 / n.u",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function / did not receive correct arguments:\nActual:   (DECIMAL(4, 1),UINT128)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (INTERVAL,INT64) -> INTERVAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "decimal-divide-floating",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d4 / n.dbl, n.d4 / 1.5",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "/(CAST(n.d4, DOUBLE),n.dbl)",
+            "typeId": 32
+          },
+          {
+            "name": "/(CAST(n.d4, DOUBLE),1.500000)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
       "id": "exact-arith-decimal-double",
       "intent": "bound",
       "query": "MATCH (n:T) RETURN n.d + n.dbl, n.d + 1.5, n.h ^ 2, n.d ^ 2",
@@ -18776,13 +18881,10 @@
     },
     {
       "id": "exact-aggregate-decimal-sum",
-      "intent": "binder-error",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN SUM(n.s2)",
       "schema": "exact-types",
-      "span": {
-        "text": "SUM(n.s2)",
-        "startOffset": 19
-      },
+      "nativeFailure": "binder-error",
       "oracle": {
         "outcome": "binder-error",
         "phase": "prepare",
@@ -18793,13 +18895,10 @@
     },
     {
       "id": "exact-aggregate-decimal-avg",
-      "intent": "binder-error",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN AVG(n.s2)",
       "schema": "exact-types",
-      "span": {
-        "text": "AVG(n.s2)",
-        "startOffset": 19
-      },
+      "nativeFailure": "binder-error",
       "oracle": {
         "outcome": "binder-error",
         "phase": "prepare",
@@ -18810,13 +18909,10 @@
     },
     {
       "id": "exact-aggregate-decimal-min",
-      "intent": "binder-error",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN MIN(n.s2)",
       "schema": "exact-types",
-      "span": {
-        "text": "MIN(n.s2)",
-        "startOffset": 19
-      },
+      "nativeFailure": "binder-error",
       "oracle": {
         "outcome": "binder-error",
         "phase": "prepare",
@@ -18827,19 +18923,57 @@
     },
     {
       "id": "exact-aggregate-decimal-max",
-      "intent": "binder-error",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN MAX(n.s2)",
       "schema": "exact-types",
-      "span": {
-        "text": "MAX(n.s2)",
-        "startOffset": 19
-      },
+      "nativeFailure": "binder-error",
       "oracle": {
         "outcome": "binder-error",
         "phase": "prepare",
         "message": "Binder exception: Function MAX did not receive correct arguments:\nActual:   (DECIMAL(18, 2))\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
         "columns": null,
         "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-distinct",
+      "intent": "beyond-native",
+      "query": "MATCH (n:T) RETURN SUM(DISTINCT n.d38), AVG(DISTINCT n.d4), MIN(DISTINCT n.d9), MAX(DISTINCT n.g)",
+      "schema": "exact-types",
+      "nativeFailure": "binder-error",
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function SUM did not receive correct arguments:\nActual:   DISTINCT (DECIMAL(38, 10))\nExpected: DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (INT64) -> INT128\n          (INT64) -> INT128\n          DISTINCT (INT32) -> INT128\n          (INT32) -> INT128\n          DISTINCT (INT16) -> INT128\n          (INT16) -> INT128\n          DISTINCT (INT8) -> INT128\n          (INT8) -> INT128\n          DISTINCT (SERIAL) -> INT128\n          (SERIAL) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (UINT64) -> UINT128\n          (UINT64) -> UINT128\n          DISTINCT (UINT32) -> UINT128\n          (UINT32) -> UINT128\n          DISTINCT (UINT16) -> UINT128\n          (UINT16) -> UINT128\n          DISTINCT (UINT8) -> UINT128\n          (UINT8) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-collect",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN COLLECT(n.s2), COLLECT(DISTINCT n.d38)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COLLECT(n.s2)",
+            "typeId": 52
+          },
+          {
+            "name": "COLLECT(DISTINCT n.d38)",
+            "typeId": 52
+          }
+        ],
+        "rows": [
+          [
+            "[]",
+            "[]"
+          ]
+        ]
       }
     },
     {
@@ -22531,6 +22665,371 @@
             null
           ]
         ]
+      }
+    },
+    {
+      "id": "num-wide-abs-floor-ceil",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN abs(n.h), floor(n.h), ceil(n.h), abs(n.u), floor(n.u), ceiling(n.u)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ABS(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "FLOOR(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "CEIL(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "ABS(n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "FLOOR(n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "CEIL(n.u)",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-decimal-abs-floor-ceil",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN abs(n.d4), floor(n.d4), ceil(n.d9), abs(n.d38), floor(n.d38), ceiling(n.g), abs(n.d), floor(n.s2)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ABS(n.d4)",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "FLOOR(n.d4)",
+            "typeId": 41,
+            "type": "DECIMAL(4, 0)"
+          },
+          {
+            "name": "CEIL(n.d9)",
+            "typeId": 41,
+            "type": "DECIMAL(9, 0)"
+          },
+          {
+            "name": "ABS(n.d38)",
+            "typeId": 41,
+            "type": "DECIMAL(38, 10)"
+          },
+          {
+            "name": "FLOOR(n.d38)",
+            "typeId": 41,
+            "type": "DECIMAL(38, 0)"
+          },
+          {
+            "name": "CEIL(n.g)",
+            "typeId": 41,
+            "type": "DECIMAL(38, 0)"
+          },
+          {
+            "name": "ABS(n.d)",
+            "typeId": 41,
+            "type": "DECIMAL(18, 3)"
+          },
+          {
+            "name": "FLOOR(n.s2)",
+            "typeId": 41,
+            "type": "DECIMAL(18, 0)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-gamma",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN gamma(n.dbl), lgamma(n.dbl), gamma(n.i64), lgamma(n.d), gamma(n.h)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "GAMMA(n.dbl)",
+            "typeId": 32
+          },
+          {
+            "name": "LGAMMA(n.dbl)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(CAST(n.i64, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "LGAMMA(CAST(n.d, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(CAST(n.h, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "num-null-first-overload",
+      "intent": "bound",
+      "query": "RETURN abs(NULL), floor(NULL), ceil(NULL)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ABS()",
+            "typeId": 31
+          },
+          {
+            "name": "FLOOR()",
+            "typeId": 31
+          },
+          {
+            "name": "CEIL()",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-wide",
+      "intent": "bound",
+      "query": "RETURN abs(CAST(-5 AS INT128)), floor(CAST(7 AS UINT128)), ceil(CAST(-9 AS INT128)), abs(CAST(340282366920938463463374607431768211455 AS UINT128))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ABS(CAST(-5, INT128))",
+            "typeId": 31
+          },
+          {
+            "name": "FLOOR(CAST(7, UINT128))",
+            "typeId": 43
+          },
+          {
+            "name": "CEIL(CAST(-9, INT128))",
+            "typeId": 31
+          },
+          {
+            "name": "ABS(340282366920938463463374607431768211455)",
+            "typeId": 43
+          }
+        ],
+        "rows": [
+          [
+            "5",
+            "7",
+            "-9",
+            "340282366920938463463374607431768211455"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-wide-abs-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN abs(CAST(-170141183460469231731687303715884105728 AS INT128))",
+      "schema": "exact-types",
+      "span": {
+        "text": "abs(CAST(-170141183460469231731687303715884105728 AS INT128))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot negate INT128_MIN",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "num-fold-decimal",
+      "intent": "bound",
+      "query": "RETURN floor(CAST(-0.50 AS DECIMAL(4, 2))), ceil(CAST(-0.50 AS DECIMAL(4, 2))), abs(CAST(-12.35 AS DECIMAL(4, 2))), ceil(CAST(9.9 AS DECIMAL(2, 1))), floor(CAST(-12.35 AS DECIMAL(18, 2))), ceil(CAST('-0.00000000000000000000000000000000000001' AS DECIMAL(38, 38))), floor(CAST('99999999999999999999.99' AS DECIMAL(22, 2)))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "FLOOR(CAST(-0.500000, DECIMAL(4, 2)))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 0)"
+          },
+          {
+            "name": "CEIL(CAST(-0.500000, DECIMAL(4, 2)))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 0)"
+          },
+          {
+            "name": "ABS(CAST(-12.350000, DECIMAL(4, 2)))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 2)"
+          },
+          {
+            "name": "CEIL(CAST(9.900000, DECIMAL(2, 1)))",
+            "typeId": 41,
+            "type": "DECIMAL(2, 0)"
+          },
+          {
+            "name": "FLOOR(CAST(-12.350000, DECIMAL(18, 2)))",
+            "typeId": 41,
+            "type": "DECIMAL(18, 0)"
+          },
+          {
+            "name": "CEIL(CAST(-0.00000000000000000000000000000000000001, DECIMAL(38, 38)))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 0)"
+          },
+          {
+            "name": "FLOOR(CAST(99999999999999999999.99, DECIMAL(22, 2)))",
+            "typeId": 41,
+            "type": "DECIMAL(22, 0)"
+          }
+        ],
+        "rows": [
+          [
+            "-1",
+            "0",
+            "12.35",
+            "10",
+            "-13",
+            "0",
+            "99999999999999999999"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-fold-gamma",
+      "intent": "bound",
+      "query": "RETURN gamma(5.0), gamma(2.5), lgamma(0.5), gamma(-0.5), gamma(0.001), lgamma(10.1), gamma(0.0), gamma(-1.0), lgamma(0.0), lgamma(-2.0), gamma(172.0), gamma(171)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "GAMMA(5.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(2.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "LGAMMA(0.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(-0.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(0.001000)",
+            "typeId": 32
+          },
+          {
+            "name": "LGAMMA(10.100000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(-1.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LGAMMA(0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "LGAMMA(-2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(172.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "GAMMA(CAST(171, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "24.000000",
+            "1.329340",
+            "0.572365",
+            "-3.544908",
+            "999.423772",
+            "13.027527",
+            "inf",
+            "nan",
+            "inf",
+            "inf",
+            "inf",
+            "7257415615307999035000409552389120608827966709338672972033695300399547002583377670474344670278242102408097907861238550157714853728486089009090307603414132533722781480131911686126332203151272650210002654195352570636180352054340452988779145604072934785859275739352751116538254073205088145713533699380672987136.000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "num-wide-mismatches",
+      "intent": "binder-error",
+      "query": "RETURN gamma(CAST(3 AS UINT128))",
+      "schema": "exact-types",
+      "span": {
+        "text": "gamma(CAST(3 AS UINT128))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function GAMMA did not receive correct arguments:\nActual:   (UINT128)\nExpected: (DOUBLE) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
       }
     }
   ]

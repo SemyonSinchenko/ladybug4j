@@ -1521,9 +1521,13 @@ final class ExpressionBinder {
    * and {@code s = max(s1, s2)}: the added digit is an integer digit, where native adds it to the
    * scale, and {@code cap} is 18 when both operands have precision at most 18, so the result stays
    * {@code INT64}-backed and overflow at the cap is a checked error, else 38. {@code *} and {@code
-   * %} keep native's result types. {@code +}, {@code -}, {@code %} and {@code NEGATE} cast their
-   * operands to the result type while {@code *} keeps them. Fills {@code parameterTypes} and
-   * returns the result type.
+   * %} keep native's result types. {@code /}, whose native overload is commented out, gives Spark's
+   * quotient type: {@code DECIMAL(i + s, s)} for {@code i = p1 - s1 + s2} and {@code s = max(6, s1
+   * + p2 + 1)}, or past precision 38 {@code DECIMAL(38, max(38 - i, min(s, 6)))}. {@code +}, {@code
+   * -}, {@code %} and {@code NEGATE} cast their operands to the result type, {@code /} widens them
+   * to {@code DECIMAL(38, s)}, and {@code *} keeps them. A unary overload keeps the operand's type
+   * ({@code NEGATE}, {@code ABS}), except decimal {@code FLOOR} and {@code CEIL}, which give scale
+   * 0. Fills {@code parameterTypes} and returns the result type.
    */
   private static LogicalType decimalArithmetic(
       FunctionOverload overload,
@@ -1533,7 +1537,13 @@ final class ExpressionBinder {
     LogicalType left = children.get(0).type();
     if (children.size() == 1) {
       parameterTypes.add(left);
-      return left;
+      // Native DecimalFloor and DecimalCeil: the operand's precision at scale 0.
+      boolean rounds =
+          overload.scalarImplementation() == ScalarImplementation.DECIMAL_FLOOR
+              || overload.scalarImplementation() == ScalarImplementation.DECIMAL_CEIL;
+      return rounds && left.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal
+          ? LogicalType.decimal(decimal.precision(), 0)
+          : left;
     }
     LogicalType right = children.get(1).type();
     boolean integerOperand = false;
@@ -1580,6 +1590,19 @@ final class ExpressionBinder {
     } else if (overload.scalarImplementation() == ScalarImplementation.MODULO) {
       int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + Math.max(s1, s2));
       result = LogicalType.decimal(precision, Math.min(precision, Math.max(s1, s2)));
+    } else if (overload.scalarImplementation() == ScalarImplementation.DIVIDE) {
+      // Spark's quotient type with precision loss allowed (SQL Server's), over operands widened
+      // to DECIMAL(38, s) so that one definition per result width divides them.
+      int integerDigits = p1 - s1 + s2;
+      int scale = Math.max(MINIMUM_QUOTIENT_SCALE, s1 + p2 + 1);
+      result =
+          integerDigits + scale <= limit
+              ? LogicalType.decimal(integerDigits + scale, scale)
+              : LogicalType.decimal(
+                  limit, Math.max(limit - integerDigits, Math.min(scale, MINIMUM_QUOTIENT_SCALE)));
+      parameterTypes.add(LogicalType.decimal(limit, s1));
+      parameterTypes.add(LogicalType.decimal(limit, s2));
+      return result;
     } else {
       throw new IllegalStateException(overload + " is not a decimal arithmetic overload");
     }
@@ -1588,6 +1611,9 @@ final class ExpressionBinder {
     parameterTypes.add(matchToOutput ? result : right);
     return result;
   }
+
+  /** The fraction digits a decimal quotient keeps at least, Spark's and SQL Server's 6. */
+  private static final int MINIMUM_QUOTIENT_SCALE = 6;
 
   /** The largest precision of an {@code INT64}-backed decimal. */
   private static final int INT64_DECIMAL_PRECISION = 18;

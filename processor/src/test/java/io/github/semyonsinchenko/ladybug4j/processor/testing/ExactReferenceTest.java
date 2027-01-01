@@ -28,6 +28,39 @@ class ExactReferenceTest {
 
   private static final Pattern DECIMAL = Pattern.compile("DECIMAL\\((\\d+), (\\d+)\\)");
 
+  /** Quotients round half away from zero to the result's scale; failures carry native's text. */
+  @Test
+  void decimalQuotientsRoundHalfAwayFromZero() {
+    LogicalType result = LogicalType.decimal(9, 6);
+    assertEquals(
+        new BigDecimal("0.666667"),
+        ExactReference.decimalArithmetic(
+            ScalarImplementation.DIVIDE, result, new BigDecimal("2.0"), new BigDecimal("3.0")));
+    assertEquals(
+        new BigDecimal("-0.000003"),
+        ExactReference.decimalArithmetic(
+            ScalarImplementation.DIVIDE, result, new BigDecimal("-0.0005"), new BigDecimal("200")));
+    assertEquals(
+        "Runtime exception: Divide by zero.",
+        assertThrows(
+                FunctionValueException.class,
+                () ->
+                    ExactReference.decimalArithmetic(
+                        ScalarImplementation.DIVIDE, result, BigDecimal.ONE, BigDecimal.ZERO))
+            .nativeMessage());
+    assertEquals(
+        "Overflow exception: Overflow encountered when attempting to divide decimals",
+        assertThrows(
+                FunctionValueException.class,
+                () ->
+                    ExactReference.decimalArithmetic(
+                        ScalarImplementation.DIVIDE,
+                        result,
+                        new BigDecimal("999"),
+                        new BigDecimal("0.1")))
+            .nativeMessage());
+  }
+
   @Test
   void arithmeticEqualsTheNativeFixture() {
     int checked = 0;

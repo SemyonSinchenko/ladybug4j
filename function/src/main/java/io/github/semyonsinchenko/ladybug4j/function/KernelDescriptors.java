@@ -1779,6 +1779,23 @@ public final class KernelDescriptors {
         }
       }
     }
+    // Quotients of operands widened to 128 bits, one kernel per result width; a quotient's
+    // precision is at least 8.
+    for (PhysicalTypeId result :
+        List.of(PhysicalTypeId.INT32, PhysicalTypeId.INT64, PhysicalTypeId.INT128)) {
+      List<KernelConstant> constants = new ArrayList<>();
+      constants.add(KernelConstant.EXPONENT);
+      constants.addAll(bound(result));
+      table.add(
+          decimalDescriptor(
+              ScalarImplementation.DECIMAL_DIVIDE,
+              "divideDecimal128To" + decimalBits(result),
+              List.of(PhysicalTypeId.INT128, PhysicalTypeId.INT128),
+              result,
+              ErrorBehavior.RUNTIME,
+              constants,
+              source));
+    }
     // Products capped at precision 38: one narrow and one 128-bit operand,
     // checked against the result bound.
     for (PhysicalTypeId narrow :
@@ -2092,6 +2109,8 @@ public final class KernelDescriptors {
           isCappedProduct(inputs, output)
               ? ScalarImplementation.DECIMAL_MULTIPLY_CAPPED
               : ScalarImplementation.DECIMAL_MULTIPLY;
+    } else if (decimalOutput && implementation == ScalarImplementation.DIVIDE) {
+      refined = ScalarImplementation.DECIMAL_DIVIDE;
     } else if (decimalInput && implementation == ScalarImplementation.CAST_TO_DECIMAL) {
       refined =
           scale(output) >= scale(inputs.getFirst())
@@ -2164,6 +2183,7 @@ public final class KernelDescriptors {
             case FACTOR_LOW -> Int128Math.pow10Low(factorExponent(descriptor, source, result));
             case FACTOR_HIGH -> Int128Math.pow10High(factorExponent(descriptor, source, result));
             case SOURCE_SCALE -> scale(source);
+            case EXPONENT -> scale(result) - scale(inputs.get(0)) + scale(inputs.get(1));
             case LEFT_FACTOR_LOW -> Int128Math.pow10Low(scaleGap(inputs.get(1), inputs.get(0)));
             case LEFT_FACTOR_HIGH -> Int128Math.pow10High(scaleGap(inputs.get(1), inputs.get(0)));
             case RIGHT_FACTOR_LOW -> Int128Math.pow10Low(scaleGap(inputs.get(0), inputs.get(1)));
@@ -2187,7 +2207,9 @@ public final class KernelDescriptors {
     if (descriptor.implementation() == ScalarImplementation.CAST_TO_DECIMAL) {
       return scale(result);
     }
-    if (descriptor.implementation() == ScalarImplementation.CAST_FROM_DECIMAL) {
+    if (descriptor.implementation() == ScalarImplementation.CAST_FROM_DECIMAL
+        || descriptor.implementation() == ScalarImplementation.DECIMAL_FLOOR
+        || descriptor.implementation() == ScalarImplementation.DECIMAL_CEIL) {
       return scale(source);
     }
     if (descriptor.implementation() == ScalarImplementation.DECIMAL_UPSCALE
@@ -3209,9 +3231,10 @@ public final class KernelDescriptors {
    * and modulo also fail on a zero divisor, a native {@code RuntimeException}.
    */
   /**
-   * The numeric functions, all in {@code MathDefinitions}: {@code ABS}, {@code FLOOR} and {@code
-   * CEIL} over every integer width and floating type, {@code SIGN}, the {@code DOUBLE} functions,
-   * {@code FACTORIAL}, and the {@code INT64} bitwise operators. Signed {@code ABS} and {@code
+   * The numeric functions: {@code ABS}, {@code FLOOR} and {@code CEIL} over every integer width,
+   * the 128-bit types and the floating types, {@code SIGN}, the {@code DOUBLE} functions, {@code
+   * FACTORIAL} and the {@code INT64} bitwise operators in {@code MathDefinitions}, and decimal
+   * {@code FLOOR} and {@code CEIL} in {@code DecimalDefinitions}. Signed {@code ABS} and {@code
    * FACTORIAL} are fallible; the rest never fail.
    */
   private static void mathDescriptors(List<KernelDescriptor> table) {
@@ -3235,6 +3258,35 @@ public final class KernelDescriptors {
               "src/function/arithmetic/abs.cpp"));
       table.add(math(ScalarImplementation.FLOOR, "floor" + suffix, List.of(type), type, source));
       table.add(math(ScalarImplementation.CEIL, "ceil" + suffix, List.of(type), type, source));
+    }
+    for (PhysicalTypeId type : WIDE) {
+      String suffix = wideSuffix(type);
+      table.add(
+          math(
+              ScalarImplementation.ABS,
+              "abs" + suffix,
+              List.of(type),
+              type,
+              type == PhysicalTypeId.INT128 ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+              "src/function/arithmetic/abs.cpp"));
+      table.add(math(ScalarImplementation.FLOOR, "floor" + suffix, List.of(type), type, source));
+      table.add(math(ScalarImplementation.CEIL, "ceil" + suffix, List.of(type), type, source));
+    }
+    // Decimal FLOOR and CEIL divide by 10^s of the operand's scale and keep its width.
+    for (PhysicalTypeId width : DECIMAL_WIDTHS) {
+      for (ScalarImplementation rounding :
+          List.of(ScalarImplementation.DECIMAL_FLOOR, ScalarImplementation.DECIMAL_CEIL)) {
+        table.add(
+            decimalDescriptor(
+                rounding,
+                (rounding == ScalarImplementation.DECIMAL_FLOOR ? "floor" : "ceil")
+                    + decimalSuffix(width),
+                List.of(width),
+                width,
+                ErrorBehavior.NEVER,
+                factor(width == PhysicalTypeId.INT128),
+                "src/function/vector_arithmetic_functions.cpp"));
+      }
     }
     for (PhysicalTypeId type :
         List.of(PhysicalTypeId.INT64, PhysicalTypeId.DOUBLE, PhysicalTypeId.FLOAT)) {
@@ -3263,7 +3315,9 @@ public final class KernelDescriptors {
             new Unary(ScalarImplementation.ATAN, "atanDouble"),
             new Unary(ScalarImplementation.DEGREES, "degreesDouble"),
             new Unary(ScalarImplementation.RADIANS, "radiansDouble"),
-            new Unary(ScalarImplementation.EVEN, "evenDouble"));
+            new Unary(ScalarImplementation.EVEN, "evenDouble"),
+            new Unary(ScalarImplementation.GAMMA, "gammaDouble"),
+            new Unary(ScalarImplementation.LGAMMA, "lgammaDouble"));
     for (Unary function : unary) {
       table.add(
           math(
@@ -3606,6 +3660,8 @@ public final class KernelDescriptors {
           ABS,
           FLOOR,
           CEIL,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL,
           ROUND,
           SIGN,
           SQRT,
@@ -3624,6 +3680,8 @@ public final class KernelDescriptors {
           DEGREES,
           RADIANS,
           EVEN,
+          GAMMA,
+          LGAMMA,
           FACTORIAL,
           PI,
           BITWISE_AND,
@@ -3678,6 +3736,7 @@ public final class KernelDescriptors {
           PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,

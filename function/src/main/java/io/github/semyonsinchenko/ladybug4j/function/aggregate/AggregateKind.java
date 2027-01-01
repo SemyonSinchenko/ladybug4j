@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 
@@ -66,6 +67,8 @@ public enum AggregateKind {
           ABS,
           FLOOR,
           CEIL,
+          DECIMAL_FLOOR,
+          DECIMAL_CEIL,
           ROUND,
           SIGN,
           SQRT,
@@ -84,6 +87,8 @@ public enum AggregateKind {
           DEGREES,
           RADIANS,
           EVEN,
+          GAMMA,
+          LGAMMA,
           FACTORIAL,
           PI,
           BITWISE_AND,
@@ -138,6 +143,7 @@ public enum AggregateKind {
           PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DIVIDE,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
@@ -252,6 +258,32 @@ public enum AggregateKind {
           OFFSET,
           PROPERTIES_PACK ->
           throw new IllegalArgumentException("not an implemented aggregate: " + overload);
+    };
+  }
+
+  /**
+   * The result type of this aggregate over the decimal type {@code argument}, beyond native: {@code
+   * SUM} is {@code DECIMAL(38, s)}; {@code AVG} is {@code DECIMAL(38, s')} with {@code s' = max(s,
+   * min(6, 38 - (p - s)))}, at least SQL Server's six fraction digits unless the argument's integer
+   * digits need the room, so an average, which lies within its values' range, always fits; {@code
+   * MIN} and {@code MAX} keep the argument's type.
+   *
+   * @throws IllegalArgumentException for another kind or a non-decimal argument
+   */
+  public LogicalType decimalResult(LogicalType argument) {
+    if (!(argument.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal)) {
+      throw new IllegalArgumentException(this + " over " + argument + " has no decimal result");
+    }
+    int limit = LogicalType.MAX_DECIMAL_PRECISION;
+    int scale = decimal.scale();
+    return switch (this) {
+      case SUM -> LogicalType.decimal(limit, scale);
+      case AVG ->
+          LogicalType.decimal(
+              limit, Math.max(scale, Math.min(6, limit - (decimal.precision() - scale))));
+      case MIN, MAX -> argument;
+      case COUNT_STAR, COUNT, COLLECT, PLUGIN ->
+          throw new IllegalArgumentException(this + " has no decimal result");
     };
   }
 

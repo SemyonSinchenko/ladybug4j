@@ -22,6 +22,12 @@ public enum KernelConstant {
   /** The source decimal's scale, read by the failure message of a cast between decimals. */
   SOURCE_SCALE,
   /**
+   * The power of ten a decimal quotient's dividend is scaled by, {@code s - s1 + s2} for operands
+   * at scales {@code s1} and {@code s2} and a quotient at scale {@code s}: never negative, and
+   * above 38 for some quotients, so it is an exponent rather than a factor.
+   */
+  EXPONENT,
+  /**
    * {@code 10^k} of an exact comparison between operands at different scales: the left operand's
    * factor is {@code 10^(s_right - s_left)} when the right scale is larger, else 1, and the right
    * operand's the converse, so one of them is 1. A non-decimal has scale 0.

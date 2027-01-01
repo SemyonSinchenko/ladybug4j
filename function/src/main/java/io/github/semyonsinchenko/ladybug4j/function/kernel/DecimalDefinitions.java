@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.DecimalDivision;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DecimalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
@@ -2802,6 +2803,184 @@ public final class DecimalDefinitions {
             + ", "
             + (sourceScale - Int128Math.powerOfTenExponent(factorLow, factorHigh))
             + ")");
+  }
+
+  // FLOOR and CEIL of DECIMAL(p, s): DECIMAL(p, 0) in the same width, the quotient by 10^s
+  // truncated toward zero, then moved down (floor of a negative value) or up (ceiling of a
+  // positive one) when a remainder is left. The result never leaves the width's range.
+
+  public static short floorDecimal16(short value, long factor) {
+    long quotient = value / factor;
+    return (short) (value < 0 && quotient * factor != value ? quotient - 1 : quotient);
+  }
+
+  public static short ceilDecimal16(short value, long factor) {
+    long quotient = value / factor;
+    return (short) (value > 0 && quotient * factor != value ? quotient + 1 : quotient);
+  }
+
+  public static int floorDecimal32(int value, long factor) {
+    long quotient = value / factor;
+    return (int) (value < 0 && quotient * factor != value ? quotient - 1 : quotient);
+  }
+
+  public static int ceilDecimal32(int value, long factor) {
+    long quotient = value / factor;
+    return (int) (value > 0 && quotient * factor != value ? quotient + 1 : quotient);
+  }
+
+  public static long floorDecimal64(long value, long factor) {
+    long quotient = value / factor;
+    return (value < 0 && quotient * factor != value ? quotient - 1 : quotient);
+  }
+
+  public static long ceilDecimal64(long value, long factor) {
+    long quotient = value / factor;
+    return (value > 0 && quotient * factor != value ? quotient + 1 : quotient);
+  }
+
+  public static long floorDecimal128Low(
+      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
+    return valueHigh < 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+        ? Int128Math.subtractLow(quotientLow, 1)
+        : quotientLow;
+  }
+
+  public static long floorDecimal128High(
+      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
+    long quotientHigh = Int128Math.divideHigh(valueLow, valueHigh, factorLow, factorHigh);
+    return valueHigh < 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+        ? Int128Math.subtractHigh(quotientLow, quotientHigh, 1, 0)
+        : quotientHigh;
+  }
+
+  public static long ceilDecimal128Low(
+      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
+    return valueHigh >= 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+        ? Int128Math.addLow(quotientLow, 1)
+        : quotientLow;
+  }
+
+  public static long ceilDecimal128High(
+      long valueLow, long valueHigh, long factorLow, long factorHigh) {
+    long quotientLow = Int128Math.divideLow(valueLow, valueHigh, factorLow, factorHigh);
+    long quotientHigh = Int128Math.divideHigh(valueLow, valueHigh, factorLow, factorHigh);
+    return valueHigh >= 0 && Int128Math.hasRemainder(valueLow, valueHigh, factorLow, factorHigh)
+        ? Int128Math.addHigh(quotientLow, quotientHigh, 1, 0)
+        : quotientHigh;
+  }
+
+  // Quotients: operands widened to DECIMAL(38, s), the dividend scaled by 10^exponent, rounded half
+  // away from zero, bounded by 10^p of the result.
+
+  public static int divideDecimal128To32(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long exponent,
+      long bound,
+      ErrorSink errors) {
+    long magnitude =
+        DecimalDivision.magnitudeWord(leftLow, leftHigh, rightLow, rightHigh, exponent, bound);
+    if (magnitude == DecimalDivision.FAILED) {
+      errors.fail();
+    }
+    return (int) (DecimalDivision.negative(leftHigh, rightHigh) ? -magnitude : magnitude);
+  }
+
+  public static FunctionValueException divideDecimal128To32Failure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long exponent, long bound) {
+    // Native's messages from its unused DecimalDivide.
+    return (rightLow | rightHigh) == 0
+        ? FunctionValueException.runtime("Divide by zero.")
+        : FunctionValueException.overflow(
+            "Overflow encountered when attempting to divide decimals");
+  }
+
+  public static long divideDecimal128To64(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long exponent,
+      long bound,
+      ErrorSink errors) {
+    long magnitude =
+        DecimalDivision.magnitudeWord(leftLow, leftHigh, rightLow, rightHigh, exponent, bound);
+    if (magnitude == DecimalDivision.FAILED) {
+      errors.fail();
+    }
+    return DecimalDivision.negative(leftHigh, rightHigh) ? -magnitude : magnitude;
+  }
+
+  public static FunctionValueException divideDecimal128To64Failure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long exponent, long bound) {
+    // Native's messages from its unused DecimalDivide.
+    return (rightLow | rightHigh) == 0
+        ? FunctionValueException.runtime("Divide by zero.")
+        : FunctionValueException.overflow(
+            "Overflow encountered when attempting to divide decimals");
+  }
+
+  public static long divideDecimal128To128Low(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long exponent,
+      long boundLow,
+      long boundHigh) {
+    long magnitude =
+        DecimalDivision.magnitudeLow(
+            leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh);
+    return DecimalDivision.negative(leftHigh, rightHigh)
+        ? Int128Math.negateLow(magnitude)
+        : magnitude;
+  }
+
+  public static long divideDecimal128To128High(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long exponent,
+      long boundLow,
+      long boundHigh,
+      ErrorSink errors) {
+    long magnitudeHigh =
+        DecimalDivision.magnitudeHigh(
+            leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh);
+    if (magnitudeHigh == DecimalDivision.FAILED) {
+      errors.fail();
+    }
+    // Only a negative quotient needs the low word, to propagate the negation's carry.
+    boolean negate =
+        magnitudeHigh != DecimalDivision.FAILED && DecimalDivision.negative(leftHigh, rightHigh);
+    long magnitudeLow =
+        negate
+            ? DecimalDivision.magnitudeLow(
+                leftLow, leftHigh, rightLow, rightHigh, exponent, boundLow, boundHigh)
+            : 0;
+    return negate ? Int128Math.negateHigh(magnitudeLow, magnitudeHigh) : magnitudeHigh;
+  }
+
+  public static FunctionValueException divideDecimal128To128HighFailure(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long exponent,
+      long boundLow,
+      long boundHigh) {
+    // Native's messages from its unused DecimalDivide.
+    return (rightLow | rightHigh) == 0
+        ? FunctionValueException.runtime("Divide by zero.")
+        : FunctionValueException.overflow(
+            "Overflow encountered when attempting to divide decimals");
   }
 
   // Casts from a decimal: divided by 10^s, rounding half away from zero, then checked

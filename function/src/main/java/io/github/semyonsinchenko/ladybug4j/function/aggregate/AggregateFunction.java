@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -55,11 +56,18 @@ import java.lang.foreign.ValueLayout;
  * multiply-add, which equals native's repeated adds whenever those succeed. Narrow signed values
  * are sign-extended and unsigned values zero-extended into the 128-bit sum.
  *
+ * <p>A decimal argument runs the state of its physical integer type over its unscaled values;
+ * {@link #decimalResult} gives a {@code SUM} its {@code 10^38} bound and an {@code AVG} its decimal
+ * quotient ({@link ExactAverage#decimalLow}).
+ *
  * <p>An unsigned sum adds every value through unsigned 128-bit arithmetic and fails with native's
  * {@code UINT128} message when it passes {@code 2^128 - 1}; a signed sum fails with the {@code
  * INT128} message. A 128-bit value times its multiplicity is checked before it is added.
  */
 public final class AggregateFunction {
+
+  /** The most fraction digits a decimal {@code AVG} adds to its argument's scale. */
+  private static final int AVERAGE_EXTRA_DIGITS = 6;
 
   private final AggregateKind kind;
   private final PhysicalTypeId argument;
@@ -88,6 +96,12 @@ public final class AggregateFunction {
 
   /** A {@code PLUGIN} aggregate's definitions; null otherwise. */
   private final PluginAggregate plugin;
+
+  /** A decimal {@code SUM} or {@code AVG}'s result scale ({@link #decimalResult}); -1 otherwise. */
+  private final int decimalScale;
+
+  /** A decimal {@code AVG}'s {@code 10^(result scale - argument scale)}; 0 otherwise. */
+  private final long averageFactor;
 
   /**
    * A built-in aggregate.
@@ -131,7 +145,7 @@ public final class AggregateFunction {
 
   private AggregateFunction(
       AggregateKind kind, PhysicalTypeId argument, int offset, PluginAggregate plugin) {
-    this(kind, argument, offset, plugin, -1, -1);
+    this(kind, argument, offset, plugin, -1, -1, -1, 0);
   }
 
   private AggregateFunction(
@@ -140,8 +154,12 @@ public final class AggregateFunction {
       int offset,
       PluginAggregate plugin,
       int elementGroup,
-      int idField) {
+      int idField,
+      int decimalScale,
+      long averageFactor) {
     this.plugin = plugin;
+    this.decimalScale = decimalScale;
+    this.averageFactor = averageFactor;
     this.kind = kind;
     this.argument = argument;
     this.valueWidth = valueWidth(kind, argument);
@@ -172,7 +190,41 @@ public final class AggregateFunction {
     if (!collectsNested()) {
       throw new IllegalStateException(kind + " over " + argument + " stores no elements");
     }
-    return new AggregateFunction(kind, argument, first, plugin, group, idField);
+    return new AggregateFunction(
+        kind, argument, first, plugin, group, idField, decimalScale, averageFactor);
+  }
+
+  /**
+   * This {@code SUM} or {@code AVG} over a decimal at scale {@code argumentScale}, whose result is
+   * the decimal at scale {@code resultScale} ({@link AggregateKind#decimalResult}): the state stays
+   * the signed sum of the unscaled values; a {@code SUM} result fails once its magnitude reaches
+   * {@code 10^38}, and an {@code AVG} result is the decimal quotient rounded half away from zero.
+   *
+   * @throws IllegalStateException for another aggregate, or an unsigned or floating argument
+   * @throws IllegalArgumentException when the scales do not fit the kind's rule
+   */
+  public AggregateFunction decimalResult(int argumentScale, int resultScale) {
+    if ((kind != AggregateKind.SUM && kind != AggregateKind.AVG)
+        || floatingSum()
+        || unsignedSum()) {
+      throw new IllegalStateException(kind + " over " + argument + " has no decimal result");
+    }
+    int extra = resultScale - argumentScale;
+    boolean fits =
+        kind == AggregateKind.SUM ? extra == 0 : extra >= 0 && extra <= AVERAGE_EXTRA_DIGITS;
+    if (!fits || argumentScale < 0 || resultScale > Int128Math.MAX_POWER_OF_TEN) {
+      throw new IllegalArgumentException(
+          kind + " from scale " + argumentScale + " to scale " + resultScale);
+    }
+    return new AggregateFunction(
+        kind,
+        argument,
+        first,
+        plugin,
+        elementGroup,
+        idField,
+        resultScale,
+        kind == AggregateKind.AVG ? Int128Math.pow10Low(extra) : 0);
   }
 
   /**
@@ -1458,10 +1510,15 @@ public final class AggregateFunction {
       case SUM -> {
         if (floatingSum()) {
           out.setDouble(row, readSum(entries, index));
-        } else {
-          out.setInt128(
-              row, readInt128(entries, index, first, 0), readInt128(entries, index, first, 8));
+          return;
         }
+        long low = readInt128(entries, index, first, 0);
+        long high = readInt128(entries, index, first, 8);
+        if (decimalScale >= 0
+            && !Int128Math.magnitudeBelow(low, high, DECIMAL_LIMIT_LOW, DECIMAL_LIMIT_HIGH)) {
+          throw decimalSumOverflow(decimalScale);
+        }
+        out.setInt128(row, low, high);
       }
       case AVG -> {
         if (floatingSum()) {
@@ -1471,6 +1528,13 @@ public final class AggregateFunction {
         long low = readInt128(entries, index, first, 0);
         long high = readInt128(entries, index, first, 8);
         long count = readLong(entries, index, second);
+        if (decimalScale >= 0) {
+          out.setInt128(
+              row,
+              ExactAverage.decimalLow(low, high, count, averageFactor),
+              ExactAverage.decimalHigh(low, high, count, averageFactor));
+          return;
+        }
         out.setDouble(
             row,
             unsignedSum()
@@ -3543,6 +3607,16 @@ public final class AggregateFunction {
       throw countOverflow(count, amount);
     }
     region.set(NativeLayouts.LE_LONG, at, AggregateDefinitions.addCount(count, amount));
+  }
+
+  /** {@code 10^38}, the magnitude a decimal {@code SUM} result stays below. */
+  private static final long DECIMAL_LIMIT_LOW = Int128Math.pow10Low(Int128Math.MAX_POWER_OF_TEN);
+
+  private static final long DECIMAL_LIMIT_HIGH = Int128Math.pow10High(Int128Math.MAX_POWER_OF_TEN);
+
+  private static AggregateOverflowException decimalSumOverflow(int scale) {
+    return new AggregateOverflowException(
+        "Overflow exception: DECIMAL(38, " + scale + ") is out of range: cannot add.");
   }
 
   /** Built only on the failure path, so the message stays out of the inlined loops' code. */

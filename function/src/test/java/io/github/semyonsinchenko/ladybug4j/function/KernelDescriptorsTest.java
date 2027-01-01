@@ -356,6 +356,22 @@ class KernelDescriptorsTest {
       }
       return out;
     }
+    if (implementation == ScalarImplementation.DIVIDE) {
+      // The binder widens both operands to DECIMAL(38, s); a quotient's precision is at least 8,
+      // so its result widths are INT32, INT64 and INT128.
+      List<LogicalType> inputs = List.of(LogicalType.decimal(38, 2), LogicalType.decimal(38, 2));
+      for (LogicalType result :
+          List.of(
+              LogicalType.decimal(8, 6), LogicalType.decimal(11, 7), LogicalType.decimal(38, 20))) {
+        KernelDescriptor descriptor =
+            KernelDescriptors.forTypes(implementation, inputs, result)
+                .orElseThrow(() -> new AssertionError("no quotient kernel to " + result));
+        assertEquals(ScalarImplementation.DECIMAL_DIVIDE, descriptor.implementation());
+        assertEquals(overload.errorBehavior(), descriptor.errorBehavior(), overload.toString());
+        out.add(descriptor);
+      }
+      return out;
+    }
     if (implementation.isComparison()
         && !parameters.equals(List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL))) {
       // An exact comparison of a decimal with a 128-bit integer, whose
@@ -399,10 +415,13 @@ class KernelDescriptorsTest {
       for (LogicalTypeId parameter : parameters) {
         inputs.add(parameter == LogicalTypeId.DECIMAL ? decimal : LogicalType.of(parameter));
       }
+      // A decimal COLLECT returns a list of its argument.
       LogicalType output =
           overload.returnType() == LogicalTypeId.DECIMAL
               ? decimal
-              : LogicalType.of(overload.returnType());
+              : overload.returnType() == LogicalTypeId.LIST
+                  ? LogicalType.list(decimal)
+                  : LogicalType.of(overload.returnType());
       out.add(
           KernelDescriptors.forTypes(implementation, inputs, output)
               .orElseThrow(() -> new AssertionError("no kernel for " + overload + " " + inputs)));
@@ -558,6 +577,17 @@ class KernelDescriptorsTest {
         expected.append(rounding).append("[" + type + "] -> v1\n");
       }
     }
+    for (String type : List.of("INT128", "UINT128")) {
+      for (String rounding : List.of("ABS", "FLOOR", "CEIL")) {
+        expected.append(rounding).append("[" + type + "] -> v1\n");
+      }
+    }
+    // Decimal FLOOR and CEIL keep the operand's width.
+    for (String width : List.of("INT16", "INT32", "INT64", "INT128")) {
+      for (String rounding : List.of("DECIMAL_FLOOR", "DECIMAL_CEIL")) {
+        expected.append(rounding).append("[" + width + "] -> v1 " + width + "\n");
+      }
+    }
     expected
         .append("SIGN[INT64] -> v1\n")
         .append("SIGN[DOUBLE] -> v1\n")
@@ -565,7 +595,7 @@ class KernelDescriptorsTest {
     for (String unary :
         List.of(
             "SQRT", "CBRT", "LN", "LOG10", "LOG2", "SIN", "COS", "TAN", "COT", "ASIN", "ACOS",
-            "ATAN", "DEGREES", "RADIANS", "EVEN")) {
+            "ATAN", "DEGREES", "RADIANS", "EVEN", "GAMMA", "LGAMMA")) {
       expected.append(unary).append("[DOUBLE] -> v1\n");
     }
     expected
@@ -829,6 +859,10 @@ class KernelDescriptorsTest {
             "INT128, INT64] -> INT128")) {
       expected.append("DECIMAL_MULTIPLY[" + pair.replace("] -> ", "] -> v1 ") + "\n");
     }
+    // Quotients of operands widened to 128 bits, one per result width.
+    for (String result : List.of("INT32", "INT64", "INT128")) {
+      expected.append("DECIMAL_DIVIDE[INT128, INT128] -> v1 " + result + "\n");
+    }
     // Products capped at precision 38, checked.
     for (String narrow : List.of("INT16", "INT32", "INT64")) {
       expected.append("DECIMAL_MULTIPLY_CAPPED[" + narrow + ", INT128] -> v1 INT128\n");
@@ -1046,7 +1080,7 @@ class KernelDescriptorsTest {
         .append("DECIMAL_TO_TEXT[INT128] -> v1 decimal128ToText\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=9748ae54a0ced2640e0923b41779af311e5b569c0fd7212da611f87e708fc9f6\n");
+    expected.append("bodies=e7cc155a91042d70a468a2ee302e4cc844b0611f8e0b7f521f5e05e7da69f3d5\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

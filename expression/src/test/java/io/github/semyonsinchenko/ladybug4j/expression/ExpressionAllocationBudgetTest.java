@@ -112,6 +112,28 @@ class ExpressionAllocationBudgetTest {
               3,
               false),
           new Case("NEGATE INT128", call("NEGATE", INT128), 2, false),
+          new Case("ABS INT128", call("ABS", INT128), 2, false),
+          new Case(
+              "FLOOR DECIMAL(38, 10)",
+              Descriptions.call("FLOOR", LogicalType.decimal(38, 0), DECIMAL),
+              2,
+              false),
+          new Case(
+              "CEIL DECIMAL(38, 10)",
+              Descriptions.call("CEIL", LogicalType.decimal(38, 0), DECIMAL),
+              2,
+              false),
+          new Case("ABS DECIMAL(38, 10)", Descriptions.call("ABS", DECIMAL_38, DECIMAL), 2, false),
+          new Case(
+              "GAMMA of a DOUBLE cast",
+              call("GAMMA", Descriptions.cast(INT64, LogicalType.of(LogicalTypeId.DOUBLE))),
+              3,
+              false),
+          new Case(
+              "LGAMMA of a DOUBLE cast",
+              call("LGAMMA", Descriptions.cast(INT64, LogicalType.of(LogicalTypeId.DOUBLE))),
+              3,
+              false),
           new Case(
               "DECIMAL(38, 10) + DECIMAL(38, 10)",
               Descriptions.call("+", DECIMAL_38, DECIMAL, DECIMAL),
@@ -125,6 +147,12 @@ class ExpressionAllocationBudgetTest {
           new Case(
               "DECIMAL(38, 10) % DECIMAL(38, 10)",
               Descriptions.call("%", DECIMAL_38, DECIMAL, DECIMAL), 3, false),
+          // Divisors with one and with two words in use: both long-division paths.
+          new Case(
+              "DECIMAL(38, 10) / DECIMAL(38, 10)",
+              Descriptions.call("/", LogicalType.decimal(38, 6), DECIMAL, DECIMAL),
+              3,
+              false),
           // Two alternatives and an ELSE: per batch, the branch views it reads, the WHEN results,
           // the THEN result, and the writer's output view.
           new Case(
