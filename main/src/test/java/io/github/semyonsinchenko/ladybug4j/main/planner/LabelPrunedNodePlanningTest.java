@@ -56,6 +56,25 @@ class LabelPrunedNodePlanningTest {
                 + " RETURN count(*)"));
   }
 
+  /**
+   * The count of a pruned node's primary key reads its internal ID, as the labelled node's does;
+   * the aggregate keeps the key's structural name, which later references already use.
+   */
+  @Test
+  void aCountOfAPrunedNodesPrimaryKeyPlansAsTheLabelledOne() {
+    String labelled =
+        plan(
+            "MATCH (p:Person)-[:knows]->(f:Person) WHERE p.firstName = 'John'"
+                + " RETURN count(f.ID), count(DISTINCT f.ID)");
+    assertEquals(
+        labelled
+            .replace("COUNT(_2_f._ID)", "COUNT(_2_f.ID)")
+            .replace("COUNT(DISTINCT _2_f._ID)", "COUNT(DISTINCT _2_f.ID)"),
+        plan(
+            "MATCH (p:Person)-[:knows]->(f) WHERE p.firstName = 'John'"
+                + " RETURN count(f.ID), count(DISTINCT f.ID)"));
+  }
+
   @Test
   void anUnlabelledEndpointOfAWalkPlansAsTheLabelledOne() {
     assertEquals(

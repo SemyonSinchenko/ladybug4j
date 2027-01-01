@@ -1,6 +1,6 @@
 # Proposal: Adaptive path hand-off loses or repeats rows over walk results
 
-Status: draft stub, found while investigating ic10 for draft 523 (2027-01-01); not implemented;
+Status: draft stub, found while investigating ic10 for change 523 (2027-01-01); not implemented;
 unplaced.
 
 ## Why

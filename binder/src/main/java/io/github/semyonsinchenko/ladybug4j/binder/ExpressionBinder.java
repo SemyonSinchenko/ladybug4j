@@ -3729,12 +3729,25 @@ final class ExpressionBinder {
    */
   private BoundExpression primaryKeyAsInternalId(BoundExpression child) {
     if (!(child instanceof PropertyExpression property)
-        || property.infos().size() != 1
-        || !property.infos().getFirst().primaryKey()
-        || !state.scope.contains(property.rawVariableName())) {
+        || !state.scope.contains(property.rawVariableName())
+        || !(state.scope.get(property.rawVariableName()) instanceof NodeExpression node)
+        || !node.uniqueName().equals(property.variableUniqueName())) {
       return null;
     }
-    if (!(state.scope.get(property.rawVariableName()) instanceof NodeExpression node)
+    BoundExpression internalId = primaryKeyAsInternalId(property, node);
+    if (internalId == null) {
+      state.countedNodeProperties.add(child);
+    }
+    return internalId;
+  }
+
+  /**
+   * The rewrite of {@link #primaryKeyAsInternalId(BoundExpression)} for {@code property} read on
+   * {@code node}: also applied after label pruning, which can narrow {@code node} to one table.
+   */
+  static BoundExpression primaryKeyAsInternalId(PropertyExpression property, NodeExpression node) {
+    if (property.infos().size() != 1
+        || !property.infos().getFirst().primaryKey()
         || !node.uniqueName().equals(property.variableUniqueName())
         || node.entries().size() != 1) {
       return null;
@@ -3746,7 +3759,7 @@ final class ExpressionBinder {
         || !payload.storage().isEmpty()) {
       return null;
     }
-    return node.internalId().at(child.span()).withAlias(property.render());
+    return node.internalId().at(property.span()).withAlias(property.render());
   }
 
   BoundExpression internalId(BoundExpression pattern) {

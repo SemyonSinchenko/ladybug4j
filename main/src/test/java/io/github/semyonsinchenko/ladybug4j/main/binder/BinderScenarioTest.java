@@ -714,6 +714,34 @@ class BinderScenarioTest {
   }
 
   @Test
+  void aCountOfAPrunedNodesPrimaryKeyCountsItsInternalId() {
+    AggregateFunctionExpression count =
+        (AggregateFunctionExpression)
+            projection(bind("MATCH (p:Person)-[:knows]->(f) RETURN count(DISTINCT f.ID)"))
+                .aggregateExpressions()
+                .get(0);
+    assertEquals("COUNT(DISTINCT _2_f.ID)", count.uniqueName());
+    assertEquals("COUNT(DISTINCT f.ID)", count.render());
+    assertEquals("_2_f._ID", count.children().get(0).uniqueName());
+    assertTrue(count.overload().distinct());
+    assertEquals(LogicalTypeId.INTERNAL_ID, count.children().get(0).type().id());
+  }
+
+  @Test
+  void aSubqueryInTheWhereLeavesTheClauseItsInlineMap() {
+    BoundExpression predicate =
+        match(
+                bind(
+                    "MATCH (p:Person {ID: 933})-[:knows*2..2]-(f:Person)"
+                        + " WHERE NOT EXISTS { MATCH (f)-[:knows]-(p) } RETURN count(*)"))
+            .predicate()
+            .orElseThrow();
+    assertEquals(ExpressionType.AND, predicate.expressionType());
+    assertEquals("EQUALS(_0_p.ID,_2_933)", predicate.children().get(0).uniqueName());
+    assertEquals(ExpressionType.NOT, predicate.children().get(1).expressionType());
+  }
+
+  @Test
   void stringConstantsAreValidatedPooledUtf8() {
     BoundRegularQuery query =
         bind(

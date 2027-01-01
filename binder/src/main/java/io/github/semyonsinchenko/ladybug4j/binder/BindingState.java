@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -7,10 +8,13 @@ import io.github.semyonsinchenko.ladybug4j.common.types.internal.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The mutable state of binding one statement, owned by one {@link Binder#bind} call and never
@@ -59,6 +63,14 @@ final class BindingState {
 
   final Map<String, NodeState> nodes = new LinkedHashMap<>();
   final Map<String, RelState> rels = new LinkedHashMap<>();
+
+  /**
+   * The {@code COUNT} arguments, by identity, that read a property of a node pattern variable in
+   * scope where the {@code COUNT} is bound, the scope condition of native {@code
+   * rewritePrimaryKeyToInternalID}: label pruning may still narrow the node to one table.
+   */
+  final Set<BoundExpression> countedNodeProperties =
+      Collections.newSetFromMap(new IdentityHashMap<>());
 
   /**
    * The mutable query graph collection of every bound subquery, keyed by the subquery's unique

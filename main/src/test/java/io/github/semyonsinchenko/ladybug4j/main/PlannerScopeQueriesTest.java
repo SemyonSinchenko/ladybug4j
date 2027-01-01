@@ -172,6 +172,45 @@ class PlannerScopeQueriesTest {
                 + " MATCH (a)-[:S]->(b {flag: v}) RETURN a.id, b.id"));
   }
 
+  /**
+   * A subquery in the clause's own {@code WHERE} naming the mapped variable leaves the clause's
+   * equality in place; a map the subquery writes on the outer variable stays in the subquery.
+   */
+  @Test
+  void anInlineMapSurvivesASubqueryInItsClause() {
+    assertEquals(
+        expected("3"),
+        rows(
+            "MATCH (a:A {id: 1})-[:E*1..2]->(c:A) WHERE NOT EXISTS { MATCH (a)-[:S]->(c) }"
+                + " RETURN c.id"));
+    assertEquals(
+        expected(),
+        rows(
+            "MATCH (a:A {id: 3})-[:E]->(c:A) WHERE NOT EXISTS { MATCH (a)-[:S]->(c) }"
+                + " RETURN c.id"));
+    assertEquals(
+        expected(),
+        rows("MATCH (a:A {flag: 20}) WHERE COUNT { MATCH (a)-[:S]->(b) } = 0 RETURN a.id"));
+    assertEquals(
+        expected("2", "4"),
+        rows("MATCH (a:A) WHERE NOT EXISTS { MATCH (a {flag: 20})-[:S]->(b) } RETURN a.id"));
+  }
+
+  /** A count of the key of a node that label pruning narrows to {@code A} counts its rows. */
+  @Test
+  void aCountOfAPrunedNodesPrimaryKeyCountsItsRows() {
+    assertEquals(
+        expected("2|2|2"),
+        rows("MATCH (a:A)-[:S]->(b) RETURN count(b.id), count(DISTINCT b.id), count(*)"));
+    assertEquals(
+        expected("1|1", "3|1"),
+        rows("MATCH (a:A)-[:S]->(b) RETURN a.id, count(DISTINCT b.id) ORDER BY a.id"));
+    // The key carried as a value has no internal ID in scope after the WITH.
+    assertEquals(
+        expected("2"),
+        rows("MATCH (a:A)-[:S]->(b) WITH b.id AS k, count(*) AS c RETURN count(DISTINCT k)"));
+  }
+
   @Test
   void correlatedSubqueriesReadComputedOuterValues() {
     assertEquals(

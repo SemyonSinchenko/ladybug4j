@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.TableFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.model.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.model.MatchClauseType;
@@ -735,12 +736,14 @@ final class QueryBinder {
               function.fixedUniqueName(),
               function.fixedRendering());
       case AggregateFunctionExpression aggregate ->
-          new AggregateFunctionExpression(
-              aggregate.uniqueName(),
-              aggregate.overload(),
-              republishPatterns(aggregate.children()),
-              aggregate.alias(),
-              aggregate.span());
+          countPrimaryKeyAsInternalId(
+              aggregate,
+              new AggregateFunctionExpression(
+                  aggregate.uniqueName(),
+                  aggregate.overload(),
+                  republishPatterns(aggregate.children()),
+                  aggregate.alias(),
+                  aggregate.span()));
       case BoundExpression.CaseExpression caseExpression ->
           caseExpression.withChildren(republishPatterns(caseExpression.children()));
       case PropertyExpression property -> {
@@ -766,6 +769,42 @@ final class QueryBinder {
               subquery.alias(),
               subquery.span());
     };
+  }
+
+  /**
+   * Native decides {@code rewritePrimaryKeyToInternalID} while binding {@code COUNT}, before label
+   * pruning; a node written without its label that pruning narrows to one table gets the same
+   * rewrite here, so it plans like the labelled node. Only an argument {@code bound} read on a node
+   * variable in scope where the {@code COUNT} was bound qualifies, as natively: a key carried as a
+   * value through a {@code WITH} has no internal ID in scope. The aggregate keeps its unique name,
+   * which projections and later parts already reference, and its rendering; only its argument and
+   * the overload matched for it change. The count is equal: the key is unique and never null where
+   * the node is bound.
+   */
+  private AggregateFunctionExpression countPrimaryKeyAsInternalId(
+      AggregateFunctionExpression bound, AggregateFunctionExpression aggregate) {
+    if (!aggregate.overload().name().equals("COUNT")
+        || aggregate.children().size() != 1
+        || !state.countedNodeProperties.contains(bound.children().getFirst())
+        || !(aggregate.children().getFirst() instanceof PropertyExpression property)) {
+      return aggregate;
+    }
+    NodeState node = state.nodes.get(property.variableUniqueName());
+    if (node == null) {
+      return aggregate;
+    }
+    BoundExpression internalId = ExpressionBinder.primaryKeyAsInternalId(property, node.snapshot());
+    if (internalId == null) {
+      return aggregate;
+    }
+    FunctionOverload overload =
+        state
+            .registry
+            .lookup("COUNT")
+            .orElseThrow()
+            .matchAggregate(List.of(internalId.type().id()), aggregate.overload().distinct());
+    return new AggregateFunctionExpression(
+        aggregate.uniqueName(), overload, List.of(internalId), aggregate.alias(), aggregate.span());
   }
 
   private List<BoundExpression> republishPatterns(List<BoundExpression> expressions) {
