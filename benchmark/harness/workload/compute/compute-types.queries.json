@@ -1,0 +1,41 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "flt-k008",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "flt-k012",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "flt-k016",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20) + (CAST(n.i64 AS INT64) % 21) + (CAST(n.i32 AS INT64) % 22)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "flt-k020",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20) + (CAST(n.i64 AS INT64) % 21) + (CAST(n.i32 AS INT64) % 22) + (CAST(n.i16 AS INT64) % 23) + (CAST(n.i8 AS INT64) % 24) + (CAST(n.u32 AS INT64) % 25) + (CAST(n.u16 AS INT64) % 26)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "flt-k024",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20) + (CAST(n.i64 AS INT64) % 21) + (CAST(n.i32 AS INT64) % 22) + (CAST(n.i16 AS INT64) % 23) + (CAST(n.i8 AS INT64) % 24) + (CAST(n.u32 AS INT64) % 25) + (CAST(n.u16 AS INT64) % 26) + (CAST(n.u8 AS INT64) % 27) + (CAST(n.i64 AS INT64) % 28) + (CAST(n.i32 AS INT64) % 29) + (CAST(n.i16 AS INT64) % 30)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "flt-k032",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20) + (CAST(n.i64 AS INT64) % 21) + (CAST(n.i32 AS INT64) % 22) + (CAST(n.i16 AS INT64) % 23) + (CAST(n.i8 AS INT64) % 24) + (CAST(n.u32 AS INT64) % 25) + (CAST(n.u16 AS INT64) % 26) + (CAST(n.u8 AS INT64) % 27) + (CAST(n.i64 AS INT64) % 28) + (CAST(n.i32 AS INT64) % 29) + (CAST(n.i16 AS INT64) % 30) + (CAST(n.i8 AS INT64) % 31) + (CAST(n.u32 AS INT64) % 32) + (CAST(n.u16 AS INT64) % 33) + (CAST(n.u8 AS INT64) % 34) + (CAST(n.i64 AS INT64) % 35) + (CAST(n.i32 AS INT64) % 36) + (CAST(n.i16 AS INT64) % 37) + (CAST(n.i8 AS INT64) % 38)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "flt-k048",
+      "cypher": "MATCH (n:T) WHERE ((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20) + (CAST(n.i64 AS INT64) % 21) + (CAST(n.i32 AS INT64) % 22) + (CAST(n.i16 AS INT64) % 23) + (CAST(n.i8 AS INT64) % 24) + (CAST(n.u32 AS INT64) % 25) + (CAST(n.u16 AS INT64) % 26) + (CAST(n.u8 AS INT64) % 27) + (CAST(n.i64 AS INT64) % 28) + (CAST(n.i32 AS INT64) % 29) + (CAST(n.i16 AS INT64) % 30) + (CAST(n.i8 AS INT64) % 31) + (CAST(n.u32 AS INT64) % 32) + (CAST(n.u16 AS INT64) % 33) + (CAST(n.u8 AS INT64) % 34) + (CAST(n.i64 AS INT64) % 35) + (CAST(n.i32 AS INT64) % 36) + (CAST(n.i16 AS INT64) % 37) + (CAST(n.i8 AS INT64) % 38) + (CAST(n.u32 AS INT64) % 39) + (CAST(n.u16 AS INT64) % 40) + (CAST(n.u8 AS INT64) % 41) + (CAST(n.i64 AS INT64) % 42) + (CAST(n.i32 AS INT64) % 43) + (CAST(n.i16 AS INT64) % 44) + (CAST(n.i8 AS INT64) % 45) + (CAST(n.u32 AS INT64) % 46) + (CAST(n.u16 AS INT64) % 47) + (CAST(n.u8 AS INT64) % 48) + (CAST(n.i64 AS INT64) % 49) + (CAST(n.i32 AS INT64) % 50) + (CAST(n.i16 AS INT64) % 51) + (CAST(n.i8 AS INT64) % 52) + (CAST(n.u32 AS INT64) % 53) + (CAST(n.u16 AS INT64) % 54)) % 3 = 0 RETURN count(*)"
+    },
+    {
+      "name": "sum-k014",
+      "cypher": "MATCH (n:T) RETURN sum((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20))"
+    },
+    {
+      "name": "sum-k016",
+      "cypher": "MATCH (n:T) RETURN sum((CAST(n.i64 AS INT64) % 7) + (CAST(n.i32 AS INT64) % 8) + (CAST(n.i16 AS INT64) % 9) + (CAST(n.i8 AS INT64) % 10) + (CAST(n.u32 AS INT64) % 11) + (CAST(n.u16 AS INT64) % 12) + (CAST(n.u8 AS INT64) % 13) + (CAST(n.i64 AS INT64) % 14) + (CAST(n.i32 AS INT64) % 15) + (CAST(n.i16 AS INT64) % 16) + (CAST(n.i8 AS INT64) % 17) + (CAST(n.u32 AS INT64) % 18) + (CAST(n.u16 AS INT64) % 19) + (CAST(n.u8 AS INT64) % 20) + (CAST(n.i64 AS INT64) % 21) + (CAST(n.i32 AS INT64) % 22))"
+    }
+  ]
+}

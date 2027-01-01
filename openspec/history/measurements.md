@@ -3636,3 +3636,51 @@ The wide hub path (every path through the hub, the mask filters almost nothing) 
 non-overlapping launch ranges: the mask pipeline 39.5 -> 42.8 ms and the relationship build 31.2 ->
 33.5 ms. Skipping the mask there is draft 526. FinBench was not run (no data in the agent's
 container).
+
+### 527 — correlated key masks on intersections, is7 (2027-01-01)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, idle states not changed,
+default workers, plan cache off. SNB SF0.1 rebuilt with the v0.22.1 CLI in the benchmark project's
+shape (`HAS_CREATOR` from Post and Comment to Person and `REPLY_OF` from Comment to Post and
+Comment as one relationship table each; `KNOWS`; dates as strings), the benchmark's
+`is7.ladybug.cypher` with the most replied post (893353237791, 19 rows) and comment (824633825676,
+13 rows). Per cell 4 JVM launches of 60 runs each, the three jars interleaved; the value is each
+launch's median over all 60 runs, including result rendering, ms (range over launches), and the
+execution memory high water. 86912b8 is the benchmark's earlier commit, before is the tree after
+changes 399 and 523, without 437 and 527. Rows equal in every cell.
+
+| message | 86912b8 | before | after | high water 86912b8 / before / after |
+|---|---|---|---|---|
+| post | 17-18 | 51-53 | 17-18 | 7 / 55 / 7 MiB |
+| comment | 9-10 | 39 | 9-10 | 7 / 55 / 7 MiB |
+
+Before, the intersection's builds read all 286,744 messages' creator edges and all 1,528 persons'
+`KNOWS` edges; after, 1 message and 11 persons, as at 86912b8. The benchmark's SF1 cells (155 ms at
+92c580d against 2.22 ms at 86912b8, maintainer's report) were not rerun.
+
+## 446: measured path choice with fused aggregate arguments (2027-01-01)
+
+AWS c7i host C, cpuidle C1E/C6 disabled, JDK 25.0.4, 1 worker (cpus 2,3), runner 2 forks, warm-up 10-15 s,
+measure 3-6 s, warm medians in ms; head = 446, base = the tree before it, twin = a second head run.
+
+| cell (types-small) | base adaptive | head adaptive | twin | interpreted | eager |
+|---|---|---|---|---|---|
+| sum-k014 | 36.14 | 36.43 | 36.17 | 45.16 | 35.70 |
+| sum-k016 | 69.58 | 50.99 | 51.14 | 50.70 | 69.57 |
+| flt-k008 | 26.94 | 26.94 | - | 35.44 | 26.56 |
+| flt-k048 | 155.35 | 153.60 | - | 153.66 | 316.48 |
+
+Geomeans head/base: compute-types 0.965 (twin 0.969), compute 0.991 (twin 0.995), LDBC SF1 30 queries 1.001.
+
+Attribution of the other cases on the same host, types-medium, 8 workers, 2 forks (ms):
+
+| query | interpreted | eager | adaptive |
+|---|---|---|---|
+| i8-filter-10 | 3.621 | 2.786 | 2.831 |
+| u8-filter-10 | 3.536 | 2.790 | 2.824 |
+| i32-filter-10 | 5.157 | 3.238 | 3.305 |
+| i64-filter-10 | 5.711 | 3.828 | 3.866 |
+
+Warm loops per mode, LDBC SF1, µs per execution: q27 1 worker interpreted 790-847, eager 903-974, adaptive
+762-805; q16 362-440, 380-463, 357-424; q28 1 worker 152-172, 162-175, 179-197; q28 2 workers 140-144,
+155-179, 159-177.

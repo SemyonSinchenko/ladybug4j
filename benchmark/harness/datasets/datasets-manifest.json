@@ -9225,5 +9225,385 @@
         "sha256": "8a8258346bad4b7e8def95e7fe8560d0f6632e5bf9f46a8d471bf100bb1795b2"
       }
     ]
+  },
+  "compute": {
+    "files": [
+      {
+        "path": "benchmark/harness/workload/compute/compute-types.queries.json",
+        "sha256": "2d0e1b6bd5d150d20dd4e6b4035e7f0c085f95aabb61e8f029feba3875f1c593"
+      },
+      {
+        "path": "benchmark/harness/workload/compute/compute.mechanisms.json",
+        "sha256": "15ab91c254b201d14c757b7e0a6e9232c4dfdfae79d1c469344b3cd25e914ce7"
+      },
+      {
+        "path": "benchmark/harness/workload/compute/compute.queries.json",
+        "sha256": "413a75d79d56f12f60bed87da8ea39cfae8210a5323c925b1103bba2dc48b143"
+      },
+      {
+        "path": "benchmark/harness/workload/compute/generate.py",
+        "sha256": "955e429430f904dd8295eff6014724ac9284100973fc6294b88ec31ec3f12db9"
+      }
+    ],
+    "results": {
+      "oracle": {
+        "asset": "liblbug-linux-x86_64.tar.gz",
+        "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+        "reportedVersion": "0.22.1",
+        "entryPoint": "native_runner.py worker: lbug_connection_prepare and lbug_connection_execute on the read-only database, the change 102 checksum over typed C API values"
+      },
+      "entries": {
+        "b1-bool-knows": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "76d12e9d54261ef12737b516da7c011c913fd3a5180af3523dcc48818231c157",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 272439,
+            "unorderedChecksum": "9515361636d0e2da"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 272439,
+            "unorderedChecksum": "9515361636d0e2da"
+          }
+        },
+        "b2-bool-case": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "1f56d774d7792ed75ce7c7fdbe48f38b0c13910d2c3172912b4e769fc13919a8",
+          "threads1": {
+            "rows": 4,
+            "firstValue": "b'browser'",
+            "unorderedChecksum": "ee9c1313ab02fd65"
+          },
+          "threads4": {
+            "rows": 4,
+            "firstValue": "b'browser'",
+            "unorderedChecksum": "ee9c1313ab02fd65"
+          }
+        },
+        "b2-bool-case-ctl": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "37ad8d5b2ef26e6c0d30c4f50093a66fcdb63c8e1f330586c3d9d3a912c0d689",
+          "threads1": {
+            "rows": 4,
+            "firstValue": 1,
+            "unorderedChecksum": "06c3b0a38afa93b1"
+          },
+          "threads4": {
+            "rows": 4,
+            "firstValue": 1,
+            "unorderedChecksum": "06c3b0a38afa93b1"
+          }
+        },
+        "b3-bool-work": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "69da9bbf162bd1f4d25af16ac73433f32a8244661ef045f0b1a895690dc1c5e7",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 489701,
+            "unorderedChecksum": "5093bbc9a9c376b9"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 489701,
+            "unorderedChecksum": "5093bbc9a9c376b9"
+          }
+        },
+        "b4-bool-coalesce": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "ca441d9ead33b1f6ba09474a707e6b41d781b5d2cd3d894320036404296d8664",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 445381,
+            "unorderedChecksum": "365fbf931ebf952b"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 445381,
+            "unorderedChecksum": "365fbf931ebf952b"
+          }
+        },
+        "b4-bool-coalesce-ctl": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "6d0a7c6cc909b67d346290856971f30be3d2a1aaa6c458a436f3b3b80be9bd16",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 445381,
+            "unorderedChecksum": "365fbf931ebf952b"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 445381,
+            "unorderedChecksum": "365fbf931ebf952b"
+          }
+        },
+        "b5-bool-tag": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "6a35e1e4d9c348ecebd5f1c885d2babeed22898b303643e0929fcc057d2a61ae",
+          "threads1": {
+            "rows": 2,
+            "firstValue": "b'long'",
+            "unorderedChecksum": "fca6368b91f68e1b"
+          },
+          "threads4": {
+            "rows": 2,
+            "firstValue": "b'long'",
+            "unorderedChecksum": "fca6368b91f68e1b"
+          }
+        },
+        "flt-k008": {
+          "dataset": "types-small",
+          "querySha256": "e7c785d4978ffb8cde47e704efecbd4ed79b61e7cc566a795d28701445466ab1",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 332663,
+            "unorderedChecksum": "397d8911ae206f55"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 332663,
+            "unorderedChecksum": "397d8911ae206f55"
+          }
+        },
+        "flt-k012": {
+          "dataset": "types-small",
+          "querySha256": "b3bf3981296c3e0fd736738746fe604fd3110830874adc033629016e6481a4f2",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 333640,
+            "unorderedChecksum": "90d037f4156071d6"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 333640,
+            "unorderedChecksum": "90d037f4156071d6"
+          }
+        },
+        "flt-k016": {
+          "dataset": "types-small",
+          "querySha256": "3cd255dd58c047be7780b3e42704a5fe0e8f33f71baa9506c73f166a34007638",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 333038,
+            "unorderedChecksum": "83f83afe43090680"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 333038,
+            "unorderedChecksum": "83f83afe43090680"
+          }
+        },
+        "flt-k020": {
+          "dataset": "types-small",
+          "querySha256": "21f0b6abfd7756c507c5891fd5698566f9a72f877b7f9d2790e1019c12d89e80",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 332941,
+            "unorderedChecksum": "def6571e8c272d25"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 332941,
+            "unorderedChecksum": "def6571e8c272d25"
+          }
+        },
+        "flt-k024": {
+          "dataset": "types-small",
+          "querySha256": "d514045d55f72f48abc4a9be1d1117662e2f3b172ede368ae77a7baec1110ed9",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 334275,
+            "unorderedChecksum": "84f59f01c34ed9f9"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 334275,
+            "unorderedChecksum": "84f59f01c34ed9f9"
+          }
+        },
+        "flt-k032": {
+          "dataset": "types-small",
+          "querySha256": "a0288addc329a64f5222ba1dcc8d33fd5275ec1a11749b26d0b4cd20337df0c7",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 333041,
+            "unorderedChecksum": "53a8b21406029b9d"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 333041,
+            "unorderedChecksum": "53a8b21406029b9d"
+          }
+        },
+        "flt-k048": {
+          "dataset": "types-small",
+          "querySha256": "73e29184e886813706b11a7727ac84460f5b7a57dcca67e405ee137d7fb9c713",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 333603,
+            "unorderedChecksum": "944d140ef59e53f3"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 333603,
+            "unorderedChecksum": "944d140ef59e53f3"
+          }
+        },
+        "m1-math-filter": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "0067f813cee8d92936efbcc682952927670c3af244df93914957d87fe21ce813",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 83081,
+            "unorderedChecksum": "24878381fde0dc7c"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 83081,
+            "unorderedChecksum": "24878381fde0dc7c"
+          }
+        },
+        "m2-math-round": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "5d4355c53b9cfd54c441fa394d7d8f0b74c9a9ff0052a48afcd2e60df1fa120e",
+          "threads1": {
+            "rows": 2,
+            "firstValue": "b'female'",
+            "unorderedChecksum": "0d38668e819dce2b"
+          },
+          "threads4": {
+            "rows": 2,
+            "firstValue": "b'female'",
+            "unorderedChecksum": "0d38668e819dce2b"
+          }
+        },
+        "m3-math-trans": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "b991921775cb2733cc9b5324eb06100b2a61ef00e526af509d29528988f042be",
+          "threads1": {
+            "rows": 5,
+            "firstValue": "b'Chrome'",
+            "unorderedChecksum": "be8c6d78bf694110"
+          },
+          "threads4": {
+            "rows": 5,
+            "firstValue": "b'Chrome'",
+            "unorderedChecksum": "be8c6d78bf694110"
+          }
+        },
+        "p1-sparse-10pct": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "5e197e811678b1940067fff5ab9b2a7b6a5c7a5b0e7b100c29c02e0daf775614",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 23028995,
+            "unorderedChecksum": "7b78abcc77491c87"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 23028995,
+            "unorderedChecksum": "7b78abcc77491c87"
+          }
+        },
+        "p2-sparse-1pct": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "db95484b2ddaf30f2d176c59e845c1e61b492c34f9b934b9cc90db3f3d708ba5",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 1381791,
+            "unorderedChecksum": "add2593e8a397f2b"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 1381791,
+            "unorderedChecksum": "add2593e8a397f2b"
+          }
+        },
+        "s1-regex": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "f9f46620e28b712b7c546dae371720b90a854e6c7df68822f42c4879cd2ea91a",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 104604,
+            "unorderedChecksum": "287e81194ad1ca61"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 104604,
+            "unorderedChecksum": "287e81194ad1ca61"
+          }
+        },
+        "sum-k014": {
+          "dataset": "types-small",
+          "querySha256": "2f98fb7b85a19de65e715355d8b9f64c801c9b35d1716f726f2650406bd96788",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 43311609,
+            "unorderedChecksum": "935de0d3ac621674"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 43311609,
+            "unorderedChecksum": "935de0d3ac621674"
+          }
+        },
+        "sum-k016": {
+          "dataset": "types-small",
+          "querySha256": "2d878bb7ed5ba786d67283332e83d1c6456b1354a61caa5363b52247b67411b1",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 43325758,
+            "unorderedChecksum": "99d8c8a4f92b011c"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 43325758,
+            "unorderedChecksum": "99d8c8a4f92b011c"
+          }
+        },
+        "ts1-date-parts": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "6e7b6a970eb7f9eb6713c10d529c664403b203bfc84894be65c46e701f3fb4b4",
+          "threads1": {
+            "rows": 33,
+            "firstValue": 2010,
+            "unorderedChecksum": "1b80f0cfeed6ce21"
+          },
+          "threads4": {
+            "rows": 33,
+            "firstValue": 2010,
+            "unorderedChecksum": "1b80f0cfeed6ce21"
+          }
+        },
+        "ts2-date-week": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "05a6580ff956c71dc09394466de412a1031492c01f0bc42c9bd81fc3d1835053",
+          "threads1": {
+            "rows": 3,
+            "firstValue": 0,
+            "unorderedChecksum": "093ac662191be78f"
+          },
+          "threads4": {
+            "rows": 3,
+            "firstValue": 0,
+            "unorderedChecksum": "093ac662191be78f"
+          }
+        },
+        "x1-selective-extend": {
+          "dataset": "ldbc-snb-sf1",
+          "querySha256": "e4bced4bd6a93e144ff1b9a2efa989f9b0bd228bc62c0055dbcbb8df8cefbb76",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 934,
+            "unorderedChecksum": "0f3ee9945b9627ed"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 934,
+            "unorderedChecksum": "0f3ee9945b9627ed"
+          }
+        }
+      }
+    }
   }
 }

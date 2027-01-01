@@ -1,0 +1,95 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "compute-sf1",
+ "description": "Compute workload on LDBC SNB SF1: CPU-bound boolean, arithmetic, transcendental, date-part, regular-expression, sparse-window and selective-extend queries, the decision suite of code-generation gates. Native and Ladybug4j interpreted, eager and adaptive at 1 and 8 workers, with an adaptive noise cell at each.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "30s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "30s",
+  "forkTimeout": "900s"
+ },
+ "jvmArgs": [
+  "--add-opens=java.base/java.nio=ALL-UNNAMED"
+ ],
+ "workloads": {
+  "compute": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/compute/compute.queries.json"
+  }
+ },
+ "cells": [
+  {
+   "workload": "compute",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "noise"
+  },
+  {
+   "workload": "compute",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9"
+  },
+  {
+   "workload": "compute",
+   "engine": "ladybug4j",
+   "mode": "adaptive",
+   "threads": 8,
+   "cpus": "2-9",
+   "label": "noise"
+  }
+ ]
+}

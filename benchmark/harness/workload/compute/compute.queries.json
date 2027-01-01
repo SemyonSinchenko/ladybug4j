@@ -1,0 +1,69 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "b1-bool-knows",
+      "cypher": "MATCH (a:Person)-[:knows]-(b:Person)\nWHERE (a.gender = 'male' AND (b.browserUsed IN ['Chrome', 'Firefox'] OR NOT (b.locationIP STARTS WITH '1')))\n   OR (a.gender = 'female' AND NOT (b.browserUsed = 'Safari' OR (b.gender = 'female' AND a.browserUsed <> b.browserUsed)))\n   OR (NOT (a.browserUsed = 'Opera') AND b.browserUsed = 'Opera' AND a.locationIP < b.locationIP)\nRETURN count(*) AS pairs"
+    },
+    {
+      "name": "b2-bool-case",
+      "cypher": "MATCH (p:Person)-[:likeComment]->(m:Comment)-[:commentHasCreator]->(c:Person)\nWHERE (p.gender = c.gender) XOR (p.browserUsed = m.browserUsed) XOR (m.length > 100)\nRETURN CASE WHEN p.gender = c.gender AND p.browserUsed = c.browserUsed THEN 'twin' WHEN p.gender = c.gender THEN 'gender' WHEN p.browserUsed = m.browserUsed OR c.browserUsed = m.browserUsed THEN 'browser' ELSE 'other' END AS kind, count(*) AS likes\nORDER BY kind"
+    },
+    {
+      "name": "b2-bool-case-ctl",
+      "cypher": "MATCH (p:Person)-[:likeComment]->(m:Comment)-[:commentHasCreator]->(c:Person)\nWHERE (p.gender = c.gender) XOR (p.browserUsed = m.browserUsed) XOR (m.length > 100)\nRETURN CASE WHEN p.gender = c.gender AND p.browserUsed = c.browserUsed THEN 1 WHEN p.gender = c.gender THEN 2 WHEN p.browserUsed = m.browserUsed OR c.browserUsed = m.browserUsed THEN 3 ELSE 4 END AS kind, count(*) AS likes\nORDER BY kind"
+    },
+    {
+      "name": "b3-bool-work",
+      "cypher": "MATCH (a:Person)-[k:knows]-(b:Person)-[w:workAt]->(c:Organisation)\nWHERE (k.creationDate < timestamp('2011-01-01 00:00:00') AND NOT (w.workFrom < 2005 OR a.gender = b.gender))\n   OR (k.creationDate >= timestamp('2011-01-01 00:00:00')\n       AND (w.workFrom IN [2001, 2003, 2005, 2007, 2009] OR NOT (a.browserUsed = b.browserUsed))\n       AND NOT (b.creationDate >= timestamp('2011-01-01 00:00:00') AND w.workFrom > 2008))\nRETURN count(*) AS paths, count(DISTINCT c) AS companies"
+    },
+    {
+      "name": "b4-bool-coalesce",
+      "cypher": "MATCH (m:Post)-[:postHasCreator]->(p:Person)\nWHERE NOT (m.language = 'en' AND m.length > 50) AND (m.imageFile IS NULL OR p.gender = 'female') AND coalesce(m.language, p.browserUsed) <> 'Firefox'\nRETURN count(*) AS posts, count(m.language) AS withLanguage, count(m.content) AS withContent, sum(CASE WHEN m.content IS NULL THEN 1 ELSE 0 END) AS nullContent, sum(CASE WHEN m.language IN ['zh', 'tk'] THEN 1 WHEN m.language IS NULL THEN -1 ELSE 0 END) AS score"
+    },
+    {
+      "name": "b4-bool-coalesce-ctl",
+      "cypher": "MATCH (m:Post)-[:postHasCreator]->(p:Person)\nWHERE NOT (m.language = 'en' AND m.length > 50) AND (m.imageFile IS NULL OR p.gender = 'female') AND CASE WHEN m.language IS NULL THEN p.browserUsed <> 'Firefox' ELSE m.language <> 'Firefox' END\nRETURN count(*) AS posts, count(m.language) AS withLanguage, count(m.content) AS withContent, sum(CASE WHEN m.content IS NULL THEN 1 ELSE 0 END) AS nullContent, sum(CASE WHEN m.language IN ['zh', 'tk'] THEN 1 WHEN m.language IS NULL THEN -1 ELSE 0 END) AS score"
+    },
+    {
+      "name": "b5-bool-tag",
+      "cypher": "MATCH (m:Comment)-[:commentHasTag]->(t:Tag)\nWHERE t.name IN ['Adolf_Hitler', 'Augustine_of_Hippo', 'Genghis_Khan', 'Wolfgang_Amadeus_Mozart', 'Muammar_Gaddafi', 'Napoleon', 'Pablo_Picasso', 'Frank_Sinatra', 'Elizabeth_II', 'George_W._Bush', 'Barack_Obama', 'Fidel_Castro', 'Mao_Zedong', 'Joseph_Stalin', 'Winston_Churchill', 'Jesus', 'Aristotle', 'Plato', 'Charles_Darwin', 'Isaac_Newton']\n  AND NOT m.browserUsed IN ['Internet Explorer', 'Opera']\n  AND (m.length IN [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] OR NOT m.locationIP STARTS WITH '1')\nRETURN CASE WHEN m.length < 10 THEN 'short' WHEN m.length < 100 THEN 'medium' ELSE 'long' END AS size, count(*) AS comments\nORDER BY size"
+    },
+    {
+      "name": "m1-math-filter",
+      "cypher": "MATCH (m:Comment)-[:commentHasCreator]->(p:Person)\nWHERE m.length % 7 = 3 AND m.length * 1.5 - 20.0 > 40.0\nRETURN count(*) AS messages, sum(m.length * 0.25 + 1.0) AS weighted, sum(m.length / 8) AS intDiv, sum(m.length / 8.0) AS dblDiv"
+    },
+    {
+      "name": "m2-math-round",
+      "cypher": "MATCH (m:Comment)-[:commentHasCreator]->(p:Person)\nRETURN p.gender AS gender, sum(floor(m.length / 4.0)) AS sumFloor, sum(ceil(m.length / 4.0)) AS sumCeil,\n       sum(round(m.length / 4.0, 0)) AS sumRound, sum(abs(m.length - 100)) AS sumAbs, round(sum(sqrt(m.length)), 1) AS sumSqrt\nORDER BY gender"
+    },
+    {
+      "name": "m3-math-trans",
+      "cypher": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)\nRETURN p.browserUsed AS browser, round(sum(ln(c.length + 1.0)), 1) AS sumLn, round(sum(log10(c.length + 1.0)), 1) AS sumLog10,\n       round(sum(2.718281828459045 ^ (c.length / 1000.0)), 1) AS sumExp, round(sum(c.length ^ 0.75), 1) AS sumPow,\n       round(sum(sin(c.length) * sin(c.length) + cos(c.length)), 1) AS sumTrig, round(sum(atan2(c.length, 100.0)), 1) AS sumAtan2\nORDER BY browser"
+    },
+    {
+      "name": "ts1-date-parts",
+      "cypher": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)\nWITH c.creationDate AS ts\nRETURN date_part('year', ts) AS year, date_part('month', ts) AS month, count(*) AS comments,\n       sum(date_part('day', ts)) AS sumDay, sum(date_part('hour', ts)) AS sumHour, sum(date_part('minute', ts)) AS sumMinute\nORDER BY year, month"
+    },
+    {
+      "name": "ts2-date-week",
+      "cypher": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)\nWITH date_part('dayofweek', c.creationDate) AS dow, date_part('week', c.creationDate) AS week,\n     date_part('dayofweek', p.birthday) AS bdow\nRETURN CASE WHEN dow = bdow THEN 0 WHEN dow > bdow THEN 1 ELSE 2 END AS relation, count(*) AS comments,\n       sum(week) AS sumWeek, sum(dow - bdow) AS sumDifference,\n       sum(CASE WHEN week > 26 THEN dow - bdow ELSE 0 END) AS sumLateDifference\nORDER BY relation"
+    },
+    {
+      "name": "s1-regex",
+      "cypher": "MATCH (m:Comment)-[:commentHasCreator]->(p:Person)\nWHERE m.content =~ '.*[0-9]{4}.*'\nRETURN count(*) AS messages, count(DISTINCT p) AS creators"
+    },
+    {
+      "name": "p1-sparse-10pct",
+      "cypher": "MATCH (f:Person)-[:knows]-(p:Person)-[:likeComment]->(m:Comment)-[:commentHasCreator]->(c:Person)\nWHERE m.creationDate >= timestamp('2011-09-01 00:00:00') AND m.creationDate < timestamp('2011-11-01 00:00:00')\nRETURN count(*) AS paths"
+    },
+    {
+      "name": "p2-sparse-1pct",
+      "cypher": "MATCH (f:Person)-[:knows]-(p:Person)-[:likeComment]->(m:Comment)-[:commentHasCreator]->(c:Person)\nWHERE m.creationDate >= timestamp('2011-10-01 00:00:00') AND m.creationDate < timestamp('2011-10-06 00:00:00')\nRETURN count(*) AS paths"
+    },
+    {
+      "name": "x1-selective-extend",
+      "cypher": "MATCH (p:Person)-[:knows]->(f:Person)-[:knows]->(ff:Person)\nWHERE ff.gender = 'female' AND ff.birthday >= date('1989-01-01') AND ff.browserUsed = 'Opera' AND f.locationIP STARTS WITH '2'\nRETURN count(*) AS paths"
+    }
+  ]
+}

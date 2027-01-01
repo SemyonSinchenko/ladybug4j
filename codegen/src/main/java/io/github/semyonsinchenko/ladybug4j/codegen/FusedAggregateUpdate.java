@@ -21,10 +21,17 @@ final class FusedAggregateUpdate implements FusedUpdate {
   private final FusedArguments fused;
   private final OperatorFrame frame;
   private GeneratedRegionState region;
+  // The adaptive region whose path choice sees the sink's updates, or null (eager mode).
+  private AdaptiveRegionState owner;
 
   FusedAggregateUpdate(FusedArguments fused) {
     this.fused = fused;
     this.frame = new OperatorFrame(0, fused.update().steps().size());
+  }
+
+  /** Sets the adaptive region whose path choice the sink's update times are added to. */
+  void owner(AdaptiveRegionState owner) {
+    this.owner = owner;
   }
 
   /** Attaches the region's generated state, from which on every batch runs fused. */
@@ -61,13 +68,29 @@ final class FusedAggregateUpdate implements FusedUpdate {
         selected,
         multiplicities,
         fused.roots());
+    long start = owner == null ? -1 : owner.sinkStart();
     frame.expression = region.frame();
     try {
       ((CompiledOperatorStage) region.stage()).update(frame);
     } finally {
       frame.expression = null;
     }
+    if (start >= 0) {
+      owner.sinkEnd(start);
+    }
     region.raiseFusedFailure();
     OperatorCompilation.raiseOverflow(frame, fused.update().steps());
+  }
+
+  @Override
+  public long unfusedStart() {
+    return owner == null ? -1 : owner.sinkStart();
+  }
+
+  @Override
+  public void unfusedEnd(long start) {
+    if (start >= 0) {
+      owner.sinkEnd(start);
+    }
   }
 }

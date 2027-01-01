@@ -1,0 +1,106 @@
+{
+  "ldbc-snb-sf1": {
+    "b1-bool-knows": {
+      "mechanism": "nested AND/OR/NOT over string columns of both ends of a relationship",
+      "origin": "custom/boolean"
+    },
+    "b2-bool-case": {
+      "mechanism": "XOR filter over three joined nodes, string CASE grouping key",
+      "origin": "custom/boolean"
+    },
+    "b2-bool-case-ctl": {
+      "mechanism": "b2-bool-case with an integer grouping key",
+      "origin": "custom/boolean"
+    },
+    "b3-bool-work": {
+      "mechanism": "boolean filter over timestamps, integers and strings of a two-hop path, count distinct",
+      "origin": "custom/boolean"
+    },
+    "b4-bool-coalesce": {
+      "mechanism": "null tests and a compared string COALESCE in the filter, conditional sums",
+      "origin": "custom/boolean"
+    },
+    "b4-bool-coalesce-ctl": {
+      "mechanism": "b4-bool-coalesce with the comparison pushed into the branches",
+      "origin": "custom/boolean"
+    },
+    "b5-bool-tag": {
+      "mechanism": "string IN lists, STARTS WITH and a string CASE grouping key",
+      "origin": "custom/boolean"
+    },
+    "m1-math-filter": {
+      "mechanism": "integer modulo and double arithmetic in a filter, integer and double division sums",
+      "origin": "custom/math"
+    },
+    "m2-math-round": {
+      "mechanism": "floor, ceil, round, abs and sqrt sums per group",
+      "origin": "custom/math"
+    },
+    "m3-math-trans": {
+      "mechanism": "logarithms, powers and trigonometric functions summed per group",
+      "origin": "custom/math"
+    },
+    "ts1-date-parts": {
+      "mechanism": "date parts of a timestamp as grouping keys and sums",
+      "origin": "custom/datetime"
+    },
+    "ts2-date-week": {
+      "mechanism": "day of week and week of a timestamp and a date, CASE and arithmetic over them",
+      "origin": "custom/datetime"
+    },
+    "s1-regex": {
+      "mechanism": "a regular expression over message content, count distinct",
+      "origin": "custom/strings"
+    },
+    "p1-sparse-10pct": {
+      "mechanism": "a two-month timestamp window inside a four-node path",
+      "origin": "custom/sparse"
+    },
+    "p2-sparse-1pct": {
+      "mechanism": "a five-day timestamp window inside a four-node path",
+      "origin": "custom/sparse"
+    },
+    "x1-selective-extend": {
+      "mechanism": "a selective conjunction on the far end of a two-hop extend",
+      "origin": "custom/sparse"
+    }
+  },
+  "types-small": {
+    "flt-k008": {
+      "mechanism": "a filter over one sum of 8 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "flt-k012": {
+      "mechanism": "a filter over one sum of 12 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "flt-k016": {
+      "mechanism": "a filter over one sum of 16 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "flt-k020": {
+      "mechanism": "a filter over one sum of 20 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "flt-k024": {
+      "mechanism": "a filter over one sum of 24 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "flt-k032": {
+      "mechanism": "a filter over one sum of 32 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "flt-k048": {
+      "mechanism": "a filter over one sum of 48 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "sum-k014": {
+      "mechanism": "a fused sum of 14 fallible terms",
+      "origin": "generated-method size ladder"
+    },
+    "sum-k016": {
+      "mechanism": "a fused sum of 16 fallible terms",
+      "origin": "generated-method size ladder"
+    }
+  }
+}

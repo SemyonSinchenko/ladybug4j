@@ -271,6 +271,38 @@ final class HashJoinSipOptimizer implements OptimizerRule {
         SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, probe), build);
   }
 
+  /**
+   * {@link CorrelatedKeyMasks} for an intersection: one without SIP whose probe side, below
+   * flattens and a distinct, is the expressions scan of a correlated leg's keys masks the builds'
+   * plain scans of its key nodes from those keys, as {@link #maskFromCorrelatedKeys} does for a
+   * hash join; {@code intersect} itself otherwise. The native probe qualification declines such a
+   * probe, so without the rule every build scans its whole correlated table.
+   */
+  static LogicalOperator maskIntersectFromCorrelatedKeys(Intersect intersect, RuleContext context) {
+    if (intersect.sipInfo().position() != SemiMaskPosition.NONE) {
+      return intersect;
+    }
+    LogicalOperator keys = intersect.probe();
+    while (keys instanceof Flatten || keys instanceof Distinct) {
+      keys = keys.children().getFirst();
+    }
+    if (!(keys instanceof ExpressionsScan)) {
+      return intersect;
+    }
+    String what = Describe.operator(intersect);
+    if (context.estimator().isEmpty()) {
+      context.reason(what + ": correlated key masks declined, " + context.statisticsState());
+      return intersect;
+    }
+    Intersect masked = maskedIntersect(intersect);
+    if (masked == null) {
+      context.reason(what + ": correlated key masks declined, no build-side scan of a key node");
+      return intersect;
+    }
+    context.reason(what + ": PROBE_TO_BUILD from the correlated keys");
+    return masked;
+  }
+
   /** Whether the build-to-probe rule applies, ignoring the target side. */
   static boolean buildToProbeQualifies(HashJoin join, RuleContext context) {
     if (join.joinType() != JoinType.INNER) {
@@ -308,6 +340,20 @@ final class HashJoinSipOptimizer implements OptimizerRule {
       context.reason(what + ": SIP declined, the probe side is not selective");
       return intersect;
     }
+    Intersect masked = maskedIntersect(intersect);
+    if (masked == null) {
+      context.reason(what + ": SIP declined, no build-side scan of a key node");
+      return intersect;
+    }
+    context.reason(what + ": PROBE_TO_BUILD node-scan masks");
+    return masked;
+  }
+
+  /**
+   * {@code intersect} with a node-scan masker on its probe side per key node that a build scans,
+   * targeting the builds' plain scans of that node, or null when no build scans a key node.
+   */
+  private static Intersect maskedIntersect(Intersect intersect) {
     LogicalOperator probe = intersect.probe();
     for (PropertyExpression key : intersect.keyNodeIds()) {
       List<Long> tables = null;
@@ -324,10 +370,8 @@ final class HashJoinSipOptimizer implements OptimizerRule {
       }
     }
     if (probe == intersect.probe()) {
-      context.reason(what + ": SIP declined, no build-side scan of a key node");
-      return intersect;
+      return null;
     }
-    context.reason(what + ": PROBE_TO_BUILD node-scan masks");
     return new Intersect(
         intersect.intersectNodeId(),
         intersect.keyNodeIds(),

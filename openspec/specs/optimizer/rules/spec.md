@@ -1157,11 +1157,15 @@ The built-in rule `UnrollShortWalks`, placed before `JoinOrder`, on by default a
 - **THEN** each plan keeps its recursive extend and returns the rows of the plan without the rule
 
 ### Requirement: Correlated key masks rule
-The built-in rule `CorrelatedKeyMasks`, placed after `HashJoinSIPOptimizer`, on by default and switched off by name, SHALL give an inner hash join without SIP whose probe, below flattens and distincts, is an expressions scan of correlated keys, and whose every join key has a mask target on the build side, a probe-to-build mask with an accumulate of the probe, so the build's scan of the correlated node reads only the keyed nodes. It SHALL change no other join, and SHALL decline with a reason when no planning estimator exists. The trace SHALL say that the join masks probe-to-build from the correlated keys. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
+The built-in rule `CorrelatedKeyMasks`, placed after `HashJoinSIPOptimizer`, on by default and switched off by name, SHALL give an inner hash join without SIP whose probe, below flattens and distincts, is an expressions scan of correlated keys, and whose every join key has a mask target on the build side, a probe-to-build mask with an accumulate of the probe, so the build's scan of the correlated node reads only the keyed nodes. It SHALL give an intersection without SIP whose probe, below flattens and distincts, is an expressions scan of correlated keys, and whose builds scan at least one of its key nodes, probe-to-build node-scan masks on those scans in the same way, as a selective probe would under `HashJoinSIPOptimizer`. It SHALL change no other join or intersection, and SHALL decline with a reason when no planning estimator exists. The trace SHALL say that the join or intersection masks probe-to-build from the correlated keys. Rows SHALL be unchanged. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` and `disabled_optimizer_rules` lists and the session's rule names.
 
 #### Scenario: The keys of both legs mask their scans
 - **WHEN** a tag's messages with their creators and two optional legs (likes and replies per message), counted per creator, run over an in-memory graph with and without the rule at 1 and 4 workers
 - **THEN** the ruled plan has more node-scan mask targets than the plan without the rule, and the rows are equal
+
+#### Scenario: A triangle leg masks its intersection's builds
+- **WHEN** replies of a message found by key, with their creators, and an optional leg closing the triangle from the message's creator through `knows` to each reply's creator, are planned with an intersection and run with and without the rule at 1 and 4 workers
+- **THEN** the native plan's intersection has no node-scan mask, the ruled plan's has one per key node, and the rows are equal
 
 #### Scenario: A leg without matches keeps its outer rows
 - **WHEN** an optional reply leg whose correlated messages have no replies runs with and without the rule
