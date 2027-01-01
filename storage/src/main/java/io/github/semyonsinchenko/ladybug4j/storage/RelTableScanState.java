@@ -1192,7 +1192,8 @@ public final class RelTableScanState implements RelTableScan {
       stageOrigins[i] = i;
     }
     java.util.Arrays.fill(currentSlots, false);
-    for (int stage = 0; stage < rowFilter.stages() && count > 0; stage++) {
+    for (int position = 0; position < rowFilter.stages() && count > 0; position++) {
+      int stage = rowFilter.stageAt(position);
       int passing = filterInPlace(stage, count);
       if (passing >= 0) {
         if (passing < count) {

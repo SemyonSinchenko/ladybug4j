@@ -90,7 +90,7 @@ A node table scan SHALL read the single row at a node offset, decoding its proje
 - **THEN** the plan keeps that lookup, and every key decodes only its own row of `t.name`
 
 ### Requirement: Scan predicates with late materialization
-A node scan, and an extend's relationship scan, SHALL evaluate their scan predicates inside the scan: per batch they decode only the predicate columns, run fixed-width comparisons and null tests before string predicates, each class by ascending estimated pass fraction, ties in application order, and decode other projected columns only at survivors. A null test (`IS NULL` or `IS NOT NULL` of a property itself) SHALL be a scan predicate over a property of any layout, and a node scan SHALL evaluate it from the property's null chunk alone, decoding no value, offset, dictionary entry or child. When the scan owns its predicates (requirement "Sampled and owned scan predicates"; an extend always does), a property that only those predicates read SHALL NOT be decoded at the survivors: no operator above reads it, and it leaves scope at a projection, aggregate or distinct reached only through filters, flattens, label filters, extends, semi maskers, limits, multiplicity reducers and hash joins entered from their probe side. `EXPLAIN` SHALL list such slots on the scan as `predicateOnly=[...]`; their vectors keep the batch's layout and row count but no values. Failing relationships drop with their neighbour IDs; a parent left without rows is not served, and no empty batch is published while input remains.
+A node scan, and an extend's relationship scan, SHALL evaluate their scan predicates inside the scan: per batch they decode only the predicate columns, run fixed-width comparisons and null tests before string predicates, each class by ascending estimated pass fraction, ties in application order (the planned order), and decode other projected columns only at survivors. During an execution the scan MAY evaluate its predicates in a measured order instead (requirement "Measured order of scan predicates"); `EXPLAIN` SHALL list the planned order. A null test (`IS NULL` or `IS NOT NULL` of a property itself) SHALL be a scan predicate over a property of any layout, and a node scan SHALL evaluate it from the property's null chunk alone, decoding no value, offset, dictionary entry or child. When the scan owns its predicates (requirement "Sampled and owned scan predicates"; an extend always does), a property that only those predicates read SHALL NOT be decoded at the survivors: no operator above reads it, and it leaves scope at a projection, aggregate or distinct reached only through filters, flattens, label filters, extends, semi maskers, limits, multiplicity reducers and hash joins entered from their probe side. `EXPLAIN` SHALL list such slots on the scan as `predicateOnly=[...]`; their vectors keep the batch's layout and row count but no values. Failing relationships drop with their neighbour IDs; a parent left without rows is not served, and no empty batch is published while input remains.
 
 #### Scenario: Selective string predicate
 - **WHEN** a scan of `Comment` carries the scan predicates `c.length > 1000` and `c.content CONTAINS 'World War II'`
@@ -611,3 +611,30 @@ An equality lookup through an index whose rebuild was denied SHALL return exactl
 #### Scenario: No object per scanned row
 - **WHEN** a scan lookup runs over a table of one batch and over a table of twenty batches
 - **THEN** its heap allocation per lookup differs by at most the scan state's per-batch shell budget for the extra batches
+
+### Requirement: Measured order of scan predicates
+A node scan, and an extend's relationship scan, with two or more scan predicates SHALL measure, shared by the workers of one prepared statement, per predicate the rows it is given and keeps and its evaluation time, and per predicate column its decode time, timing one batch in sixteen and adding per worker and per 64 batches only the fastest timed call per predicate and per column. A column's decode time SHALL count for the first predicate in an order that reads the column. Once every predicate has been given and timed on at least 4096 rows, the scan SHALL place, position by position, the predicate with the least evaluation and outstanding decode time per row over the share of rows it drops, a predicate that drops no row last, with every predicate that may raise kept behind every predicate applied before it in application order. It SHALL switch to that order only when its expected time per input row, from the measured costs and keep shares under independence, is more than 5 % below that of the current order. A worker SHALL adopt a new order only between batches, and the order SHALL change neither rows nor errors. The profile SHALL count each adoption as `PREDICATE_ORDER_CHANGES`. Measuring, ordering and adopting SHALL allocate no heap object and no native memory per batch.
+
+#### Scenario: A badly planned scan moves the selective predicate ahead
+- **WHEN** `MATCH (p:P) WHERE p.a % 1 = 0 AND p.b % 50 = 0 RETURN count(p.id)` runs over 600,000 nodes, both conjuncts with the same default estimate, interpreted and adaptive, at one and four workers
+- **THEN** `EXPLAIN` lists `p.a % 1 = 0` first, the one-worker profile counts at least one `PREDICATE_ORDER_CHANGES`, and every count equals the hand count of `b % 50 = 0`
+
+#### Scenario: A well planned scan keeps its order
+- **WHEN** the same conjuncts run in the opposite order
+- **THEN** the profile counts no `PREDICATE_ORDER_CHANGES` and the count is unchanged
+
+#### Scenario: A predicate that may raise stays behind its guards
+- **WHEN** the measurements rank a predicate that may raise ahead of a predicate applied before it
+- **THEN** the measured order keeps it behind that predicate
+
+#### Scenario: A shared column's decode does not move the order
+- **WHEN** two predicates read the same column, its decode costs more than either evaluation, and the order without the decode would favour the later predicate but with it gains under 5 %
+- **THEN** the order does not change
+
+#### Scenario: A small gain keeps the order
+- **WHEN** the measured order would save at most 5 % of the expected time per row, or some predicate has fewer than 4096 measured rows
+- **THEN** the order does not change
+
+#### Scenario: The measured order allocates nothing per batch
+- **WHEN** the badly planned scan runs warm over 600,000 and over 1,800,000 nodes at one worker, both switching the order
+- **THEN** the worker heap grows by at most the allocation helper's tolerance per extra scan batch

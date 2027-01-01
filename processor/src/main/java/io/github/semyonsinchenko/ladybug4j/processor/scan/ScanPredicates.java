@@ -13,14 +13,16 @@ import java.util.Set;
 
 /**
  * The scan predicates of one node or relationship scan: conjuncts of the filters directly above the
- * scan, in evaluation order. Predicates over fixed-width slots only run first. Within that class
- * they run in ascending estimated pass fraction, with the members of one range group adjacent at
- * the group's position; ties, and candidates without an estimate, keep application order. A
- * conjunct that may raise is taken only when every candidate before it in application order is
- * taken, and runs after all of them (requirement "Scan predicates keep conjuncts that may raise
- * behind their guards"), so every order gives the rows and errors of the filters alone. A predicate
- * that reads a slot of a nested or ID layout is not taken, as the storage scan decodes read slots
- * twice when some rows fail.
+ * scan, in planned order, which is the order a scan starts in and {@code EXPLAIN} lists; at run
+ * time the scan follows the statement's measured order of them ({@link ScanPredicateOrder}). In
+ * planned order, predicates over fixed-width slots only run first. Within that class they run in
+ * ascending estimated pass fraction, with the members of one range group adjacent at the group's
+ * position; ties, and candidates without an estimate, keep application order. A conjunct that may
+ * raise is taken only when every candidate before it in application order is taken, and runs after
+ * all of them (requirement "Scan predicates keep conjuncts that may raise behind their guards"), so
+ * every order gives the rows and errors of the filters alone. A predicate that reads a slot of a
+ * nested or ID layout is not taken, as the storage scan decodes read slots twice when some rows
+ * fail.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); {@link #newFilter} creates the
  * worker-local filter.
@@ -61,14 +63,17 @@ public final class ScanPredicates {
     }
   }
 
-  static final ScanPredicates NONE = new ScanPredicates(List.of(), new boolean[0]);
+  static final ScanPredicates NONE = new ScanPredicates(List.of(), new boolean[0], new int[0]);
 
   private final List<Candidate> ordered;
   private final boolean[] readSlots;
+  // Per predicate in planned order, its rank in application order (0 is applied first).
+  private final int[] application;
 
-  private ScanPredicates(List<Candidate> ordered, boolean[] readSlots) {
+  private ScanPredicates(List<Candidate> ordered, boolean[] readSlots, int[] application) {
     this.ordered = List.copyOf(ordered);
     this.readSlots = readSlots;
+    this.application = application;
   }
 
   /** The candidates the scan with output {@code layouts} takes, ordered for evaluation. */
@@ -116,7 +121,14 @@ public final class ScanPredicates {
         reads[slot] = true;
       }
     }
-    return taken.isEmpty() ? NONE : new ScanPredicates(taken, reads);
+    if (taken.isEmpty()) {
+      return NONE;
+    }
+    int[] ranks = new int[taken.size()];
+    for (int stage = 0; stage < ranks.length; stage++) {
+      ranks[stage] = application.get(taken.get(stage));
+    }
+    return new ScanPredicates(taken, reads, ranks);
   }
 
   /**
@@ -165,6 +177,24 @@ public final class ScanPredicates {
 
   public boolean isEmpty() {
     return ordered.isEmpty();
+  }
+
+  /**
+   * A new measured order of these predicates in planned order; a predicate that may raise stays
+   * behind the predicates applied before it.
+   */
+  ScanPredicateOrder newOrder() {
+    boolean[] mayRaise = new boolean[ordered.size()];
+    for (int stage = 0; stage < mayRaise.length; stage++) {
+      mayRaise[stage] = ExpressionDescription.mayRaise(ordered.get(stage).expression());
+    }
+    boolean[][] stageSlots = new boolean[ordered.size()][readSlots.length];
+    for (int stage = 0; stage < mayRaise.length; stage++) {
+      for (int slot : ordered.get(stage).slots()) {
+        stageSlots[stage][slot] = true;
+      }
+    }
+    return new ScanPredicateOrder(application, mayRaise, stageSlots);
   }
 
   /** Whether the predicates read every slot from {@code first} on of a scan with {@code slots}. */
@@ -236,7 +266,7 @@ public final class ScanPredicates {
       }
     }
     return new ScanPredicateFilter(
-        readSlots, stageSlots, expressions, owned, readsParents, parentChunk, unemitted);
+        this, readSlots, stageSlots, expressions, owned, readsParents, parentChunk, unemitted);
   }
 
   /** Whether {@code candidate} reads only fixed-width values or only a validity (a null test). */

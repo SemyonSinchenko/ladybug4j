@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
 import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanPredicateOrders;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -67,6 +68,8 @@ public final class PreparedStatement {
   private volatile RetainedChunks retained;
   // The statements derived from the newest split; replaced when a re-plan yields another split.
   private final AtomicReference<Derived> derived = new AtomicReference<>();
+  // The measured predicate orders of this statement's scans, kept across its executions.
+  private final ScanPredicateOrders scanPredicateOrders = new ScanPredicateOrders();
 
   PreparedStatement(
       long statementId,
@@ -92,6 +95,11 @@ public final class PreparedStatement {
   /** The cache this statement's executions retain chunks in, or null before its second one. */
   RetainedChunks retainedCache() {
     return retained;
+  }
+
+  /** The measured predicate orders of this statement's scans. */
+  ScanPredicateOrders scanPredicateOrders() {
+    return scanPredicateOrders;
   }
 
   RetainedChunks retainedChunks(RetainedChunkRegistry registry) {
