@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.processor.Cleanup;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorSharedState;
@@ -312,7 +313,7 @@ public final class HashJoinBuild implements PhysicalOperator {
 
   /** The build spills partition runs. */
   @Override
-  public boolean spillable() {
+  public boolean spillable(ExecutionOptions options) {
     return true;
   }
 
