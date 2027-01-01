@@ -25,7 +25,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8ConstantPool;
@@ -275,13 +274,10 @@ class ParameterBindingTest {
   }
 
   @Test
-  void parameterThatNeedsARuntimeCast() {
-    assertEquals(
-        "LBJ-binder-unsupported-casts",
-        assertThrows(
-                UnsupportedFeatureException.class,
-                () -> bind("MATCH (a:Person) WHERE a.ID = $id RETURN a.ID", values("id", "1")))
-            .diagnosticId());
+  void aStringParameterComparedWithAnIntegerIsCastAtRunTime() {
+    BoundRegularQuery query =
+        bind("MATCH (a:Person) WHERE a.ID = $id RETURN a.ID", values("id", "1"));
+    assertEquals(List.of("id"), query.parameterSignature().names());
   }
 
   @Test

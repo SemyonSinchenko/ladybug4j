@@ -364,8 +364,8 @@ An unsupported construct SHALL bind its children first (their errors take preced
 - **THEN** it fails with `LBJ-binder-unsupported-expressions` naming the construct, while ordering by the alias of a projected subquery, `WITH length(p) AS l`, `XOR`, a quantifier whose predicate does not use its variable (evaluated per element, as any predicate; native evaluates it from its first row only), and a recursive relationship or named path projected by a non-final `WITH` (directly or through `*`) bind
 
 #### Scenario: Unsupported casts
-- **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` or `RETURN CAST('1.5' AS DECIMAL(4, 1))` is bound
-- **THEN** it fails with `LBJ-binder-unsupported-casts`, or with a binder error where native rejects the cast at binding
+- **WHEN** `MATCH (p:Person) RETURN list_to_string(',', [p.ID])`, `MATCH (p:Person) RETURN array_contains(array_value(p.ID, 1), 1)` or `MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-casts`, while `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID`, `RETURN CAST('1' AS INT8)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')` and `RETURN CAST('1.5' AS DECIMAL(4, 1))` bind as function/numeric "Casts between STRING and the scalar types" says
 
 #### Scenario: Unsupported patterns
 - **WHEN** `MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID`, a partitioned table, or an attached-database relationship type is bound
@@ -658,7 +658,7 @@ A subquery expression SHALL save the scope, bind its pattern, WHERE and the self
 
 #### Scenario: Asymmetric result types
 - **WHEN** `CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END` and `CASE WHEN p.ID > 1 THEN 1 ELSE 'a' END` are bound
-- **THEN** the first is typed `STRING`, or fails with the unsupported-cast diagnostic where the ELSE needs a runtime cast, and the second fails with a binder error naming `a`, `STRING` and `INT64`
+- **THEN** the first is typed `STRING` with its ELSE cast at run time, and the second fails with a binder error naming `a`, `STRING` and `INT64`
 
 #### Scenario: Simple form
 - **WHEN** `MATCH (p:Person) RETURN CASE p.ID WHEN 1 THEN 'one' WHEN 2 THEN 'two' END` is bound
@@ -730,8 +730,12 @@ A parameter SHALL bind with its value's type: `BOOL`, `INT8` to `UINT64`, `DOUBL
 - **THEN** the subquery's comparison refers to the same parameter as any other `$id` of the statement
 
 #### Scenario: Ill-typed parameter
-- **WHEN** a `STRING` `id` is bound in `RETURN [1, $id]`, a `BOOL` `id` in `a.ID = $id`, and a `STRING` `id` in `a.ID = $id`
-- **THEN** the first two fail with binder errors naming the parameter's type, and the third with `LBJ-binder-unsupported-casts`
+- **WHEN** a `STRING` `id` is bound in `RETURN [1, $id]` and a `BOOL` `id` in `a.ID = $id`
+- **THEN** both fail with binder errors naming the parameter's type
+
+#### Scenario: STRING parameter compared with a number
+- **WHEN** a `STRING` `id` is bound in `a.ID = $id` and executed with ` 10 ` and with `x`
+- **THEN** it binds, the parameter is cast to `INT64` on each row, the first matches the row with `ID` 10, and the second fails with `Cast failed. Could not convert "x" to INT64.`
 
 #### Scenario: Missing and unused parameters
 - **WHEN** `RETURN $b, $a` is bound without values, and `RETURN $a` with values for `a` and `z`

@@ -15,7 +15,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.model.ScalarImplementation;
@@ -46,10 +45,6 @@ class IntegerWidthBindingTest {
         .get(0)
         .projectionBody()
         .projectionExpressions();
-  }
-
-  private static UnsupportedFeatureException rejected(String query) {
-    return assertThrows(UnsupportedFeatureException.class, () -> items(query));
   }
 
   @Test
@@ -126,11 +121,13 @@ class IntegerWidthBindingTest {
   }
 
   @Test
-  void castsOutsideTheIntegerTypesAreUnsupportedCasts() {
-    for (String query :
-        List.of("RETURN CAST('1' AS INT8)", "RETURN CAST(1.5 AS STRING)", "RETURN to_int8('1')")) {
-      assertEquals("LBJ-binder-unsupported-casts", rejected(query).diagnosticId(), query);
-    }
+  void castsFromStringFoldOrFailWithNativesMessage() {
+    List<BoundExpression> items = items("RETURN CAST(' -7 ' AS INT8), to_uint16('65535')");
+    assertEquals(LogicalTypeId.INT8, items.get(0).type().id());
+    assertEquals(LogicalTypeId.UINT16, items.get(1).type().id());
+    BinderException e = assertThrows(BinderException.class, () -> items("RETURN to_int8('128')"));
+    assertEquals(
+        "Conversion exception: Cast failed. Could not convert \"128\" to INT8.", e.getMessage());
   }
 
   @Test

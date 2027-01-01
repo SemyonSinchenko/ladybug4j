@@ -123,10 +123,10 @@ class ExpressionMapperTest {
 
   @Test
   void anOverloadWithoutAScalarKernelFailsWithTheStableDiagnostic() {
-    // A string-to-integer conversion is registered for native's overload list, with no kernel.
+    // A string-to-interval conversion is registered for native's overload list, with no kernel.
     FunctionOverload fromString =
         FunctionRegistry.builtIn()
-            .lookup("TO_INT64")
+            .lookup("TO_INTERVAL")
             .orElseThrow()
             .matchScalar(List.of(LogicalTypeId.STRING));
     SourceSpan span = new SourceSpan(0, 3, 1, 0);
@@ -138,7 +138,7 @@ class ExpressionMapperTest {
             ExpressionType.FUNCTION,
             fromString,
             List.of(score),
-            LogicalType.INT64,
+            LogicalType.of(LogicalTypeId.INTERVAL),
             true,
             null,
             span);
@@ -152,7 +152,8 @@ class ExpressionMapperTest {
                         Optional.of(new DataPos(0, 0))
                             .filter(ignored -> name.equals("_0_n.score"))));
     assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId());
-    assertTrue(failure.getMessage().contains("TO_INT64(STRING) -> INT64"), failure.getMessage());
+    assertTrue(
+        failure.getMessage().contains("TO_INTERVAL(STRING) -> INTERVAL"), failure.getMessage());
   }
 
   @Test

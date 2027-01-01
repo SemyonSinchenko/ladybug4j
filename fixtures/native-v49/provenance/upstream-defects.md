@@ -69,6 +69,8 @@ issue is known. When an upstream fix lands in a release that Ladybug4j targets, 
 | A UNION ALL arm that repeats a column (`RETURN m.score AS c0, m.score AS c1 UNION ALL RETURN 0 AS c0, 50 AS c1`) maps the arms by expression: native returns 50, 50 | #1989 | Columns line up by position: 0, 50 (change 450) |
 | A `WITH` predicate `NOT EXISTS { MATCH (b) }` over an optional node that is null returns no rows: `MATCH (a:A) OPTIONAL MATCH (a)-[:S]->(b) WITH a, b WHERE NOT EXISTS { MATCH (b) } RETURN a.id` is empty where `a` 2 and 4 have no `S` edge | #1942 | The nodes without an edge (change 450) |
 | A null test of the step relationship in a recursive predicate, `-[e:S*1..2 (r, n \| WHERE r IS NOT NULL)]->`, crashes the process with a segmentation fault | #1956 | Tests the step's internal ID: every walk (change 450) |
+| A cast of text to `DECIMAL(p, s)` accepts malformed text: `CAST('-' AS DECIMAL(4, 1))` and `CAST('.' AS DECIMAL(4, 1))` give 0.0, every point moves the scale so `'1.2.3'` gives 12.30 at scale 2, and the text after the first dropped digit is never read, so `'1.234x'` gives 1.23 while `'1.23x'` fails (`tryDecimalCast`, `cast_string_non_nested_functions.h`) | to report | Conversion error `Cast failed. <text> is not in DECIMAL(p, s) range.` (change 396) |
+| A cast of text to `DOUBLE` or `FLOAT` checks for a leading `0` followed by a digit on the first character only, before the sign: `'01.5'` fails but `'-01.5'` gives -1.5 (`tryDoubleCast`) | to report | `'-01.5'` fails as `'01.5'` does (change 396) |
 
 ## Performance and robustness (no divergence needed)
 

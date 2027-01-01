@@ -5611,9 +5611,8 @@
     },
     {
       "id": "unsupported-cast-string-to-int64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.ID = \"1\" RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5629,9 +5628,8 @@
     },
     {
       "id": "unsupported-cast-int64-to-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.firstName = 1 RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5681,9 +5679,8 @@
     },
     {
       "id": "unsupported-cast-inline-map",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person {ID: \"1\"}) RETURN p.firstName",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5695,6 +5692,196 @@
           }
         ],
         "rows": []
+      }
+    },
+    {
+      "id": "text-cast-to-bool",
+      "intent": "bound",
+      "query": "RETURN to_bool(' True '), CAST('f' AS BOOL), CAST('1' AS BOOL), to_bool(NULL)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_BOOL( True )",
+            "typeId": 22
+          },
+          {
+            "name": "CAST(f, BOOL)",
+            "typeId": 22
+          },
+          {
+            "name": "CAST(1, BOOL)",
+            "typeId": 22
+          },
+          {
+            "name": "TO_BOOL()",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False",
+            "True",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "text-cast-invalid-integer",
+      "intent": "conversion-error",
+      "query": "RETURN CAST('abc' AS INT64)",
+      "span": {
+        "text": "CAST('abc' AS INT64)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Cast failed. Could not convert \"abc\" to INT64.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "text-cast-invalid-bool",
+      "intent": "conversion-error",
+      "query": "RETURN to_bool('yes')",
+      "span": {
+        "text": "to_bool('yes')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Value yes is not a valid boolean",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "text-cast-bool-to-integer",
+      "intent": "conversion-error",
+      "query": "RETURN CAST(true AS INT64)",
+      "span": {
+        "text": "CAST(true AS INT64)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from BOOL to INT64.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "text-cast-decimal-rounding",
+      "intent": "bound",
+      "query": "RETURN CAST('1.25' AS DECIMAL(4, 1)), CAST(' -1.25 ' AS DECIMAL(4, 1)), CAST('.5' AS DECIMAL(4, 1))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1.25, DECIMAL(4, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "CAST( -1.25 , DECIMAL(4, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "CAST(.5, DECIMAL(4, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          }
+        ],
+        "rows": [
+          [
+            "1.3",
+            "-1.3",
+            "0.5"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "text-cast-floating-forms",
+      "intent": "bound",
+      "query": "RETURN CAST(' -1.5e3 ' AS DOUBLE), CAST('-inf' AS DOUBLE), to_float('0.1'), CAST('1e400' AS DOUBLE)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST( -1.5e3 , DOUBLE)",
+            "typeId": 32
+          },
+          {
+            "name": "CAST(-inf, DOUBLE)",
+            "typeId": 32
+          },
+          {
+            "name": "TO_FLOAT(0.1)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(1e400, DOUBLE)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "-1500.000000",
+            "-inf",
+            "0.100000",
+            "inf"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "text-cast-renderings",
+      "intent": "bound",
+      "query": "RETURN CAST(true AS STRING), CAST(to_float('0.1') AS STRING), CAST(DATE('0000-03-01') AS STRING), CAST(timestamp('2020-01-01 10:00:00.5') AS STRING)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(True, STRING)",
+            "typeId": 50
+          },
+          {
+            "name": "CAST(TO_FLOAT(0.1), STRING)",
+            "typeId": 50
+          },
+          {
+            "name": "CAST(TO_DATE(0000-03-01), STRING)",
+            "typeId": 50
+          },
+          {
+            "name": "CAST(TIMESTAMP(2020-01-01 10:00:00.5), STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "0.100000",
+            "0001-03-01 (BC)",
+            "2020-01-01 10:00:00.5"
+          ]
+        ]
       }
     },
     {
@@ -13395,14 +13582,13 @@
     },
     {
       "id": "param-runtime-cast-comparison",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) WHERE a.ID = $s RETURN a.ID",
       "parameters": {
         "s": {
           "STRING": "1"
         }
       },
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -14778,9 +14964,8 @@
     },
     {
       "id": "int-width-cast-string-to-int8",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST('1' AS INT8)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -16574,10 +16759,9 @@
     },
     {
       "id": "float-cast-string-source",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST('1.5' AS DOUBLE)",
       "schema": "float-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -16597,10 +16781,9 @@
     },
     {
       "id": "float-cast-string-target",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(1.5 AS STRING)",
       "schema": "float-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -16620,10 +16803,9 @@
     },
     {
       "id": "float-to-double-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN to_double('1.5')",
       "schema": "float-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -17947,10 +18129,9 @@
     },
     {
       "id": "exact-cast-string-to-decimal",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST('1.5' AS DECIMAL(4, 1))",
       "schema": "exact-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -17971,10 +18152,9 @@
     },
     {
       "id": "exact-cast-string-to-int128",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN to_int128('7')",
       "schema": "exact-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -17994,10 +18174,9 @@
     },
     {
       "id": "exact-cast-decimal-to-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(CAST(1 AS DECIMAL(4,1)) AS STRING)",
       "schema": "exact-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -20179,10 +20358,9 @@
     },
     {
       "id": "temporal-cast-to-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN CAST(n.ts AS STRING)",
       "schema": "temporal-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,

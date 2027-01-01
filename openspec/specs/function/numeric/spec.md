@@ -128,7 +128,7 @@ Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` without casting a decimal
 - **THEN** the first is `%(n.d4,CAST(n.i64, DECIMAL(4, 1)))` of type `DECIMAL(4, 1)`, the second `NEGATE(n.a)` of type `DECIMAL(10, 2)`, and the third `/(CAST(n.a, DOUBLE),CAST(n.b, DOUBLE))` of type `DOUBLE`
 
 ### Requirement: Explicit casts and type names
-`CAST(x AS T)`, `CAST(x, 'T')`, `TO_INT8` … `TO_UINT64`, `TO_SERIAL`, `TO_FLOAT`, `TO_DOUBLE`, `TO_INT128` and `TO_UINT128` SHALL bind among integer, `SERIAL`, 128-bit, decimal and floating types where the native type system defines the cast, with native result types and names; there is no `TO_DECIMAL`. `REAL`/`FLOAT4` mean `FLOAT`, `FLOAT8` `DOUBLE`, `DECIMAL`/`NUMERIC(p, s)` `DECIMAL(p, s)` (bare: `(18, 3)`). Constants fold; an out-of-range value fails naming value and target.
+`CAST(x AS T)`, `CAST(x, 'T')`, `TO_INT8` … `TO_UINT64`, `TO_SERIAL`, `TO_FLOAT`, `TO_DOUBLE`, `TO_INT128`, `TO_UINT128` and `TO_BOOL` SHALL bind among integer, `SERIAL`, 128-bit, decimal, floating, `BOOL` and `STRING` types where the native type system defines the cast, with native result types and names; there is no `TO_DECIMAL`. A cast between `BOOL` and a number SHALL fail at binding with native's `Conversion exception: Unsupported casting function from <source> to <target>.` `REAL`/`FLOAT4` mean `FLOAT`, `FLOAT8` `DOUBLE`, `DECIMAL`/`NUMERIC(p, s)` `DECIMAL(p, s)` (bare: `(18, 3)`). Constants fold; an out-of-range value fails naming value and target.
 
 #### Scenario: Casts of columns
 - **WHEN** `CAST(n.id AS INT8)`, `to_uint16(n.i8)`, `CAST(n.d AS INT32)`, `to_float(n.i8)`, `CAST(n.f, 'DOUBLE')`, `CAST(n.i64 AS DECIMAL(20, 2))`, `to_int128(n.u64)` and `to_uint128(n.i8)` are bound
@@ -157,6 +157,10 @@ Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` without casting a decimal
 #### Scenario: Unknown and absent casts
 - **WHEN** `RETURN CAST(1 AS TINYINT)`, `RETURN to_decimal(1)` and `MATCH (n:T) RETURN to_int64(n.d)` with `d` a `DECIMAL(18, 3)` are bound
 - **THEN** the first fails with a binder error naming the unknown type `TINYINT`, the second with one naming the unknown function, and the third binds or fails as overload selection decides, as the binder corpus records
+
+#### Scenario: Casts between BOOL and numbers
+- **WHEN** `RETURN CAST(1 AS BOOL)` and `RETURN CAST(true AS INT64)` are bound
+- **THEN** they fail with `Conversion exception: Unsupported casting function from INT64 to BOOL.` and `… from BOOL to INT64.`
 
 ### Requirement: Checked integer arithmetic
 Integer and `SERIAL` `+`, `-`, `*` SHALL fail on overflow of the overload's type, never wrap. `/` truncates toward zero, `%` takes the dividend's sign, a zero divisor fails with a divide- or modulo-by-zero runtime error. Signed minimum `/` or `%` `-1` and its negation SHALL fail as overflow; negating a non-zero unsigned value fails as `0 - x`, 0 gives 0. An overflow error SHALL name the operands (unsigned ones unsigned), the operator and the type.
@@ -311,10 +315,14 @@ The registry SHALL implement native's numeric scalar functions with native's nam
 - **WHEN** `MATCH (n:T) RETURN n.i64 & n.i32, n.i8 << 2` is bound
 - **THEN** the columns are `BITWISE_AND(n.i64,CAST(n.i32, INT64))` and `BITSHIFT_LEFT(CAST(n.i8, INT64),2)`, typed `INT64`
 
-### Requirement: Integer to STRING casts
-A cast of an 8- to 64-bit integer (`INT8` to `INT64`, `SERIAL`, `UINT8` to `UINT64`) to `STRING` SHALL bind at run time, explicit or inserted by the binder (a string function over an integer, `CONTAINS` over an integer parameter, a `CASE` whose `THEN` is a `STRING` and `ELSE` an integer), as native `CastToString` does, rendered `CAST(<expr>, STRING)`: the decimal digits, a leading `-` for a negative signed value, unsigned values read as unsigned, `NULL` for `NULL`. Its kernel writes the digits into the result without allocating per value. The casts of `INT128`, `UINT128`, floating, `DECIMAL` and `BOOL` values to `STRING` stay `LBJ-binder-unsupported-casts`.
+### Requirement: Casts between STRING and the scalar types
+A cast to `STRING` of `BOOL`, every integer width and `SERIAL`, `INT128`, `UINT128`, `FLOAT`, `DOUBLE` and `DECIMAL(p, s)` SHALL bind at run time, explicit or inserted by the binder (a string function over another type, `CONTAINS` over a parameter, a `CASE` whose branches mix `STRING` and another type), rendered `CAST(<expr>, STRING)`, with native `CastToString`'s text: `True` or `False`; the decimal digits with a leading `-` for a negative value, unsigned values read as unsigned; for `DOUBLE`, and `FLOAT` widened exactly, `%f`: the exact binary value rounded half-even to six places, the sign kept for `-0.0` and for values that round to zero, and `inf`, `-inf`, `nan` or `-nan`; for `DECIMAL(p, s)` the digits with a point before the last `s`, a leading `0` and the trailing zeros kept; `NULL` for `NULL`.
 
-#### Scenario: Range edges in every tier
+A cast of `STRING` to `BOOL`, an integer type, `INT128`, `UINT128`, `FLOAT`, `DOUBLE` or `DECIMAL(p, s)` (explicit, `TO_<type>`, or the binder's cast of the `STRING` side of a comparison, of an inline-map property value or of a parameter) SHALL parse as native does after trimming C whitespace: an integer is `-?[0-9]+` within the target's range, an unsigned target accepting `-` only before zeros; a `BOOL` is `true`, `t` or `1`, or `false`, `f` or `0`, in any case; a `FLOAT` or `DOUBLE` follows native's fast_float grammar (no `+`, no leading `0` before a digit, `inf`, `infinity` and `nan` in any case after an optional `-`), correctly rounded to the target width, an overflow giving infinity; a `DECIMAL(p, s)` is `-?` digits with at most one point, rounded at scale `s` by the first dropped digit, half away from zero, within `p` digits. Text outside the grammar or the range SHALL fail with native's conversion message naming the untrimmed text: `Cast failed. Could not convert "<text>" to <type>.` for an integer, `Value <text> is not a valid boolean`, and `Cast failed. <text> is not in <type> range.` for a floating or decimal target. A constant folds at binding, a failure being a conversion error there; a column fails on its first failing row. Native's acceptance of a lone `-` or `.`, a second point and trailing text in decimal text is a recorded native defect and fails here.
+
+The kernels parse and write without allocating per value, except for a floating text with more than 19 significant digits whose first 19 do not decide the value, which the JDK parser reads. The casts of `DATE` and the timestamp types are in function/temporal "Explicit temporal casts"; casts of list, array and struct elements are not covered here.
+
+#### Scenario: Integer range edges in every tier
 - **WHEN** `CAST(x AS STRING)` runs over each integer type at its minimum, maximum, zero and `NULL`, in every tier with 1 and 4 workers
 - **THEN** it returns the decimal text (`-9223372036854775808`, `18446744073709551615`, `0`) and `NULL`
 
@@ -323,5 +331,25 @@ A cast of an 8- to 64-bit integer (`INT8` to `INT64`, `SERIAL`, `UINT8` to `UINT
 - **THEN** it returns the concatenation, and SNB Interactive ic1 binds past the cast over SNB SF0.1
 
 #### Scenario: Native inserts the cast
-- **WHEN** `MATCH (p:Person) RETURN lower(p.ID)`, `RETURN $i CONTAINS 'a'` with an `INT64` `$i`, and `CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END` are bound
-- **THEN** they bind as native does, with native's column names (`CASE WHEN GREATER_THAN(p.ID,1) THEN a ELSE CAST(1, STRING)`)
+- **WHEN** `MATCH (p:Person) RETURN lower(p.ID)`, `RETURN $i CONTAINS 'a'` with an `INT64` `$i`, and `CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END` are bound, and `t.d CONTAINS '1.5'`, `lower(t.d)`, `upper(t.b)` and `size(t.dec)` run over a `DOUBLE` 1.5, a `BOOL` true and a `DECIMAL(9, 2)` 1.50
+- **THEN** they bind as native does, with native's column names (`CASE WHEN GREATER_THAN(p.ID,1) THEN a ELSE CAST(1, STRING)`), and return true, `1.500000`, `TRUE` and 5
+
+#### Scenario: Text of the other scalar types in every tier
+- **WHEN** `CAST(x AS STRING)` runs, in every tier with 1 and 4 workers, over the `FLOAT` values 0.1 and 1e30, the `DOUBLE` values -1e-7 and 1e20, `BOOL` true, the `INT128` minimum, the `UINT128` maximum, and the `DECIMAL(9, 2)` -0.05 and `DECIMAL(38, 3)` -0.001
+- **THEN** it returns `0.100000`, `1000000015047466219876688855040.000000`, `-0.000000`, `100000000000000000000.000000`, `True`, `-170141183460469231731687303715884105728`, `340282366920938463463374607431768211455`, `-0.05` and `-0.001`
+
+#### Scenario: Constants fold
+- **WHEN** `RETURN CAST(' 12 ' AS INT64), CAST('-0' AS UINT128), to_bool('T'), CAST('1.235' AS DECIMAL(5, 2)), CAST('1e3' AS DOUBLE), to_serial('7')`, `RETURN CAST('1.25' AS DECIMAL(4, 1))` and `RETURN CAST('1e400' AS DOUBLE)` are bound
+- **THEN** they fold to 12, 0, true, 1.24, 1000.0 and 7, to 1.3, and to infinity
+
+#### Scenario: Constants fail at binding
+- **WHEN** `RETURN CAST('+1' AS INT64)`, `RETURN to_double('x')`, `RETURN CAST('999.995' AS DECIMAL(5, 2))`, `RETURN CAST('1.2.3' AS DECIMAL(5, 2))` and `RETURN to_bool('yes')` are bound
+- **THEN** each fails with a conversion error: `Cast failed. Could not convert "+1" to INT64.`, `Cast failed. x is not in DOUBLE range.`, `Cast failed. 999.995 is not in DECIMAL(5, 2) range.`, `Cast failed. 1.2.3 is not in DECIMAL(5, 2) range.` and `Value yes is not a valid boolean`
+
+#### Scenario: Columns and comparisons in every tier
+- **WHEN** a `STRING` column holding ` 12 `, `-7`, `1.5` and `NULL` is cast to `INT64`, `INT8`, `INT128`, `DOUBLE`, `FLOAT` and `DECIMAL(5, 2)`, and `p.id = ' 2 '`, `{id: '10'}`, `t.dec = '1.499'` and `p.id = $id` with the `STRING` parameter ` 10 ` filter `INT64` and `DECIMAL(9, 2)` columns, in every tier with 1 and 4 workers
+- **THEN** the values parse as native does, the `STRING` side is cast to the other operand's type, and `1.5` to `INT64`, `-7` to `UINT8`, ` 12 ` to `BOOL`, `Ann` compared with 1 and the parameter `x` fail on their row with native's message
+
+#### Scenario: Seeded differential against the row oracle
+- **WHEN** seeded columns of every scalar type with extremes and nulls are cast to `STRING`, and back to every integer, floating and decimal target, and seeded words are cast to those targets and `BOOL`
+- **THEN** the interpreted evaluators agree with an independent row oracle (regular expressions, `BigDecimal`, the JDK parsers and `java.time`) on values, nulls, selections and the first error and its row

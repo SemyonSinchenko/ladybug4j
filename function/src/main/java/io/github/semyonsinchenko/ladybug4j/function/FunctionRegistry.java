@@ -73,7 +73,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change459";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change396";
 
   /**
    * The internal {@code LABEL} overload over {@code (_ID, labels)}. It is not in the name-lookup
@@ -625,16 +625,70 @@ public final class FunctionRegistry {
             LogicalTypeId.UINT8,
             LogicalTypeId.UINT16,
             LogicalTypeId.UINT32,
-            LogicalTypeId.UINT64)) {
+            LogicalTypeId.UINT64,
+            LogicalTypeId.BOOL,
+            LogicalTypeId.FLOAT,
+            LogicalTypeId.DOUBLE,
+            LogicalTypeId.INT128,
+            LogicalTypeId.UINT128)) {
       integers.add(List.of(integer));
     }
     registerRegex(
         descriptors,
-        "_INTEGER_TO_TEXT",
+        "_CAST_TO_STRING",
         integers,
         LogicalTypeId.STRING,
         ErrorBehavior.NEVER,
-        ScalarImplementation.INTEGER_TO_TEXT);
+        ScalarImplementation.CAST_TO_STRING);
+    registerTyped(
+        descriptors,
+        List.of("_DECIMAL_TO_TEXT"),
+        LogicalTypeId.DECIMAL,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.DECIMAL_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_DATE_TO_TEXT"),
+        LogicalTypeId.DATE,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.DATE_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_TIMESTAMP_TO_TEXT"),
+        LogicalTypeId.TIMESTAMP,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.TIMESTAMP_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_TIMESTAMP_TZ_TO_TEXT"),
+        LogicalTypeId.TIMESTAMP_TZ,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.TIMESTAMP_TZ_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_TIMESTAMP_NS_TO_TEXT"),
+        LogicalTypeId.TIMESTAMP_NS,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.TIMESTAMP_NS_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_TIMESTAMP_MS_TO_TEXT"),
+        LogicalTypeId.TIMESTAMP_MS,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.TIMESTAMP_MS_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_TIMESTAMP_SEC_TO_TEXT"),
+        LogicalTypeId.TIMESTAMP_SEC,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.TIMESTAMP_SEC_TO_TEXT);
     registerTyped(
         descriptors,
         List.of("_TEXT_TO_JSON"),
@@ -2402,6 +2456,9 @@ public final class FunctionRegistry {
           if (source != target) {
             cast.add(integerCast("CAST", source, target));
           }
+        } else if (source == LogicalTypeId.STRING) {
+          overloads.add(textCast(name, target, castImplementation(target)));
+          cast.add(textCast("CAST", target, castImplementation(target)));
         } else {
           overloads.add(unimplemented(name, List.of(source), target));
         }
@@ -2415,6 +2472,14 @@ public final class FunctionRegistry {
       cast.add(decimalCast(LogicalTypeId.DECIMAL, type));
     }
     cast.add(decimalCast(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL));
+    cast.add(textCast("CAST", LogicalTypeId.DECIMAL, ScalarImplementation.CAST_TO_DECIMAL));
+    cast.add(textCast("CAST", LogicalTypeId.BOOL, ScalarImplementation.CAST_TO_BOOL));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "TO_BOOL",
+            FunctionKind.SCALAR,
+            List.of(textCast("TO_BOOL", LogicalTypeId.BOOL, ScalarImplementation.CAST_TO_BOOL))));
     // The casts between two different types among DATE and the timestamp types.
     for (LogicalTypeId source : TEMPORAL) {
       for (LogicalTypeId target : TEMPORAL) {
@@ -2500,6 +2565,22 @@ public final class FunctionRegistry {
   }
 
   /** The cast overload of {@code source} to the integer {@code target}. */
+  /**
+   * Native's cast of a {@code STRING} to {@code target} under {@code name}: it fails on text the
+   * target's parser rejects.
+   */
+  private static FunctionOverload textCast(
+      String name, LogicalTypeId target, ScalarImplementation implementation) {
+    return scalar(
+        name,
+        List.of(LogicalTypeId.STRING),
+        target,
+        NullRule.PROPAGATE,
+        ErrorBehavior.CONVERSION,
+        implementation,
+        VectorCapability.SCALAR_ONLY);
+  }
+
   private static FunctionOverload integerCast(
       String name, LogicalTypeId source, LogicalTypeId target) {
     return scalar(

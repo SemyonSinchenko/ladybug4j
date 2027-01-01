@@ -1055,13 +1055,13 @@
   query: "RETURN 170141183460469231731687303715884105728"
   note: "bound since change 123; the id keeps its pre-123 name"
 - id: unsupported-cast-string-to-int64
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.ID = \"1\" RETURN p.ID"
-  feature: LBJ-binder-unsupported-casts
+  note: "bound since change 396; the id keeps its pre-396 name"
 - id: unsupported-cast-int64-to-string
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.firstName = 1 RETURN p.ID"
-  feature: LBJ-binder-unsupported-casts
+  note: "bound since change 396; the id keeps its pre-396 name"
 - id: unsupported-cast-string-property-to-date
   intent: bound
   query: "MATCH (p:Person) WHERE p.birthday = p.firstName RETURN p.ID"
@@ -1069,9 +1069,33 @@
   intent: bound
   query: "MATCH (p:Person) WHERE p.ID CONTAINS \"1\" RETURN p.ID"
 - id: unsupported-cast-inline-map
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person {ID: \"1\"}) RETURN p.firstName"
-  feature: LBJ-binder-unsupported-casts
+  note: "bound since change 396; the id keeps its pre-396 name"
+- id: text-cast-to-bool
+  intent: bound
+  query: "RETURN to_bool(' True '), CAST('f' AS BOOL), CAST('1' AS BOOL), to_bool(NULL)"
+- id: text-cast-invalid-integer
+  intent: conversion-error
+  query: "RETURN CAST('abc' AS INT64)"
+  span: "CAST('abc' AS INT64)"
+- id: text-cast-invalid-bool
+  intent: conversion-error
+  query: "RETURN to_bool('yes')"
+  span: "to_bool('yes')"
+- id: text-cast-bool-to-integer
+  intent: conversion-error
+  query: "RETURN CAST(true AS INT64)"
+  span: "CAST(true AS INT64)"
+- id: text-cast-decimal-rounding
+  intent: bound
+  query: "RETURN CAST('1.25' AS DECIMAL(4, 1)), CAST(' -1.25 ' AS DECIMAL(4, 1)), CAST('.5' AS DECIMAL(4, 1))"
+- id: text-cast-floating-forms
+  intent: bound
+  query: "RETURN CAST(' -1.5e3 ' AS DOUBLE), CAST('-inf' AS DOUBLE), to_float('0.1'), CAST('1e400' AS DOUBLE)"
+- id: text-cast-renderings
+  intent: bound
+  query: "RETURN CAST(true AS STRING), CAST(to_float('0.1') AS STRING), CAST(DATE('0000-03-01') AS STRING), CAST(timestamp('2020-01-01 10:00:00.5') AS STRING)"
 - id: unsupported-date-non-constant
   intent: bound
   query: "MATCH (p:Person) RETURN DATE(p.firstName)"
@@ -2412,8 +2436,7 @@
   parameters: {"s": {"STRING": "1"}}
   span: "$s + 1"
 - id: param-runtime-cast-comparison
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "MATCH (a:Person) WHERE a.ID = $s RETURN a.ID"
   parameters: {"s": {"STRING": "1"}}
 - id: param-runtime-cast-contains
@@ -2650,8 +2673,7 @@
   query: "RETURN CAST(1 AS TINYINT)"
   span: "CAST(1 AS TINYINT)"
 - id: int-width-cast-string-to-int8
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST('1' AS INT8)"
 - id: int-width-cast-int64-to-string
   intent: bound
@@ -2906,18 +2928,15 @@
   schema: float-types
   span: "RANGE(1.5, 3)"
 - id: float-cast-string-source
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST('1.5' AS DOUBLE)"
   schema: float-types
 - id: float-cast-string-target
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST(1.5 AS STRING)"
   schema: float-types
 - id: float-to-double-string
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN to_double('1.5')"
   schema: float-types
 - id: float-cast-int128-target
@@ -3160,18 +3179,15 @@
   schema: exact-types
   span: "to_decimal(1)"
 - id: exact-cast-string-to-decimal
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST('1.5' AS DECIMAL(4, 1))"
   schema: exact-types
 - id: exact-cast-string-to-int128
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN to_int128('7')"
   schema: exact-types
 - id: exact-cast-decimal-to-string
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST(CAST(1 AS DECIMAL(4,1)) AS STRING)"
   schema: exact-types
 - id: exact-fold-decimal
@@ -3540,8 +3556,7 @@
   query: "MATCH (n:T) RETURN timestamp(n.str)"
   schema: temporal-types
 - id: temporal-cast-to-string
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "MATCH (n:T) RETURN CAST(n.ts AS STRING)"
   schema: temporal-types
 - id: temporal-aggregate-min-max-count

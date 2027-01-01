@@ -1406,8 +1406,10 @@ public final class InterpreterKernelGenerator {
     for (String type : types) {
       name.append(type);
     }
-    if (descriptor.definition().owner().equals("DecimalDefinitions")) {
-      // Decimal kernels share inputs and differ in their result width.
+    if (descriptor.definition().owner().equals("DecimalDefinitions")
+        || descriptor.definition().owner().equals("TextCastDefinitions")) {
+      // Decimal kernels, and the casts of STRING to decimals, share inputs and differ in their
+      // result width.
       name.append("To").append(typeName(descriptor.outputType()));
     }
     if (descriptor.implementation().isTemporalCast()) {

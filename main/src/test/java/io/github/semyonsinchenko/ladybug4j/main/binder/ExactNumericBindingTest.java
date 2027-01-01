@@ -13,7 +13,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
@@ -114,12 +113,15 @@ class ExactNumericBindingTest {
   }
 
   @Test
-  void castsOutsideTheNumericTypesStayUnsupported() {
-    for (String query : List.of("RETURN CAST('1.5' AS DECIMAL(4, 1))", "RETURN to_int128('7')")) {
-      assertEquals(
-          "LBJ-binder-unsupported-casts",
-          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query).diagnosticId());
-    }
+  void castsFromStringBind() {
+    assertEquals(
+        List.of(
+            "CAST(1.25, DECIMAL(4, 1)) : DECIMAL(4, 1)",
+            "TO_INT128(7) : INT128",
+            "CAST(n.s2, STRING) : STRING"),
+        columns(
+            "MATCH (n:T) RETURN CAST('1.25' AS DECIMAL(4, 1)), to_int128('7'), CAST(n.s2 AS"
+                + " STRING)"));
   }
 
   @Test

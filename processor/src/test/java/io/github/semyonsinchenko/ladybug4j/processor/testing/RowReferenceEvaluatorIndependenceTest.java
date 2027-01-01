@@ -101,6 +101,39 @@ class RowReferenceEvaluatorIndependenceTest {
     assertTrue(Files.readString(TEMPORAL).contains("BigInteger"));
   }
 
+  private static final Path TEXT =
+      Path.of(
+          "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
+              + "TextReference.java");
+
+  /**
+   * The text cast oracle parses with regular expressions, BigInteger, BigDecimal and the JDK
+   * floating parsers, and renders with BigDecimal and java.time: no text cast definition, number
+   * parser or writer, or date or timestamp text of the engine.
+   */
+  @Test
+  void theTextCastOracleSharesNoDefinition() throws Exception {
+    for (Path file : List.of(SOURCE, TEXT)) {
+      String source = Files.readString(file);
+      for (String forbidden :
+          List.of(
+              "TextCastDefinitions",
+              "TextToNumber",
+              "ValueText",
+              "FloatingText.writeFixed",
+              "Int128Math",
+              "DecimalText",
+              "TimestampText",
+              "DateParser",
+              "ladybug4j.expression",
+              "ladybug4j.codegen")) {
+        assertFalse(source.contains(forbidden), file.getFileName() + " uses " + forbidden);
+      }
+    }
+    String source = Files.readString(TEXT);
+    assertTrue(source.contains("BigDecimal") && source.contains("LocalDate"));
+  }
+
   /**
    * The interval oracle computes with BigInteger and LocalDate: no interval kernel, math helper or
    * interval element kernel, on any file of the oracle.

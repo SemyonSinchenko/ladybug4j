@@ -159,6 +159,8 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
 
   CAST_TO_INT128(127),
   CAST_TO_UINT128(128),
+  /** {@code CAST(<string> AS BOOL)} and {@code TO_BOOL}: native's {@code castStringToBool}. */
+  CAST_TO_BOOL(281),
   /** {@code CAST(x AS DECIMAL(p, s))}; over a decimal the mapper refines it to a rescale. */
   CAST_TO_DECIMAL(129),
 
@@ -419,8 +421,25 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
   MONTHS_BETWEEN(274),
   NEXT_DAY(275),
   MAKE_TIMESTAMP(276),
-  /** {@code CAST(<integer> AS STRING)} over the 8- to 64-bit integer types: the decimal digits. */
-  INTEGER_TO_TEXT(277),
+  /**
+   * {@code CAST(x AS STRING)} of a {@code BOOL}, integer, 128-bit or floating value: native's
+   * {@code TypeUtils::toString}.
+   */
+  CAST_TO_STRING(277),
+  /** {@code CAST(x AS STRING)} of a decimal: its digits with the point {@code s} from the end. */
+  DECIMAL_TO_TEXT(282),
+  /** {@code CAST(x AS STRING)} of a {@code DATE}. */
+  DATE_TO_TEXT(283),
+  /** {@code CAST(x AS STRING)} of a {@code TIMESTAMP}. */
+  TIMESTAMP_TO_TEXT(284),
+  /** {@code CAST(x AS STRING)} of a {@code TIMESTAMP_TZ}: the UTC text with {@code +00}. */
+  TIMESTAMP_TZ_TO_TEXT(285),
+  /** {@code CAST(x AS STRING)} of a {@code TIMESTAMP_NS}: truncated to µs first. */
+  TIMESTAMP_NS_TO_TEXT(286),
+  /** {@code CAST(x AS STRING)} of a {@code TIMESTAMP_MS}. */
+  TIMESTAMP_MS_TO_TEXT(287),
+  /** {@code CAST(x AS STRING)} of a {@code TIMESTAMP_SEC}. */
+  TIMESTAMP_SEC_TO_TEXT(288),
   COLLECT(278),
   /** {@code OFFSET(id)}: the offset half of an internal ID; {@code ROWID} rewrites to it. */
   OFFSET(279),
@@ -516,6 +535,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           CAST_TO_FLOAT,
           CAST_TO_INT128,
           CAST_TO_UINT128,
+          CAST_TO_BOOL,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DATE_DIFF,
@@ -597,7 +617,14 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
-          INTEGER_TO_TEXT,
+          CAST_TO_STRING,
+          DECIMAL_TO_TEXT,
+          DATE_TO_TEXT,
+          TIMESTAMP_TO_TEXT,
+          TIMESTAMP_TZ_TO_TEXT,
+          TIMESTAMP_NS_TO_TEXT,
+          TIMESTAMP_MS_TO_TEXT,
+          TIMESTAMP_SEC_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -763,6 +790,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           CAST_TO_FLOAT,
           CAST_TO_INT128,
           CAST_TO_UINT128,
+          CAST_TO_BOOL,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DATE_DIFF,
@@ -844,7 +872,14 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
-          INTEGER_TO_TEXT,
+          CAST_TO_STRING,
+          DECIMAL_TO_TEXT,
+          DATE_TO_TEXT,
+          TIMESTAMP_TO_TEXT,
+          TIMESTAMP_TZ_TO_TEXT,
+          TIMESTAMP_NS_TO_TEXT,
+          TIMESTAMP_MS_TO_TEXT,
+          TIMESTAMP_SEC_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -972,6 +1007,7 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           CAST_TO_FLOAT,
           CAST_TO_INT128,
           CAST_TO_UINT128,
+          CAST_TO_BOOL,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DATE_DIFF,
@@ -1053,7 +1089,14 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
           BLOB_TO_TEXT,
           TEXT_TO_BLOB,
           UUID_TO_TEXT,
-          INTEGER_TO_TEXT,
+          CAST_TO_STRING,
+          DECIMAL_TO_TEXT,
+          DATE_TO_TEXT,
+          TIMESTAMP_TO_TEXT,
+          TIMESTAMP_TZ_TO_TEXT,
+          TIMESTAMP_NS_TO_TEXT,
+          TIMESTAMP_MS_TO_TEXT,
+          TIMESTAMP_SEC_TO_TEXT,
           TEXT_TO_UUID,
           COPY_TEXT,
           OCTET_LENGTH,
@@ -1152,7 +1195,14 @@ public enum ScalarImplementation implements StableCode, FunctionImplementation {
         || this == BLOB_TO_TEXT
         || this == TEXT_TO_BLOB
         || this == UUID_TO_TEXT
-        || this == INTEGER_TO_TEXT
+        || this == CAST_TO_STRING
+        || this == DECIMAL_TO_TEXT
+        || this == DATE_TO_TEXT
+        || this == TIMESTAMP_TO_TEXT
+        || this == TIMESTAMP_TZ_TO_TEXT
+        || this == TIMESTAMP_NS_TO_TEXT
+        || this == TIMESTAMP_MS_TO_TEXT
+        || this == TIMESTAMP_SEC_TO_TEXT
         || this == COPY_TEXT
         || this == DECODE
         || this == REGEXP_REPLACE

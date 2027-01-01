@@ -2437,10 +2437,11 @@ final class ExpressionBinder {
   }
 
   /**
-   * A non-constant cast between {@code STRING} and {@code INTERVAL}, from {@code STRING} to {@code
-   * DATE} or a timestamp type, by the parsers constants fold with, or from an 8- to 64-bit integer
-   * to {@code STRING}; {@code null} for any other cast. A timestamp unit goes through {@code
-   * TIMESTAMP}.
+   * A non-constant cast between {@code STRING} and {@code INTERVAL}, {@code BLOB}, {@code UUID} or
+   * {@code JSON}, from {@code STRING} to {@code DATE} or a timestamp type, by the parsers constants
+   * fold with, or to {@code STRING} from a {@code BOOL}, integer, 128-bit, floating, decimal,
+   * {@code DATE} or timestamp value; {@code null} for any other cast. A cast from {@code STRING} to
+   * a timestamp unit goes through {@code TIMESTAMP}.
    */
   private BoundExpression runTimeTextCast(
       BoundExpression expression, LogicalType target, SourceSpan span) {
@@ -2456,10 +2457,16 @@ final class ExpressionBinder {
     } else if (source == LogicalTypeId.JSON && target.id() == LogicalTypeId.STRING) {
       kernel = "_JSON_TO_TEXT";
     } else if (target.id() == LogicalTypeId.STRING
-        && isPlainInteger(expression.type())
-        && source != LogicalTypeId.INT128
-        && source != LogicalTypeId.UINT128) {
-      kernel = "_INTEGER_TO_TEXT";
+        && (isPlainInteger(expression.type())
+            || isPlainFloating(expression.type())
+            || expression.type().equals(LogicalType.BOOL))) {
+      kernel = "_CAST_TO_STRING";
+    } else if (target.id() == LogicalTypeId.STRING && source == LogicalTypeId.DECIMAL) {
+      kernel = "_DECIMAL_TO_TEXT";
+    } else if (target.id() == LogicalTypeId.STRING && source == LogicalTypeId.DATE) {
+      kernel = "_DATE_TO_TEXT";
+    } else if (target.id() == LogicalTypeId.STRING && TimestampText.isTimestamp(source)) {
+      kernel = "_" + source.name() + "_TO_TEXT";
     } else if (source != LogicalTypeId.STRING) {
       return null;
     } else if (target.id() == LogicalTypeId.BLOB) {
@@ -2871,8 +2878,25 @@ final class ExpressionBinder {
     if (canCastStatically(expression)) {
       return castStatically(expression, target);
     }
+    boolean numericCast = isPlainNumeric(expression.type()) && isPlainNumeric(target);
+    // Native parses a STRING into any numeric type or BOOL; a constant folds, so malformed text
+    // fails binding.
+    boolean textCast =
+        expression.type().equals(LogicalType.STRING)
+            && (isPlainNumeric(target) || target.equals(LogicalType.BOOL));
+    if ((expression.type().equals(LogicalType.BOOL) && isPlainNumeric(target))
+        || (isPlainNumeric(expression.type()) && target.equals(LogicalType.BOOL))) {
+      // Native defines no cast between BOOL and a number.
+      throw new BinderException(
+          "Conversion exception: Unsupported casting function from "
+              + expression.type()
+              + " to "
+              + target
+              + ".",
+          span);
+    }
     Optional<FunctionOverload> integerCast =
-        isPlainNumeric(expression.type()) && isPlainNumeric(target)
+        numericCast || textCast
             ? state.registry.integerCast(expression.type().id(), target.id())
             : Optional.empty();
     if (integerCast.isPresent()) {
