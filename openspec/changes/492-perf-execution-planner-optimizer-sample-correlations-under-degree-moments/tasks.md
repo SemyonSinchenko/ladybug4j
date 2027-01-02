@@ -13,5 +13,5 @@
 - [x] Leave a statistics pass denied by memory out of the statement instead of failing it; test it.
 - [x] Base the one-rule plan tests on the default rules without the three estimate rules.
 - [x] Spec deltas: `optimizer/rules`, `python/embedding`, `storage/derived-structures`.
-- [x] Drafts 532 (bi16), 533 (q8's negated share), 534 (bi17 at SF1), 535 (allocation test
-      tolerance), 536 (statistics passes under a full budget).
+- [x] Drafts 535 (bi16), 536 (q8's negated share), 537 (bi17 at SF1), 538 (statistics passes
+      under a full budget); the flaky degree-moment allocation test is upstream draft 532.

@@ -24,6 +24,11 @@ attributed: the `DERIVED` reservation of a pass is denied without eviction (an e
 the candidates are the pass's own page reads through the page cache under the full budget, or the
 order of the TUI's side work.
 
+The failure is the one draft `531-bug-runtime-memory-storage-page-cache-starved-by-retained-results`
+describes (evictions emptied the page cache, and an evictable pool's reservation is denied at once),
+with the budget held by an `EXECUTION` holder instead of retained result bytes; one decision on
+"Evictable pools are capped and never wait" may settle both.
+
 ## What Changes (candidate)
 
 1. Reproduce in Java with the budget held by an `EXECUTION` holder and trace page-cache frames

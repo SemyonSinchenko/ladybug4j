@@ -11,7 +11,7 @@ the pair with the density rule, and the triple wins the corpus. `EmptyListCosts`
 Part A of the proposal (sample the negated edge's share for LSQB q8) is not built: with the three
 rules q8 is 1.08x (8 workers) and 1.09x (1 worker) the old default, down from 1.66x and 1.49x
 without the density rule, and the remaining gap is not attributed. It moves to draft
-`533-perf-execution-planner-optimizer-sample-negated-edge-shares`.
+`536-perf-execution-planner-optimizer-sample-negated-edge-shares`.
 
 ## Gate
 
@@ -37,16 +37,16 @@ LDBC regression per query at 8 workers (mcd): q01 0.62, q07 0.24, q21 1.05, q23 
 q27 0.79. Shapes (mcd): ic03 0.38, ic04 0.56, ic05 0.47, ic06 0.62, ic09 0.83, ic12 0.48, bi06
 0.71. Benchmark SNB (mcd): bi10 0.17, bi13 0.47, bi14 1.02, bi16 7.99, bi18 0.74, bi2 0.92, bi3
 0.66, bi4 0.83, ic4 1.06, ic6 0.97, is3 0.45. bi17 failed in every cell, the old default included,
-with the query memory limit (draft `534-bug-runtime-processor-benchmark-bi17-memory-at-sf1`); ic12
+with the query memory limit (draft `537-bug-runtime-processor-benchmark-bi17-memory-at-sf1`); ic12
 failed in every cell in the runner's checksum of a list column (draft
-`531-chore-benchmark-benchmark-checksum-list-columns`). Checksums agreed across cells for every
+`534-chore-benchmark-benchmark-checksum-list-columns`). Checksums agreed across cells for every
 other query.
 
 Losses kept with the default: lsqb-q4 1.85x (EMPTY_LIST_DECISION) and bi16 7-8x, 9 ms to about
 65 ms. A single-process timing on the same host (15 runs, plan cache off) attributes bi16 to
 moments alone (old default 69 ms, moments 134 ms, closure samples 71 ms, both 132 ms): moments
 build the first `MATCH`'s `message1` hash table from an unmasked scan of every `HAS_CREATOR` edge
-instead of the tag-masked one; draft `532-perf-execution-planner-optimizer-mask-builds-under-degree-moments`.
+instead of the tag-masked one; draft `535-perf-execution-planner-optimizer-mask-builds-under-degree-moments`.
 
 Cold cost (same host, one process per run, open, first and second execution): bi16 on the SNB
 database 2.1-2.3 s first execution with the old default and 2.55 s with moments and closure
@@ -77,7 +77,7 @@ Two defects of the opt-in path surfaced when the rules became default, and both 
   query to wait for it found the page cache at 0 frames and failed the query on its first page
   with the two statistics rules on; the test helper (`python/tests/_blocking.py`) switches them
   off, and the unattributed cause is draft
-  `536-bug-runtime-memory-main-statistics-passes-starve-the-page-cache`.
+  `538-bug-runtime-memory-main-statistics-passes-starve-the-page-cache`.
 
 Tests that isolate one rule's plan change against "the default" now use the default rules without
 the three estimate rules (`PlannerFixtures.nativeEstimateRules()`); the triangle case that reads

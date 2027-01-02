@@ -9,6 +9,7 @@ import pytest
 import ladybug4j
 from _pilot import editor, run_app, wait_until
 from conftest import BENCHMARK_DB
+from ladybug4j.tui import app as tui_app
 from ladybug4j.tui import keys
 from ladybug4j.tui.app import TuiApp
 from ladybug4j.tui.completion import CompletionMenu, location_of, offset_of, triggers_completion
@@ -98,7 +99,10 @@ def test_no_candidates_keep_the_menu_closed(app):
     run_app(app, scenario)
 
 
-def test_fast_typing_issues_one_request_for_the_last_text(app):
+def test_fast_typing_issues_one_request_for_the_last_text(app, monkeypatch):
+    # Typing is fast when every key arrives within the pause; a loaded host can space the pilot's
+    # keys by more than the default pause, so the pause here is long enough for any key gap.
+    monkeypatch.setattr(tui_app, "COMPLETION_PAUSE_SECONDS", 1.0)
     requests = []
     real_completions = app._database.completions
 

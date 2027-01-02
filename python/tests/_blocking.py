@@ -30,7 +30,7 @@ class BlockedDatabase:
         defaults = jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions").defaults()
         # The hog takes the whole budget. With the rules whose statistics passes run at the first
         # prepare, the blocked query then finds the page cache without frames and fails on its
-        # first page instead of waiting for the budget (draft 536): this database plans without them.
+        # first page instead of waiting for the budget (draft 538): this database plans without them.
         rules = defaults.optimizerRules().withOptOut("DegreeMomentEstimates").withOptOut("ClosureSampleEstimates")
         options = (
             defaults.withMemoryBudgetBytes(BUDGET_BYTES)

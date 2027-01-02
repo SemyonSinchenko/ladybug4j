@@ -352,7 +352,7 @@ public final class DataChunkPool implements AutoCloseable {
     // Fresh shells per acquisition: each borrow carries an immutable expected generation, so
     // references saved from any earlier borrow fail with a stale-batch diagnostic instead of
     // silently touching the live generation.
-    List<ValueVector> borrowVectors = new ArrayList<>(slot.chunk.liveVectors().size());
+    ArrayList<ValueVector> borrowVectors = new ArrayList<>(slot.chunk.liveVectors().size());
     for (ValueVector current : slot.chunk.liveVectors()) {
       borrowVectors.add(current.freshBorrowShell(slot.guard, slot.generation));
     }
