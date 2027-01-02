@@ -1,7 +1,7 @@
 ## 1. Audit (done 2027-01-02)
 
 - [x] 1.1 Corpus profiles (laptop) and AWS cells for steps 1-4 and the top-k threshold (design.md "Audit").
-- [x] 1.2 Close steps 1-4 with their numbers; draft 531 for the owned-predicate compaction loss.
+- [x] 1.2 Close steps 1-4 with their numbers; draft 534 for the owned-predicate compaction loss.
 
 ## 2. First top-k boundary
 

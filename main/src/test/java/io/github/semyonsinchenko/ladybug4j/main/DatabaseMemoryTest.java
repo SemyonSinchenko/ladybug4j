@@ -659,7 +659,6 @@ class DatabaseMemoryTest {
       MemoryManager.Holder hog = memory.createHolder("derived hog", MemoryPool.DERIVED);
       memory.reserve(
           hog, memory.shareBytes(MemoryPool.DERIVED) - memory.currentBytes(MemoryPool.DERIVED));
-      long started = System.nanoTime();
       try (QueryResults.Rows result = QueryResults.materialize(connection.query(STRING_PK_QUERY))) {
         assertEquals(1, result.rowCount());
         assertEquals("beta", result.getString(0, 0));
@@ -677,11 +676,19 @@ class DatabaseMemoryTest {
         }
       }
       String reason = database.indexDescriptors(tableId).getFirst().accessPath().reason();
-      assertTrue(reason.startsWith("rebuild denied; retry after "), reason);
+      // The back-off runs from the denial inside the query, not from the query's start; the
+      // reason gives what remains of it, rounded up to whole milliseconds.
+      long readAt = System.nanoTime();
+      String retryPrefix = "rebuild denied; retry after ";
+      assertTrue(reason.startsWith(retryPrefix), reason);
+      long remainingMillis =
+          Long.parseLong(reason.substring(retryPrefix.length(), reason.indexOf(" ms")));
+      assertTrue(remainingMillis <= 1_000, reason);
+      long backoffEnds = readAt + TimeUnit.MILLISECONDS.toNanos(remainingMillis);
       memory.release(hog, hog.bytes());
       hog.close();
-      if (System.nanoTime() - started < TimeUnit.SECONDS.toNanos(1)) {
-        // Before the back-off ends the plan scans with a filter, with the same row.
+      if (backoffEnds - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(500)) {
+        // Well before the back-off ends the plan scans with a filter, with the same row.
         try (QueryResults.Rows result =
             QueryResults.materialize(connection.query(STRING_PK_QUERY))) {
           assertEquals("beta", result.getString(0, 0));
@@ -690,7 +697,7 @@ class DatabaseMemoryTest {
           assertFalse(profile.contains("indexMode=REBUILT"), profile);
         }
       }
-      long waitNanos = TimeUnit.SECONDS.toNanos(1) - (System.nanoTime() - started);
+      long waitNanos = backoffEnds - System.nanoTime();
       if (waitNanos > 0) {
         Thread.sleep(TimeUnit.NANOSECONDS.toMillis(waitNanos) + 50);
       }

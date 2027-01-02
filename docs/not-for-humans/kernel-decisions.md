@@ -479,5 +479,5 @@ mechanism needs no record. The rules today:
   28.13 for the pair. 0.0-0.3 B per operation.
 - **Decision**: keep (2027-01-02): 1.7-2.6x over the pairs, within 5-23 % of the one-division floor.
   Re-open when a smoke on the gate machine shows a carrying definition above its floor by more than
-  noise. Not covered: the infallible pairs (`FLOOR`, `CEIL`, the decimal-to-`INT128` cast; draft 529),
+  noise. Not covered: the infallible pairs (`FLOOR`, `CEIL`, the decimal-to-`INT128` cast; draft 533),
   `UINT128` `/` and `%` (one hardware division per word, no repeat).

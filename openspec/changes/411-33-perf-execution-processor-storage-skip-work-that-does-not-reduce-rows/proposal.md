@@ -15,9 +15,9 @@ pass rates, worker pre-aggregation over nearly unique keys, weak filters spread 
 audit (design.md, AWS c7i, 1 and 8 workers) found:
 
 - ignoring masks of 85 % or more: 0.98 on mask cells, 1.00 on LSQB (gate 0.95); what a dense mask costs is
-  its marking, a per-statement plan choice for draft 430;
+  its marking, a per-statement plan choice, an open trigger of draft 529 (which replaced 430);
 - releasing owned extend predicates: 1.45x slower overall, 0.96 with an oracle per cell; the one loss of
-  the owned form (a degree-1,024 window dropping 1 % of its rows, 0.68) is draft 531;
+  the owned form (a degree-1,024 window dropping 1 % of its rows, 0.68) is draft 534;
 - skipping pre-aggregation: 0.96-0.97 on synthetic cells only, no corpus query resets its directory;
 - no corpus query has weak filters at two places of one pipeline.
 
@@ -50,7 +50,7 @@ Closed with their numbers in design.md: step 1 (full masks), step 2 (released ex
 
 `processor` (`OrderBySink`: the reduction trigger; `reduceThreshold` and `minReduceRows` split into the
 first-reduction and spill thresholds), its tests, and the stage seed only if the top-k stage's key changes
-(it should not). Follow-up draft 531 (narrow the selection instead of compacting in an extend's owned
+(it should not). Follow-up draft 534 (narrow the selection instead of compacting in an extend's owned
 predicate at a high pass rate).
 
 ## Gate

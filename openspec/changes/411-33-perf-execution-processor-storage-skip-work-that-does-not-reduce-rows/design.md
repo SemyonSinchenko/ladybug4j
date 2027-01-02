@@ -74,8 +74,8 @@ top-k of the IC cells as a spillable consumer; the design below separates the tw
 Ignoring a mask of 85 % or more at the target wins 2 % on the mask cells and 1 % on the LDBC shapes,
 0 % on LSQB, against a gate of 0.95 on new cells. The prototype was the fair form of step 1 (the exact
 count at `MaskBindings.resolve`, per target, union rule kept). What a dense mask costs is its marking,
-paid before its density is known; not planning it is draft 430's per-statement re-plan, and the plan-time
-estimate behind it is draft 432. The semi masker's exact density is already a profile counter that 430
+paid before its density is known; not planning it is a per-statement re-plan on the measured density, an open trigger of draft 529 (which replaced 430), and the plan-time
+estimate behind it is draft 432. The semi masker's exact density is already a profile counter that 529
 can read; no report is added here.
 
 ### Step 2 (an extend releases its weak predicates): closed
@@ -86,7 +86,7 @@ more, above the gate, and no corpus query has such an extend. The prototype was 
 released form (the filter above fused in adaptive mode, no choosing overhead). The one loss of the owned
 form, a high-degree window that drops a few rows (`c-1024-990`: owned 9.3 ms, released 6.3 ms), is the
 cost of compacting decoded slots to drop them. Narrowing the selection instead inside the extend, without
-any plan change, is draft 531.
+any plan change, is draft 534.
 
 ### Step 3 (weak filters at the narrowest point): closed
 

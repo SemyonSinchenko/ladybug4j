@@ -375,6 +375,12 @@ class JfrEventsTest {
     assertEquals(null, StreamingExecution.CallerTiming.startIfEnabled(new QueryEvent()));
   }
 
+  /**
+   * Both executions of one prepared statement, each read to its end, carry their own execution ID
+   * on every event. Only the pipeline tasks are counted per execution, because the plan fixes them;
+   * how many morsels and worker run segments an execution records depends on scheduling (a streamed
+   * root worker records one segment per resume), so those are only required in both.
+   */
   @Test
   void consecutiveQueriesCarryTheirOwnExecutionIds() throws Exception {
     List<RecordedEvent> events;
@@ -384,8 +390,8 @@ class JfrEventsTest {
       events =
           record(
               () -> {
-                connection.execute(statement).close();
-                connection.execute(statement).close();
+                drain(connection.execute(statement));
+                drain(connection.execute(statement));
               });
     }
     List<RecordedEvent> queries = named(events, "ladybug4j.Query");
@@ -405,14 +411,33 @@ class JfrEventsTest {
           name + " carries execution ID " + executionId);
       counts.computeIfAbsent(executionId, id -> new HashMap<>()).merge(name, 1, Integer::sum);
     }
-    assertEquals(counts.get(first), counts.get(second), "both executions emit the same events");
-    for (String name :
-        List.of(
-            "ladybug4j.PipelineTask",
-            "ladybug4j.TaskWorker",
-            "ladybug4j.Morsel",
-            "ladybug4j.OperatorMorsel")) {
-      assertTrue(counts.get(first).getOrDefault(name, 0) > 0, "missing " + name);
+    assertEquals(
+        counts.get(first).keySet(),
+        counts.get(second).keySet(),
+        "both executions emit the same event types");
+    assertEquals(
+        counts.get(first).get("ladybug4j.PipelineTask"),
+        counts.get(second).get("ladybug4j.PipelineTask"),
+        "both executions run the same pipeline tasks");
+    for (long execution : new long[] {first, second}) {
+      for (String name :
+          List.of(
+              "ladybug4j.PipelineTask",
+              "ladybug4j.TaskWorker",
+              "ladybug4j.Morsel",
+              "ladybug4j.OperatorMorsel")) {
+        assertTrue(
+            counts.get(execution).getOrDefault(name, 0) > 0,
+            "execution " + execution + " is missing " + name);
+      }
+    }
+  }
+
+  private static void drain(QueryResult result) {
+    try (result) {
+      for (var batch = result.next(); batch != null; batch = result.next()) {
+        batch.close();
+      }
     }
   }
 }

@@ -658,20 +658,26 @@ def test_value_arrays_released_only_by_garbage_collection(graph, query):
 STREAMED_NODES = "MATCH (n:P) RETURN n"
 
 
+# Seven copies of every P value: 17,500 rows exceed one 16,384-row result batch however the
+# workers split the source, so the stream always has rows left after its first batch.
+REPEATED_NODES = "UNWIND range(1, 7) AS copy MATCH (n:P) RETURN n"
+REPEATS = 7
+
+
 def test_cancelling_a_value_stream_mid_stream_keeps_its_read_arrays(fanned_graph):
     graph = fanned_graph
     _, rows = captured("node-p")
     native = {row[0] for row in rows}
     baseline = baselines(graph)
     connection = ladybug4j.Connection(graph)
-    with connection.execute(STREAMED_NODES) as result:
+    with connection.execute(REPEATED_NODES) as result:
         assert len(read_batches(result)) > 1, "the value result streams several batches"
     assert baselines(graph) == baseline
     outcomes = set()
     for _ in range(ITERATIONS):
-        result = connection.execute(STREAMED_NODES)
+        result = connection.execute(REPEATED_NODES)
         first = result._state._read_next()
-        assert 0 < first.num_rows < len(rows)
+        assert 0 < first.num_rows < REPEATS * len(rows)
         # Cancel with the stream's first exported array live and the rest not yet read.
         try:
             result._state._cancel()
@@ -692,7 +698,7 @@ def test_cancelling_a_value_stream_mid_stream_keeps_its_read_arrays(fanned_graph
         texts = [
             ladybug4j.graph_value_text(value, field) for held in [first, *later] for value in held.column(0).to_pylist()
         ]
-        assert set(texts) <= native and len(texts) <= len(rows)
+        assert set(texts) <= native and len(texts) <= REPEATS * len(rows)
         del first, later
         assert baselines(graph) == baseline
     assert outcomes, "every iteration ended in a defined way"

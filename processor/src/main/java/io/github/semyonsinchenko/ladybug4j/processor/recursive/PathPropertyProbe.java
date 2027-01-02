@@ -17,6 +17,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.SelectionEdits;
 import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinBuild;
@@ -262,6 +264,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
     private final NestedValues relCopies;
     private final MemorySegment[] nodeLabels;
     private final MemorySegment[] relLabels;
+    private final DataChunk[] chunks;
     private long[] refs = new long[0];
     private int[] positions = new int[0];
 
@@ -273,6 +276,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
       this.relTable = relTable;
       this.metrics = worker.governor().metrics();
       this.inputChunk = worker.chunk(nodeIds.chunkPosition());
+      this.chunks = worker.chunks().toArray(DataChunk[]::new);
       DataChunk outputChunk = worker.chunk(output.chunkPosition());
       VectorLayout nodeLayout = outputLayout.child(0).child(0);
       VectorLayout relLayout = outputLayout.child(1).child(0);
@@ -344,6 +348,10 @@ public final class PathPropertyProbe implements PhysicalOperator {
         result.setBaseAndCount(0, 0);
         throw failure;
       }
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          id,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
       return true;
     }
 
