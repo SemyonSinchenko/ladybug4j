@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ArrowCData;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
@@ -60,8 +61,16 @@ class NestedRelUpstreamCasesTest {
               "{a: " + c + ", b: a long string value number " + c + "}"));
     }
     for (int threads : new int[] {1, 4}) {
-      try (Database database =
-              Database.open(DB, TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(60)));
+      DatabaseOptions options = TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(60));
+      // Under degree moments and closure samples this small triangle closes with a hash join; the
+      // case reads the struct properties through an intersect, so it plans on native estimates.
+      options =
+          options.withOptimizerRules(
+              options
+                  .optimizerRules()
+                  .withOptOut("DegreeMomentEstimates")
+                  .withOptOut("ClosureSampleEstimates"));
+      try (Database database = Database.open(DB, options);
           Connection connection = database.connect();
           QueryResult result = connection.query(TRIANGLE)) {
         assertTrue(result.plan().explain().contains(" INTERSECT "), "the triangle intersects");

@@ -50,6 +50,12 @@ predicate split; `QueryPrimaryKeyLookup` exists only as a join-order lookup join
   side streams in parallel (a beyond-native orientation; measure it).
 - Measure ic6, ic12 and every corpus query whose plan changes; plan tests for the toy shapes.
 
+## Evidence from the benchmark run of 2027-01-02 (ladybug4j 53a9826)
+
+SNB SF1 (`aws-all10-main`, warm): ic6 takes 1,040 ms against duckpgq's 11.5 (90x); ic12 is 7.2x
+the best engine and fails over Bolt (draft 543). In ic6 one pipeline is a single-worker
+`CROSS_PRODUCT` from a one-row source expanding to 8K rows (draft 545 owns that part).
+
 ## Capabilities
 
 ### Modified Capabilities

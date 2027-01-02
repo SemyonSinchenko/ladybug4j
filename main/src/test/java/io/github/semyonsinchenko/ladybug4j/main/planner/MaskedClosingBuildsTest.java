@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator.Mode;
@@ -43,9 +42,9 @@ class MaskedClosingBuildsTest {
       "MATCH (t:Tag)<-[:hasInterest]-(p:Person)-[:knows]->(q:Person)-[:hasInterest]->(t)"
           + " WHERE p.firstName = \"Ann\" RETURN count(*)";
 
-  private static final PassSequence ON = OptimizerRules.none().sequence();
+  private static final PassSequence ON = PlannerFixtures.nativeEstimateRules().sequence();
   private static final PassSequence OFF =
-      OptimizerRules.none().withOptOut("MaskedClosingBuilds").sequence();
+      PlannerFixtures.nativeEstimateRules().withOptOut("MaskedClosingBuilds").sequence();
 
   private static PlannerStatistics statistics() {
     return new StatisticsBuilder()

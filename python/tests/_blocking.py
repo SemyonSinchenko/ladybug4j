@@ -27,11 +27,15 @@ class BlockedDatabase:
 
         java_database_class = jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.Database")
         duration = jpype.JClass("java.time.Duration")
+        defaults = jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions").defaults()
+        # The hog takes the whole budget. With the rules whose statistics passes run at the first
+        # prepare, the blocked query then finds the page cache without frames and fails on its
+        # first page instead of waiting for the budget (draft 538): this database plans without them.
+        rules = defaults.optimizerRules().withOptOut("DegreeMomentEstimates").withOptOut("ClosureSampleEstimates")
         options = (
-            jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions")
-            .defaults()
-            .withMemoryBudgetBytes(BUDGET_BYTES)
+            defaults.withMemoryBudgetBytes(BUDGET_BYTES)
             .withMemoryWaitTimeout(duration.ofSeconds(memory_wait_seconds))
+            .withOptimizerRules(rules)
         )
         if workers is not None:
             options = options.withExecution(

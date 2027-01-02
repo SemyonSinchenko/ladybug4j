@@ -36,7 +36,10 @@ import org.junit.jupiter.api.Timeout;
 class NegatedEdgeDensityTest {
 
   private static final PassSequence DENSITY =
-      OptimizerRules.none().withOptIn("NegatedEdgeDensity").sequence();
+      OptimizerRules.none()
+          .withOptOut("DegreeMomentEstimates")
+          .withOptOut("ClosureSampleEstimates")
+          .sequence();
 
   /** Friends of friends who are not friends: a negated edge between two bound persons. */
   private static final String NOT_FRIENDS =
@@ -113,7 +116,7 @@ class NegatedEdgeDensityTest {
             statement,
             Optional.of(replies()),
             TestStatistics.SNAPSHOT,
-            OptimizerRules.none().sequence());
+            PlannerFixtures.nativeEstimateRules().sequence());
     OptimizedPlan density =
         Optimizer.optimize(statement, Optional.of(replies()), TestStatistics.SNAPSHOT, DENSITY);
     // Natively the filtered side looks a tenth of its size and joins the replies' other tags as a

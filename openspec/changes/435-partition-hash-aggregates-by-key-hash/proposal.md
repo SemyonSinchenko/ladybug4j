@@ -32,6 +32,17 @@ So the merge is parallel and memory is bounded by one partition, not by the grou
 - Compact per-group state (fixed-width keys and states in a row layout), measured against today's
   ~53-63 bytes per entry.
 
+## Evidence from the benchmark run of 2027-01-02 (ladybug4j 53a9826)
+
+The spill suite at SNB SF1 (`aws-spill` profile: cgroup 2G, `max_memory` 1536MiB, 16 threads) still
+times out a1 and a2 at 300 s. On the laptop at SF0.1 with `max_memory` 512MiB, a2's final pipeline
+`AGGREGATE_SCAN(4.58M) > ... > AGGREGATE()` took 17.8 s wall and 59 s CPU. `HashAggregateScan`
+replaces a pass over its room by 16 deeper sub-passes, and `buildPass`/`copyRuns` re-read every run
+of the partition for each pass, so the work grows as passes times partition size when the room is
+small. Partitioning by key hash at the sink (above) removes the re-reads; a fix limited to the scan
+would read each run once per level and route rows to the sub-passes. The hash-join side of the same
+suite (j1, j2) fails for a different reason, owned by draft 542.
+
 ## Gate
 
 a1, a2, j1, j2 at SF0.1 and SF1 under the spill profile; aggregate JMH with the GC profiler;

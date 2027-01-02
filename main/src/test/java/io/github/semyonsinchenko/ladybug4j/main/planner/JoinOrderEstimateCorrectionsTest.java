@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator.Mode;
@@ -36,9 +35,9 @@ import org.junit.jupiter.api.Timeout;
 class JoinOrderEstimateCorrectionsTest {
 
   private static final PassSequence SHARES =
-      OptimizerRules.none().withOptIn("NotNullAndInequalityShares").sequence();
+      PlannerFixtures.nativeEstimateRules().withOptIn("NotNullAndInequalityShares").sequence();
   private static final PassSequence SEEDS =
-      OptimizerRules.none().withOptIn("SeedDegreeEstimates").sequence();
+      PlannerFixtures.nativeEstimateRules().withOptIn("SeedDegreeEstimates").sequence();
 
   private static PlannerStatistics statistics() {
     return new StatisticsBuilder()

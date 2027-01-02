@@ -39,6 +39,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.TableFun
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -391,17 +392,27 @@ public final class JoinOrderEnumerator {
     return bound != Long.MAX_VALUE && lookupEstimates.cost(plan) > bound;
   }
 
-  /** The greedy pass: keeps only the subgraph of {@code level} with the cheapest retained plan. */
+  /**
+   * The greedy pass: keeps only the subgraph of {@code level} with the cheapest retained plan, the
+   * first such subgraph in subgraph order, or with a tie order the one whose plan it puts first.
+   */
   private void keepCheapest(int level) {
     TreeMap<SubqueryGraph, RetainedPlans> entries = levels.get(level);
+    Comparator<LogicalOperator> ties = retention.tieOrder().orElse(null);
     SubqueryGraph best = null;
+    LogicalOperator bestPlan = null;
     long bestCost = Long.MAX_VALUE;
     for (Map.Entry<SubqueryGraph, RetainedPlans> entry : entries.entrySet()) {
       RetainedPlans retained = entry.getValue();
       for (int i = 0; i < retained.size(); i++) {
-        if (best == null || retained.cost(i) < bestCost) {
+        long cost = retained.cost(i);
+        LogicalOperator plan = retained.plans().get(i);
+        if (best == null
+            || cost < bestCost
+            || (ties != null && cost == bestCost && ties.compare(plan, bestPlan) < 0)) {
           best = entry.getKey();
-          bestCost = retained.cost(i);
+          bestPlan = plan;
+          bestCost = cost;
         }
       }
     }
@@ -766,10 +777,17 @@ public final class JoinOrderEnumerator {
     }
   }
 
+  /**
+   * Native's strict gate; with a tie order a candidate costing the maximum passes too, so which of
+   * two equal candidates is kept does not depend on which was offered first.
+   */
   private boolean belowMaxCost(
       LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys, long maxCost) {
-    return lookupEstimates == null
-        || lookupEstimates.hashJoinCandidateCost(probe, build, keys) < maxCost;
+    if (lookupEstimates == null) {
+      return true;
+    }
+    long cost = lookupEstimates.hashJoinCandidateCost(probe, build, keys);
+    return retention.tieOrder().isPresent() ? cost <= maxCost : cost < maxCost;
   }
 
   private void addHashJoin(

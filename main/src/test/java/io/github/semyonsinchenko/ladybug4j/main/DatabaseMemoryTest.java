@@ -59,6 +59,19 @@ class DatabaseMemoryTest {
         .withMemoryWaitTimeout(waitTimeout);
   }
 
+  /**
+   * {@code options} without the rules whose statistics passes read CSR headers at the first
+   * prepare: a budget calibrated on one query's execution and results leaves no room for the pages
+   * they bring into the page cache.
+   */
+  private static DatabaseOptions withoutStatisticsPasses(DatabaseOptions options) {
+    return options.withOptimizerRules(
+        options
+            .optimizerRules()
+            .withOptOut("DegreeMomentEstimates")
+            .withOptOut("ClosureSampleEstimates"));
+  }
+
   /** Fills the free budget with an {@code EXECUTION} holder, leaving {@code leaveFree} bytes. */
   private static MemoryManager.Holder fillBudget(Database database, long leaveFree) {
     MemoryManager memory = database.memory();
@@ -382,7 +395,10 @@ class DatabaseMemoryTest {
     // fast the consumer drains them, up to the hand-off's capacity plus one batch per worker and
     // the one the consumer holds.
     try (Database database =
-            Database.open(path, options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
+            Database.open(
+                path,
+                withoutStatisticsPasses(
+                    options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT)));
         Connection connection = database.connect();
         QueryResults.Rows ignored = QueryResults.materialize(connection.query(BULK_QUERY))) {
       derived = database.memoryStatus().pool(MemoryPool.DERIVED).highWaterBytes();
@@ -399,7 +415,8 @@ class DatabaseMemoryTest {
     long budget = derived + 2 * floor - 1;
     assertTrue(peak < budget - derived, "one query's peak " + peak + " fits the budget");
     int connections = 4;
-    try (Database database = Database.open(path, options(2, budget, Duration.ofMillis(500)))) {
+    try (Database database =
+        Database.open(path, withoutStatisticsPasses(options(2, budget, Duration.ofMillis(500))))) {
       ExecutorService executor = Executors.newFixedThreadPool(connections + 1);
       try {
         AtomicBoolean done = new AtomicBoolean();

@@ -273,6 +273,7 @@ class ClientSessionOpenOptionsTest {
           "ClosureSampleEstimates",
           "NegatedEdgeDensity",
           "EmptyListCosts",
+          "CanonicalJoinOrderTies",
           "GreedyJoinOrderBound",
           "UncappedCorrelatedDomains",
           "MaskedCorrelatedDomains",
@@ -297,8 +298,10 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "TimeRespectingOrderedSteps;AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;"
-              + "MergePassThroughMatches;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
+          "TimeRespectingOrderedSteps;AggregateOptionalMatches;WeightedRecursiveWalks;"
+              + "TopKBoundaryFlatten;DegreeMomentEstimates;ClosureSampleEstimates;NegatedEdgeDensity;"
+              + "MaskedCorrelatedDomains;MaskedClosingBuilds;MergePassThroughMatches;UnrollShortWalks;"
+              + "CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     assertArrayEquals(
@@ -306,6 +309,9 @@ class ClientSessionOpenOptionsTest {
           "AggregateOptionalMatches",
           "WeightedRecursiveWalks",
           "TopKBoundaryFlatten",
+          "DegreeMomentEstimates",
+          "ClosureSampleEstimates",
+          "NegatedEdgeDensity",
           "MaskedCorrelatedDomains",
           "MaskedClosingBuilds",
           "MergePassThroughMatches",
@@ -326,8 +332,9 @@ class ClientSessionOpenOptionsTest {
             0L,
             false)) {
       assertEquals(
-          "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;MergePassThroughMatches;UnrollShortWalks;"
-              + "CorrelatedKeyMasks;MultiTableRelCounts",
+          "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;DegreeMomentEstimates;"
+              + "ClosureSampleEstimates;NegatedEdgeDensity;MaskedCorrelatedDomains;MaskedClosingBuilds;"
+              + "MergePassThroughMatches;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
           session.database().options().optimizerRules().identity());
     }
     try (ClientSession session =
@@ -341,6 +348,9 @@ class ClientSessionOpenOptionsTest {
               "AggregateOptionalMatches",
               "WeightedRecursiveWalks",
               "TopKBoundaryFlatten",
+              "DegreeMomentEstimates",
+              "ClosureSampleEstimates",
+              "NegatedEdgeDensity",
               "MaskedCorrelatedDomains",
               "MaskedClosingBuilds",
               "MergePassThroughMatches",

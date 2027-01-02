@@ -27,7 +27,8 @@ class Database:
     ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
     ``disabled_optimizer_rules`` a list to switch off. ``AggregateOptionalMatches``,
     ``WeightedRecursiveWalks``,
-    ``TopKBoundaryFlatten``, ``MaskedCorrelatedDomains``, ``MaskedClosingBuilds``,
+    ``TopKBoundaryFlatten``, ``DegreeMomentEstimates``, ``ClosureSampleEstimates``,
+    ``NegatedEdgeDensity``, ``MaskedCorrelatedDomains``, ``MaskedClosingBuilds``,
     ``MergePassThroughMatches``, ``UnrollShortWalks``, ``CorrelatedKeyMasks`` and ``MultiTableRelCounts`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
@@ -73,18 +74,23 @@ class Database:
     ``["SeedDegreeEstimates"]`` chooses the order of joins assuming that a query starting from
     one node, such as one looked up by its key, finds more neighbours than an average node has;
     it is experimental.
-    ``["DegreeMomentEstimates"]`` chooses the order of joins knowing that a node reached by
-    following a relationship, such as a friend, tends to have more relationships of every kind
-    than an average node; it reads extra statistics once per database, which takes about a second
-    on a large one, and it is experimental.
-    ``["ClosureSampleEstimates"]`` chooses the order of joins knowing how often a pattern that
-    closes a loop, such as a reply to a post by a friend, really closes; it samples each loop
-    once per database, which takes up to a few tenths of a second, and it is experimental.
-    ``["NegatedEdgeDensity"]`` chooses the order of joins knowing that a condition such as
-    ``NOT (a)-[:KNOWS]->(b)`` usually keeps almost every row; it is experimental.
-    ``["DegreeMomentEstimates", "EmptyListCosts"]`` also puts first the steps of a pattern that
-    most often find nothing, such as the likes of a message, so fewer rows reach the later
-    steps; it is experimental.
+    ``DegreeMomentEstimates`` (on by default) chooses the order of joins knowing that a node
+    reached by following a relationship, such as a friend, tends to have more relationships of
+    every kind than an average node; it reads extra statistics once per database, which takes
+    about a second on a large one.
+    ``ClosureSampleEstimates`` (on by default) chooses the order of joins knowing how often a
+    pattern that closes a loop, such as a reply to a post by a friend, really closes; it samples
+    each loop once per database, which takes up to a few tenths of a second.
+    ``NegatedEdgeDensity`` (on by default) chooses the order of joins knowing that a condition
+    such as ``NOT (a)-[:KNOWS]->(b)`` usually keeps almost every row.
+    If a query gets slower with them, switch them off with
+    ``disabled_optimizer_rules=["DegreeMomentEstimates", "ClosureSampleEstimates",
+    "NegatedEdgeDensity"]``.
+    ``["EmptyListCosts"]`` also puts first the steps of a pattern that most often find nothing,
+    such as the likes of a message, so fewer rows reach the later steps; it is experimental.
+    ``["CanonicalJoinOrderTies"]`` makes a query whose patterns are written in a different order
+    get the same join order when several orders are estimated to cost the same; it is
+    experimental.
     ``["GreedyJoinOrderBound"]`` prepares queries that match large patterns faster by first
     finding a good join order quickly and then skipping every order that would cost more; it
     normally picks the same order, and on some patterns it makes preparing a little slower; it

@@ -20,6 +20,13 @@ match's deduplication, keyed by `forum._ID` alone. The rest of ic5's cost stays:
   compare nodes by ID.
 - Measure ic5 and every query whose plan changes.
 
+## Evidence from the benchmark run of 2027-01-02 (ladybug4j 53a9826)
+
+SNB SF1 (`aws-all10-main`, m7a.4xlarge, 16 CPUs, warm): ic5 takes 37,240 ms against duckpgq's
+45.9 (811x) and native's 682. A laptop profile at SF0.1 shows one pipeline at 1.26 s with CPU about
+equal to wall (one worker or heavy skew) and 1.8 GB of operator memory, and the list collect running
+single-worker for 264 ms. ic5 is the largest ratio of the whole run.
+
 ## Capabilities
 
 ### Modified Capabilities

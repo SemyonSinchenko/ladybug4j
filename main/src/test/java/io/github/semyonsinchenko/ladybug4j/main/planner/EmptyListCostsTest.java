@@ -119,7 +119,7 @@ class EmptyListCostsTest {
                 grouped,
                 Optional.of(statistics()),
                 TestStatistics.SNAPSHOT,
-                OptimizerRules.none().withOptIn("EmptyListCosts").sequence())
+                PlannerFixtures.nativeEstimateRules().withOptIn("EmptyListCosts").sequence())
             .plan()
             .encodeJoin());
   }

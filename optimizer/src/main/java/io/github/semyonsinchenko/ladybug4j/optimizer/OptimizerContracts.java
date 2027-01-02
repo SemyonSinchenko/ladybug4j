@@ -474,35 +474,39 @@ public final class OptimizerContracts {
             "DegreeMomentEstimates",
             "LBJ-optimizer-rule-degree-moment-estimates",
             Set.of(),
-            "opt-in rule, off by default, before JoinOrder: statistics collection adds per node"
-                + " table the sums and pairwise products of its nodes' degrees in the stored"
-                + " directions bound to it, from CSR headers; join order then scales an extension"
-                + " from a node reached through a relationship, and a single-key hash join whose"
-                + " sides reach or leave the key's node through relationships, by the degree"
-                + " correlation, and estimates a recursive extension over one node table as walks;"
-                + " estimates attached to the final plan stay native's; preserves results"),
+            "built-in rule, on by default, switched off by name, before JoinOrder: statistics"
+                + " collection adds per node table the sums and pairwise products of its nodes'"
+                + " degrees in the stored directions bound to it, from CSR headers; join order then"
+                + " scales an extension from a node reached through a relationship, and a"
+                + " single-key hash join whose sides reach or leave the key's node through"
+                + " relationships, by the degree correlation, and estimates a recursive extension"
+                + " over one node table as walks; a moment pass the memory budget or a limit denies"
+                + " leaves the table without moments for that statement; estimates attached to the"
+                + " final plan stay native's; preserves results"),
         implemented(
             "optimizer",
             "ClosureSampleEstimates",
             "LBJ-optimizer-rule-closure-sample-estimates",
             Set.of(),
-            "opt-in rule, off by default, before JoinOrder: statistics collection samples, per"
-                + " simple cycle of up to six relationships in the statement's query graphs, a"
-                + " bounded number of start nodes and counts the cycle's matches from them; join"
-                + " order then scales a hash join on several node keys, or an intersect of several"
-                + " builds, by the sampled count of each cycle it closes over the cycle's"
-                + " independence estimate; estimates attached to the final plan stay native's;"
-                + " preserves results"),
+            "built-in rule, on by default, switched off by name, before JoinOrder: statistics"
+                + " collection samples, per simple cycle of up to six relationships in the"
+                + " statement's query graphs, a bounded number of start nodes and counts the"
+                + " cycle's matches from them; join order then scales a hash join on several node"
+                + " keys, or an intersect of several builds, by the sampled count of each cycle it"
+                + " closes over the cycle's independence estimate; a sample the memory budget or a"
+                + " limit denies leaves the cycle without a count for that statement; estimates"
+                + " attached to the final plan stay native's; preserves results"),
         implemented(
             "optimizer",
             "NegatedEdgeDensity",
             "LBJ-optimizer-rule-negated-edge-density",
             Set.of(),
-            "opt-in rule, off by default, before JoinOrder: join order estimates a filter"
-                + " NOT(mark) whose mark join's build is one extension without predicates between"
-                + " the join's two key nodes over a node scan as keeping 1 - extensionRate /"
-                + " |neighbour tables| of its input, clamped to [0, 1], instead of native's 0.1;"
-                + " estimates attached to the final plan stay native's; preserves results"),
+            "built-in rule, on by default, switched off by name, before JoinOrder: join order"
+                + " estimates a filter NOT(mark) whose mark join's build is one extension without"
+                + " predicates between the join's two key nodes over a node scan as keeping 1 -"
+                + " extensionRate / |neighbour tables| of its input, clamped to [0, 1], instead of"
+                + " native's 0.1; estimates attached to the final plan stay native's; preserves"
+                + " results"),
         implemented(
             "optimizer",
             "EmptyListCosts",
@@ -514,6 +518,17 @@ public final class OptimizerContracts {
                 + " empty, each share the relationship statistics' active bound nodes over the"
                 + " bound tables' cardinality, multiplied as if independent; cardinalities and"
                 + " attached estimates are unchanged; preserves results"),
+        implemented(
+            "optimizer",
+            "CanonicalJoinOrderTies",
+            "LBJ-optimizer-rule-canonical-join-order-ties",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order breaks ties between plans"
+                + " of equal cost by fewer estimated rows summed over the plan's operators, then by"
+                + " the smaller join encoding, instead of by enumeration order, in subgraph"
+                + " retention, the greedy pass and the final choice, and offers a hash join whose"
+                + " candidate cost equals the subgraph's maximum cost; plan time only; preserves"
+                + " results"),
         implemented(
             "optimizer",
             "GreedyJoinOrderBound",

@@ -125,6 +125,11 @@ plus build costs; `NativeCostModel`), and parts A and B are two cases where it r
   is the no-intersection time (about 269 ms at 8 workers) or better; q3 and q30 keep their plans.
 - The corpus digests; LDBC, LSQB and the rest of SNB/FinBench/custom with each rule on and off.
 
+## Evidence from the benchmark run of 2027-01-02 (ladybug4j 53a9826)
+
+SNB SF1 (`aws-all10-main`, warm), against relate, the best engine on these: c2 582 ms vs 30.7
+(19x), c3 610 vs 9.8 (62x), c4 4,650 vs 52 (89x); native takes 400, 118 and 212.
+
 ## Capabilities
 
 ### Modified Capabilities

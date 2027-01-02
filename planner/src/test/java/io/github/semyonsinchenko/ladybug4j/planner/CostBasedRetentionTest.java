@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +67,31 @@ class CostBasedRetentionTest {
     assertEquals(List.of(cheaper), retained.plans());
     assertEquals(9, retained.cost(0));
     assertEquals(List.of(first, tie, cheaper), model.calls, "one model call per candidate");
+  }
+
+  @Test
+  void aTieOrderKeepsTheSamePlanWhateverTheOfferOrder() {
+    LogicalOperator first = plan(1);
+    LogicalOperator second = plan(2);
+    LogicalOperator dearer = plan(0);
+    // Orders by the filter's literal: plan(1) before plan(2).
+    Comparator<LogicalOperator> byLiteral = Comparator.comparing(LogicalOperator::toString);
+    for (List<LogicalOperator> offers :
+        List.of(List.of(first, second, dearer), List.of(dearer, second, first))) {
+      TableCostModel model = new TableCostModel();
+      model.costs.put(first, 10L);
+      model.costs.put(second, 10L);
+      model.costs.put(dearer, 11L);
+      CostBasedRetention retention = new CostBasedRetention(model, byLiteral);
+      RetainedPlans retained = new RetainedPlans();
+      for (LogicalOperator offer : offers) {
+        assertTrue(retention.offer(retained, candidate(offer, 0b1)));
+      }
+      assertEquals(List.of(first), retained.plans(), offers.toString());
+      assertEquals(10, retained.cost(0));
+      assertSame(byLiteral, retention.tieOrder().orElseThrow());
+    }
+    assertTrue(new CostBasedRetention(new TableCostModel()).tieOrder().isEmpty());
   }
 
   @Test

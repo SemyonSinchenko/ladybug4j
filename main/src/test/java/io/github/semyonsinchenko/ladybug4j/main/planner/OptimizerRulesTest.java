@@ -162,6 +162,7 @@ class OptimizerRulesTest {
             "ClosureSampleEstimates",
             "NegatedEdgeDensity",
             "EmptyListCosts",
+            "CanonicalJoinOrderTies",
             "GreedyJoinOrderBound",
             "UncappedCorrelatedDomains",
             "MaskedCorrelatedDomains",
@@ -203,6 +204,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder"),
@@ -219,6 +221,9 @@ class OptimizerRulesTest {
             "AggregateOptionalMatches",
             "WeightedRecursiveWalks",
             "TopKBoundaryFlatten",
+            "DegreeMomentEstimates",
+            "ClosureSampleEstimates",
+            "NegatedEdgeDensity",
             "MaskedCorrelatedDomains",
             "MaskedClosingBuilds",
             "MergePassThroughMatches",
@@ -279,6 +284,9 @@ class OptimizerRulesTest {
     assertTrue(defaults.remove("AggregateOptionalMatches"));
     assertTrue(defaults.remove("WeightedRecursiveWalks"));
     assertTrue(defaults.remove("TopKBoundaryFlatten"));
+    assertTrue(defaults.remove("DegreeMomentEstimates"));
+    assertTrue(defaults.remove("ClosureSampleEstimates"));
+    assertTrue(defaults.remove("NegatedEdgeDensity"));
     assertTrue(defaults.remove("MaskedCorrelatedDomains"));
     assertTrue(defaults.remove("MaskedClosingBuilds"));
     assertTrue(defaults.remove("MergePassThroughMatches"));
@@ -290,6 +298,9 @@ class OptimizerRulesTest {
         names(OptimizerRules.none().withOptOut("TopKBoundaryFlatten").sequence().steps());
     assertTrue(oneOff.remove("AggregateOptionalMatches"));
     assertTrue(oneOff.remove("WeightedRecursiveWalks"));
+    assertTrue(oneOff.remove("DegreeMomentEstimates"));
+    assertTrue(oneOff.remove("ClosureSampleEstimates"));
+    assertTrue(oneOff.remove("NegatedEdgeDensity"));
     assertTrue(oneOff.remove("MaskedCorrelatedDomains"));
     assertTrue(oneOff.remove("MaskedClosingBuilds"));
     assertTrue(oneOff.remove("MergePassThroughMatches"));
@@ -472,7 +483,8 @@ class OptimizerRulesTest {
             + " BatchFlatMatches, DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
             + " TopKBoundaryFlatten, SpreadFanOut, BatchAndByteJoinCost, SemiMaskedJoinCost,"
             + " NotNullAndInequalityShares, SeedDegreeEstimates, DegreeMomentEstimates,"
-            + " ClosureSampleEstimates, NegatedEdgeDensity, EmptyListCosts, GreedyJoinOrderBound,"
+            + " ClosureSampleEstimates, NegatedEdgeDensity, EmptyListCosts, CanonicalJoinOrderTies,"
+            + " GreedyJoinOrderBound,"
             + " UncappedCorrelatedDomains,"
             + " MaskedCorrelatedDomains, MaskedClosingBuilds, ToOneExtensions, ToOneExtensionCosts,"
             + " MergePassThroughMatches, UnrollShortWalks, CorrelatedKeyMasks, MultiTableRelCounts",
@@ -542,13 +554,15 @@ class OptimizerRulesTest {
     TestRule user =
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
     assertEquals(
-        "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;MaskedCorrelatedDomains;MaskedClosingBuilds;MergePassThroughMatches;UnrollShortWalks;"
-            + "CorrelatedKeyMasks;MultiTableRelCounts",
+        "AggregateOptionalMatches;WeightedRecursiveWalks;TopKBoundaryFlatten;DegreeMomentEstimates;"
+            + "ClosureSampleEstimates;NegatedEdgeDensity;MaskedCorrelatedDomains;MaskedClosingBuilds;"
+            + "MergePassThroughMatches;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
         OptimizerRules.none().identity());
     assertEquals("", OptimizerRules.defaultSequenceOnly().identity());
     assertEquals(
-        "AggregateOptionalMatches;WeightedRecursiveWalks;MaskedCorrelatedDomains;MaskedClosingBuilds;MergePassThroughMatches;UnrollShortWalks;CorrelatedKeyMasks;"
-            + "MultiTableRelCounts",
+        "AggregateOptionalMatches;WeightedRecursiveWalks;DegreeMomentEstimates;"
+            + "ClosureSampleEstimates;NegatedEdgeDensity;MaskedCorrelatedDomains;MaskedClosingBuilds;"
+            + "MergePassThroughMatches;UnrollShortWalks;CorrelatedKeyMasks;MultiTableRelCounts",
         OptimizerRules.none().withOptOut("TopKBoundaryFlatten").identity());
     // Switching a rule on that is on by default changes nothing but the trace origin.
     assertEquals(

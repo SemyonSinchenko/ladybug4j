@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.SemiMaskedNativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.CardinalityEstimator;
@@ -39,7 +38,7 @@ import org.junit.jupiter.api.Timeout;
 class SemiMaskedJoinCostTest {
 
   private static final PassSequence RULE =
-      OptimizerRules.none().withOptIn("SemiMaskedJoinCost").sequence();
+      PlannerFixtures.nativeEstimateRules().withOptIn("SemiMaskedJoinCost").sequence();
 
   private static PlannerStatistics statistics() {
     return new StatisticsBuilder()

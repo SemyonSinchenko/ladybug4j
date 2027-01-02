@@ -115,6 +115,24 @@ class BenchmarkWorkerTest {
     assertTrue(outcome.get("orderStable") instanceof Boolean);
   }
 
+  /**
+   * A query that adaptive re-planning splits after its one-row {@code collect} part: the plan an
+   * execution runs is the re-planned rest, with fewer operators than the statement's plan.
+   */
+  static final String SPLIT =
+      "MATCH (p:Person) WHERE p.ID > 10 WITH collect(p.ID) AS ids"
+          + " UNWIND ids AS i MATCH (q:Person) WHERE q.ID = i RETURN q.firstName";
+
+  @Test
+  void aReplannedExecutionReadsTheProfileOfThePlanItRan() {
+    for (CodegenOptions.Mode mode :
+        List.of(CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER)) {
+      Map<String, Object> outcome = BenchmarkWorker.run(quick(SPLIT, mode), null);
+      assertEquals("ok", outcome.get("status"), mode + ": " + outcome.get("message"));
+      assertTrue(number(outcome.get("rows")) > 0, outcome.toString());
+    }
+  }
+
   @Test
   void memoryFactsCoverTheMeasuredRuns() {
     Map<String, Object> outcome =
