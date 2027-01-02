@@ -39,6 +39,12 @@ on is2 and bi07.
    cap kept, keep the cap there. Change the threshold only with more than two shapes behind it.
 3. Gate on the same cells as 486 plus FinBench tcr (405's corpus), 4 rounds, 1 and 8 workers.
 
+## Evidence from the benchmark run of 2027-01-02 (ladybug4j 53a9826)
+
+SNB SF1 (`aws-all10-main`, warm): ic10 takes 3,820 ms against duckpgq's 17.6 (217x) and
+native's 159.5; ic9 is 11x the best engine. One ic10 pipeline runs single-worker despite expanding
+(draft 545).
+
 ## Capabilities
 
 ### Modified Capabilities

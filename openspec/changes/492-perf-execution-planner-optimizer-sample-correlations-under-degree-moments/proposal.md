@@ -74,6 +74,14 @@ the faster plan.
    `ClosureSampleEstimates`, with a noise cell; then the rule set proposed as default on the full
    LDBC/LSQB/shape corpus on AWS, 4 rounds, 1 and 8 workers.
 
+## Evidence from the benchmark run of 2027-01-02 (ladybug4j 53a9826)
+
+SNB SF1 (`aws-all10-bi`, warm): bi4 takes 650 ms against duckpgq's 41.1 (16x; native 30.9 s),
+and fails over Bolt (draft 543). Its main pipeline starts from one row
+(`TABLE_FUNCTION_CALL`(1) > `UNWIND`(100) > probe(18,383) > aggregate keyed by the list
+`topForums`) and runs on one worker (draft 545); `topForum1.id IN topForums` and the list key are
+also in drafts 424/455. bi13 is 5.6x the best engine, with pipelines at one worker despite expanding.
+
 ## Capabilities
 
 ### Modified Capabilities
