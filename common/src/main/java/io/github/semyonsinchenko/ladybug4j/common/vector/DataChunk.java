@@ -27,35 +27,35 @@ public final class DataChunk implements AutoCloseable {
 
   private final int capacity;
   private final DataChunkState state;
-  private final List<ValueVector> vectors = new ArrayList<>();
+  private final List<ValueVector> vectors;
   private long generation;
   private boolean closed;
   private PoolGuard poolGuard;
 
   private DataChunk(int capacity, DataChunkState state, long generation) {
-    this.capacity = capacity;
-    this.state = state;
-    this.generation = generation;
+    this(capacity, state, generation, new ArrayList<>());
   }
 
+  /** A chunk that takes {@code vectors}, a mutable list no one else keeps, as its own. */
   private DataChunk(
-      int capacity, DataChunkState state, long generation, List<ValueVector> borrowVectors) {
+      int capacity, DataChunkState state, long generation, ArrayList<ValueVector> vectors) {
     this.capacity = capacity;
     this.state = state;
     this.generation = generation;
-    this.vectors.addAll(borrowVectors);
+    this.vectors = vectors;
   }
 
   /**
    * The per-borrow shell the pool hands out at each acquisition: a new chunk object over the slot's
    * shared state and freshly wrapped vector shells, carrying the borrow's immutable expected
    * generation. References saved from an earlier borrow hold the earlier shells and fail every
-   * accessor against the advanced guard.
+   * accessor against the advanced guard. The chunk takes {@code borrowVectors} as its own list, so
+   * a borrow copies no list; the caller must not keep it.
    */
   static DataChunk freshBorrowShell(
       int capacity,
       DataChunkState state,
-      List<ValueVector> borrowVectors,
+      ArrayList<ValueVector> borrowVectors,
       PoolGuard guard,
       long generation) {
     DataChunk chunk = new DataChunk(capacity, state, generation, borrowVectors);

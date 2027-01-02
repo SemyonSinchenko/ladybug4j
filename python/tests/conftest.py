@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import gc
+import sys
+import time
 from pathlib import Path
 
 import _test_classes
@@ -51,6 +54,30 @@ SMOKE_ROWS = [
     (1000182, "Last236"),
     (1000189, "Last352"),
 ]
+
+
+# How long a test waits, before it starts, for the exports earlier tests left to the garbage
+# collector or to a releasing thread, such as a TUI app's result table inside a reference cycle.
+EARLIER_EXPORTS_WAIT_SECONDS = 10.0
+
+
+@pytest.fixture(autouse=True)
+def _earlier_exports_released() -> None:
+    """Lets the exports of earlier tests go before this test starts.
+
+    Leak checks compare the process-wide live-export count exactly; an export of an earlier test
+    released in the middle of a later one would change it. Without a JVM there is nothing to wait for.
+    """
+    jpype = sys.modules.get("jpype")
+    if jpype is None or not jpype.isJVMStarted():
+        return
+    from ladybug4j import _bridge
+
+    deadline = time.monotonic() + EARLIER_EXPORTS_WAIT_SECONDS
+    gc.collect()
+    while _bridge.live_export_count() > 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+        gc.collect()
 
 
 @pytest.fixture(scope="session")

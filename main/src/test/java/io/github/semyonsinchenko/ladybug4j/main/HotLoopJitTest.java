@@ -38,12 +38,15 @@ class HotLoopJitTest {
 
   static final long LOOP_BOUND_BYTES = 16 * 1024;
 
-  private static final String APPEND_ENTRIES =
-      "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::appendEntries";
-  private static final String WRITE_DENSE_RANGES =
-      "io.github.semyonsinchenko.ladybug4j.storage.Column::writeDenseRanges";
   private static final int ROUNDS = 1500;
   private static final int LARGE_ROUNDS = 20;
+
+  /**
+   * How long the guard may repeat its runs until every required method has a C2 version: about 16 s
+   * of rounds reach C2 on an idle host, a loaded host needs more of the same work, and the fork's
+   * timeout still leaves room for it.
+   */
+  private static final long EXTRA_SECONDS = 150;
 
   @Test
   @Timeout(300)
@@ -56,7 +59,8 @@ class HotLoopJitTest {
                 NativeFixtures.benchmarkDatabase().toString(),
                 Integer.toString(ROUNDS),
                 NativeFixtures.path("mid-scale/mid-scale-db").toString(),
-                Integer.toString(LARGE_ROUNDS)),
+                Integer.toString(LARGE_ROUNDS),
+                Long.toString(EXTRA_SECONDS)),
             280);
     assertEquals(0, outcome.exitValue(), outcome.output());
     assertTrue(outcome.output().contains("DONE"), outcome.output());
@@ -80,13 +84,7 @@ class HotLoopJitTest {
         }
       }
     }
-    for (String method :
-        List.of(
-            APPEND_ENTRIES,
-            WRITE_DENSE_RANGES,
-            "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::offerInt64sInArea",
-            "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::countStarsInArea",
-            "io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues::keepLongKeysAtMost")) {
+    for (String method : HotLoopJitGuard.REQUIRED) {
       assertTrue(reachedC2.contains(method), method + " reached C2\n" + outcome.output());
     }
   }

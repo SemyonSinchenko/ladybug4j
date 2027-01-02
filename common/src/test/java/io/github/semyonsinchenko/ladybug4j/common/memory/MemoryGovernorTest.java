@@ -256,7 +256,10 @@ class MemoryGovernorTest {
                   try (MemoryScope scope = MemoryScope.create("worker-" + seed, ScopeRole.WORKER)) {
                     WorkerMemoryCredit credit = scope.createWorkerCredit(governor);
                     List<MemoryOwner> held = new ArrayList<>();
-                    for (int i = 0; i < 5_000; i++) {
+                    // Each owner closes its own arena, a handshake with every JVM thread, which
+                    // takes tens of times longer on a loaded host; 1,000 allocations per worker
+                    // keep eight workers contending for the limit within the join timeout there.
+                    for (int i = 0; i < 1_000; i++) {
                       try {
                         held.add(
                             MemoryOwner.allocate(

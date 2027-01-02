@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ResultStreamRegion;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -288,16 +289,35 @@ class DatabasePageCacheTest {
       expected.add(results);
       // The budget must hold, whatever the consumers' speed, every execution's minimum and its
       // result batches in flight: the two the hand-off of one worker queues, the one the worker
-      // fills, and the one its consumer holds. A slower consumer than that would otherwise leave
+      // fills, and the one its consumer holds. Each result stream also keeps the bytes of batches
+      // its consumer already closed reserved until they reach the stream's retention cap (a
+      // quarter of the query limit, here the budget) plus one region chunk, so three streams may
+      // keep most of a budget sized without them. A slower consumer than that would otherwise leave
       // the page cache no block for its pins, and the scan would fail with the memory-limit
-      // diagnostic. Four blocks remain for the pins. The page cache is kept small by evicting it
-      // between rounds below, not by squeezing the budget, which would make the outcome depend
-      // on how fast each consumer drains its stream.
-      long demand =
+      // diagnostic, because an evictable pool is denied at once rather than waiting. Four blocks
+      // remain for the pins. With the cap at a quarter of the budget, the budget that holds the
+      // rest plus every stream's cap is four times the rest. The page cache is kept small by
+      // evicting it between rounds below, not by squeezing the budget, which would make the
+      // outcome depend on how fast each consumer drains its stream.
+      long rest =
           derived
-              + connectionsPerDatabase * (Limits.WORKER_CREDIT_CHUNK_BYTES + 4 * largestBatch)
+              + connectionsPerDatabase
+                  * (Limits.WORKER_CREDIT_CHUNK_BYTES
+                      + 4 * largestBatch
+                      + ResultStreamRegion.Settings.DEFAULT_CHUNK_BYTES)
               + 4 * PAGE_CACHE_BLOCK_BYTES;
-      budgets.add(Math.max(9 * MIB / 2, demand));
+      long budget = Math.max(9 * MIB / 2, 4 * rest);
+      long retained =
+          connectionsPerDatabase
+              * (ResultStreamRegion.Settings.defaults(budget).retentionCapBytes()
+                  + ResultStreamRegion.Settings.DEFAULT_CHUNK_BYTES);
+      assertTrue(
+          budget
+              >= rest
+                  - connectionsPerDatabase * ResultStreamRegion.Settings.DEFAULT_CHUNK_BYTES
+                  + retained,
+          "budget " + budget + " holds " + rest + " and the streams' retained " + retained);
+      budgets.add(budget);
     }
     ExecutorService executor =
         Executors.newFixedThreadPool(fixtures.size() * connectionsPerDatabase);
