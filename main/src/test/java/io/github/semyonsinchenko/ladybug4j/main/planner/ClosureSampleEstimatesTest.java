@@ -194,7 +194,8 @@ class ClosureSampleEstimatesTest {
         ruled.trace().toString().contains("scale joins closing cycles by sampled cycle counts"),
         ruled.trace().toString());
     assertTrue(OptimizerRules.none().withOptIn("ClosureSampleEstimates").readsCycleCounts());
-    assertTrue(!OptimizerRules.none().readsCycleCounts(), "off by default");
+    assertTrue(OptimizerRules.none().readsCycleCounts(), "on by default");
+    assertTrue(!OptimizerRules.defaultSequenceOnly().readsCycleCounts());
   }
 
   @Test

@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CycleShape;
 import io.github.semyonsinchenko.ladybug4j.optimizer.estimate.PlannerStatistics;
@@ -67,6 +68,7 @@ import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * Translates native storage statistics into the optimizer's {@link PlannerStatistics}, the one
@@ -117,12 +119,15 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
   private final boolean cycleCounts;
   private final ReentrantLock lock = new ReentrantLock();
   private final Duration lockWait;
+  // Written by close; read by collect under the lock.
+  private volatile boolean closed;
   private final Runnable afterCollectionReads;
   private int nodePasses;
   private int directionPasses;
   private int momentPasses;
   private int cyclePasses;
   private int seedPasses;
+  private int deniedPasses;
 
   /**
    * A collector over open storage handles; {@code nodeTables} must have their index store attached,
@@ -362,7 +367,7 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
     }
     lock();
     try {
-      if (scope.isClosed()) {
+      if (closed || scope.isClosed()) {
         throw new CancellationException(
             "planner statistics scope " + scope.name() + " closed before collection");
       }
@@ -402,7 +407,10 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
           DegreeMoments stats = momentCache.get(entry.getKey());
           if (stats == null) {
             file.requireNotStale();
-            stats = moments(entry.getKey(), entry.getValue().cardinality());
+            stats = deniable(() -> moments(entry.getKey(), entry.getValue().cardinality()));
+            if (stats == null) {
+              continue;
+            }
             newMoments.put(entry.getKey(), stats);
           }
           moments.put(entry.getKey(), stats);
@@ -416,15 +424,20 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
           file.requireNotStale();
           cyclePasses++;
           OptionalDouble sampled =
-              CycleSampler.count(
-                  shape,
-                  relGroups,
-                  nodes,
-                  groups,
-                  mix(snapshotId ^ shape.key().hashCode()),
-                  file.acquireReadSnapshot(),
-                  governor,
-                  scope);
+              deniable(
+                  () ->
+                      CycleSampler.count(
+                          shape,
+                          relGroups,
+                          nodes,
+                          groups,
+                          mix(snapshotId ^ shape.key().hashCode()),
+                          file.acquireReadSnapshot(),
+                          governor,
+                          scope));
+          if (sampled == null) {
+            continue;
+          }
           // An unsampled shape is cached as absent, so it is not tried again.
           count = sampled.isPresent() ? sampled.getAsDouble() : null;
           newCycles.put(shape.key(), count);
@@ -451,14 +464,19 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
           file.requireNotStale();
           seedPasses++;
           sampled =
-              SeedDegreeSampler.sample(
-                  candidate.key(),
-                  nodeTables.get(candidate.tableId()),
-                  candidate.equalities(),
-                  seedSources(candidate.tableId()),
-                  file.acquireReadSnapshot(),
-                  governor,
-                  scope);
+              deniable(
+                  () ->
+                      SeedDegreeSampler.sample(
+                          candidate.key(),
+                          nodeTables.get(candidate.tableId()),
+                          candidate.equalities(),
+                          seedSources(candidate.tableId()),
+                          file.acquireReadSnapshot(),
+                          governor,
+                          scope));
+          if (sampled == null) {
+            continue;
+          }
           newSeeds.put(candidate.key(), sampled);
         }
         // The cache is keyed by values, the statistics by the pattern node reading them.
@@ -539,6 +557,16 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
     lock();
     try {
       return seedPasses;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** Degree-moment, cycle and seed passes denied by memory, for tests. */
+  int deniedPasses() {
+    lock();
+    try {
+      return deniedPasses;
     } finally {
       lock.unlock();
     }
@@ -653,6 +681,41 @@ public final class PlannerStatisticsCollector implements StatisticsProvider {
       return nodeCache.size() + relCache.size();
     } finally {
       lock.unlock();
+    }
+  }
+
+  /**
+   * Makes every later collection fail as cancelled and waits, at most the lock wait, for a running
+   * one to end, so it releases the buffers it leased from the owner's scope before the owner closes
+   * that scope and the file. A collection still running after the wait is left to fail on the
+   * closed file; its leases are then reported by the scope's close.
+   */
+  void close() {
+    closed = true;
+    boolean acquired = false;
+    try {
+      acquired = lock.tryLock(lockWait.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    } finally {
+      if (acquired) {
+        lock.unlock();
+      }
+    }
+  }
+
+  /**
+   * The statistic {@code pass} computes, or {@code null} when the memory budget or a governor limit
+   * denies the pass: degree moments, cycle samples and seed samples only refine estimates, so a
+   * statement is planned without the denied one, as if it were missing, and the next collection
+   * computes it again.
+   */
+  private <T> T deniable(Supplier<T> pass) {
+    try {
+      return pass.get();
+    } catch (MemoryLimitExceededException denied) {
+      deniedPasses++;
+      return null;
     }
   }
 

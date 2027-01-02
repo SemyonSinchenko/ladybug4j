@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.bound.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
@@ -17,6 +18,18 @@ import java.nio.file.Files;
 final class PlannerFixtures {
 
   private PlannerFixtures() {}
+
+  /**
+   * The default rules without the join-order estimate rules that are on by default ({@code
+   * DegreeMomentEstimates}, {@code ClosureSampleEstimates} and {@code NegatedEdgeDensity}), so a
+   * test isolates the plan change of the one rule it switches on.
+   */
+  static OptimizerRules nativeEstimateRules() {
+    return OptimizerRules.none()
+        .withOptOut("DegreeMomentEstimates")
+        .withOptOut("ClosureSampleEstimates")
+        .withOptOut("NegatedEdgeDensity");
+  }
 
   static String benchmarkQuery(int number) {
     try {

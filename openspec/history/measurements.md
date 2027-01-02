@@ -3684,3 +3684,46 @@ Attribution of the other cases on the same host, types-medium, 8 workers, 2 fork
 Warm loops per mode, LDBC SF1, µs per execution: q27 1 worker interpreted 790-847, eager 903-974, adaptive
 762-805; q16 362-440, 380-463, 357-424; q28 1 worker 152-172, 162-175, 179-197; q28 2 workers 140-144,
 155-179, 159-177.
+### 486 — masked and uncapped correlated domains on the corpus (2027-01-02)
+
+AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPUs), Temurin JDK 25.0.4.1, C1E and C6 off, matrix plan
+of 18 cells, 4 rounds interleaved, one fork per cell and round (warm-up 10-20 s, at least 10 runs,
+measure 3-15 s), interpreted mode. Value: the median over rounds of each fork's median time (ms);
+the other columns are ratios to it. Data: the benchmark project's SNB queries
+(SemyonSinchenko/ladybug4j-benchmark, `*.ladybug.cypher`) on SF1 data loaded with the v0.22.1 CLI
+into the benchmark project's schema (multi-pair `HAS_CREATOR`, `REPLY_OF`, `LIKES`, `HAS_TAG`,
+`IS_LOCATED_IN`, `IS_PART_OF`). ic5 from a non-hub person (ic5m; the hub takes 35 s), ic1 and
+ic14 with list columns wrapped in `size()` (the runner's checksum does not take lists); LSQB q7
+SF1 and the shape bi07 on LDBC SF1. Checksums equal in every cell.
+
+Queries whose plans the rule changes, rule on (default), off and uncapped; native at 8 workers:
+
+| query | default 8w ms | noise | off | uncapped | native | default 1w ms | noise | off | uncapped |
+|---|---|---|---|---|---|---|---|---|---|
+| bi11 | 81.4 | 0.99 | 2.78 | 0.99 | 0.87 | 337.8 | 1.00 | 1.70 | 1.00 |
+| ic1 | 21.8 | 1.00 | 1.14 | 0.69 | 5.20 | 39.9 | 0.98 | 1.33 | 0.39 |
+| ic5m | 6,630.9 | 1.00 | 0.99 | 0.87 | 0.09 | 30,372.0 | 1.00 | 1.04 | 0.88 |
+| ic7 | 210.6 | 0.98 | 3.83 | 0.99 | 3.09 | 891.2 | 1.00 | 5.21 | 0.99 |
+| ic11 | 5.0 | 0.98 | 1.12 | 0.97 | 2.86 | 6.8 | 0.98 | 1.35 | 1.00 |
+| geomean | | 0.991 | 1.684 | 0.892 | 1.279 | | 0.994 | 1.754 | 0.805 |
+
+Queries whose plans only uncapped changes, 8 workers:
+
+| query | default ms | noise | uncapped |
+|---|---|---|---|
+| bi13 | 325.2 | 1.00 | 1.01 |
+| bi14 | 1,209.1 | 1.01 | 0.79 |
+| bi16 | 8.9 | 1.01 | 1.09 |
+| bi2 | 48.6 | 1.01 | 0.94 |
+| bi4 | 458.4 | 1.01 | 0.98 |
+| bi5 | 42.0 | 0.99 | 2.49 |
+| bi6 | 5,464.8 | 1.01 | 1.00 |
+| bi8 | 186.0 | 1.00 | 1.13 |
+| ic10 | 3,677.0 | 0.99 | 0.03 |
+| ic14 | 279.4 | 1.02 | 0.17 |
+| ic3 | 477.4 | 0.99 | 1.02 |
+| ic6 | 748.2 | 0.98 | 1.00 |
+| ic9 | 622.6 | 1.01 | 0.83 |
+| is2 | 5.1 | 1.00 | 14.15 |
+| lsqb-q7 | 1,329.3 | 0.99 | 1.06 |
+| shape bi07 | 12.0 | 1.00 | 6.60 |

@@ -780,7 +780,7 @@ final class BenchmarkWorker {
   private void keepProfile(QueryResult result, String run) {
     Map<String, Object> entry = new LinkedHashMap<>();
     entry.put("run", run);
-    entry.put("profile", result.profile().render(statement.plan()));
+    entry.put("profile", result.profile().render(result.plan()));
     profiles.add(entry);
   }
 
@@ -825,6 +825,8 @@ final class BenchmarkWorker {
     if (!result.awaitProductionEnded(Duration.ofSeconds(30).toNanos())) {
       throw new IllegalStateException("production did not end after the result was drained");
     }
+    // The profile indexes the operators of the plan the execution ran, which after adaptive
+    // re-planning is not the statement's plan.
     QueryProfile profile = result.profile();
     QueryProfile.ExecutionMemory memory = profile.executionMemory();
     if (memory != null) {
@@ -836,7 +838,7 @@ final class BenchmarkWorker {
       phase.spilledRuns += profile.total(QueryProfile.Metric.SPILLED_RUNS);
       phase.spillReadBackBytes += profile.total(QueryProfile.Metric.SPILL_READ_BACK_BYTES);
       long passes = 0;
-      for (int operator = 0; operator < statement.plan().operatorCount(); operator++) {
+      for (int operator = 0; operator < result.plan().operatorCount(); operator++) {
         passes = Math.max(passes, profile.get(QueryProfile.Metric.SPILL_PROBE_PASSES, operator));
       }
       phase.probePasses += passes;
@@ -854,7 +856,7 @@ final class BenchmarkWorker {
     }
     phase.generatedRegions = new ArrayList<>();
     phase.fallbackRegions = new ArrayList<>();
-    for (int operator = 0; operator < statement.plan().operatorCount(); operator++) {
+    for (int operator = 0; operator < result.plan().operatorCount(); operator++) {
       String status = profile.codegenStatus(operator);
       if (status == null || status.equals("NOT_COMPILED")) {
         continue;

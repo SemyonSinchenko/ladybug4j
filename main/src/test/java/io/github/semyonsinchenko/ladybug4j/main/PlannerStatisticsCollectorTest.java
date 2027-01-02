@@ -51,6 +51,7 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -181,6 +182,47 @@ class PlannerStatisticsCollectorTest {
     assertEquals(one, collector.collect(second));
     assertEquals(1, collector.momentPasses(), "the second statement reuses Person's moments");
     assertEquals(baselineBytes, governor.outstandingBytes(), "nothing stays reserved");
+  }
+
+  /**
+   * A degree-moment pass the governor denies leaves the table without moments for that statement,
+   * as if they were missing, instead of failing it; nothing of it is cached, so the next collection
+   * with memory free computes them.
+   */
+  @Test
+  void aDeniedMomentPassPlansWithoutMomentsAndIsRetried() {
+    // No relationship is bound, so the moment pass over Person's knows headers is the only reader
+    // that allocates.
+    BoundStatement statement = database.bind("MATCH (a:Person) RETURN a.firstName");
+    PlannerStatisticsCollector collector =
+        new PlannerStatisticsCollector(
+            database.file,
+            database.snapshot.catalog(),
+            database.metadata,
+            database.nodeTables,
+            database.relGroups,
+            database.collector.snapshotId(),
+            governor,
+            scope,
+            true,
+            false);
+    long baselineBytes = governor.outstandingBytes();
+    long hog = governor.limitBytes() - governor.outstandingBytes() - 1;
+    governor.reserve(hog);
+    PlannerStatistics denied;
+    try {
+      denied = collector.collect(statement);
+    } finally {
+      governor.abandonReservation(hog);
+    }
+    long person = table("Person").oid().value();
+    assertEquals(Map.of(), denied.degreeMoments());
+    assertTrue(denied.nodeTables().containsKey(person), "the other statistics are collected");
+    assertEquals(1, collector.deniedPasses());
+    assertEquals(baselineBytes, governor.outstandingBytes(), "the denied pass released its bytes");
+    PlannerStatistics retried = collector.collect(statement);
+    assertEquals(List.of(person), List.copyOf(retried.degreeMoments().keySet()));
+    assertEquals(1, collector.deniedPasses());
   }
 
   @Test
@@ -331,6 +373,52 @@ class PlannerStatisticsCollectorTest {
     assertEquals(0, collector.cachedTables());
     collector.collect(database.bind("MATCH (a:Person) RETURN a.ID"));
     assertEquals(1, collector.cachedTables());
+  }
+
+  /**
+   * Closing the collector waits for a running collection, so its leases end before the owner closes
+   * the scope they come from, and every later collection fails as cancelled.
+   */
+  @Test
+  @Timeout(60)
+  void closeWaitsForARunningCollectionAndCancelsLaterOnes() throws InterruptedException {
+    PlannerStatisticsCollector collector =
+        new PlannerStatisticsCollector(
+            database.file,
+            database.snapshot.catalog(),
+            database.metadata,
+            database.nodeTables,
+            database.relGroups,
+            database.collector.snapshotId(),
+            governor,
+            scope,
+            Duration.ofSeconds(30));
+    CountDownLatch held = new CountDownLatch(1);
+    AtomicBoolean released = new AtomicBoolean();
+    Thread holder =
+        new Thread(
+            () -> {
+              collector.collectionLock().lock();
+              try {
+                held.countDown();
+                Thread.sleep(200);
+                released.set(true);
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+              } finally {
+                collector.collectionLock().unlock();
+              }
+            },
+            "statistics-collection");
+    holder.start();
+    assertTrue(held.await(10, TimeUnit.SECONDS), "the collection took the lock");
+    collector.close();
+    assertTrue(released.get(), "close returned only after the running collection ended");
+    holder.join(10_000);
+    assertFalse(holder.isAlive());
+    BoundStatement statement = database.bind("MATCH (a:Person) RETURN a.ID");
+    assertThrows(CancellationException.class, () -> collector.collect(statement));
+    assertEquals(0, collector.cachedTables());
   }
 
   @Test

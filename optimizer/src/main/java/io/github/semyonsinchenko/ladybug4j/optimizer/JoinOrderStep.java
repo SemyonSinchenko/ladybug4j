@@ -125,6 +125,12 @@ final class JoinOrderStep implements OptimizerRule {
    */
   private final boolean emptyLists;
 
+  /**
+   * Whether cost ties are broken by {@link CanonicalTieOrder} instead of enumeration order ({@link
+   * CanonicalJoinOrderTies}).
+   */
+  private final boolean canonicalTies;
+
   JoinOrderStep() {
     this(
         false,
@@ -137,6 +143,7 @@ final class JoinOrderStep implements OptimizerRule {
         false,
         false,
         CorrelatedDomains.CAPPED,
+        false,
         false,
         false,
         false,
@@ -157,7 +164,8 @@ final class JoinOrderStep implements OptimizerRule {
       boolean maskedClosingBuilds,
       boolean toOneExtensions,
       boolean negatedEdges,
-      boolean emptyLists) {
+      boolean emptyLists,
+      boolean canonicalTies) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
     this.batchesAndBytes = batchesAndBytes;
@@ -172,6 +180,7 @@ final class JoinOrderStep implements OptimizerRule {
     this.toOneExtensions = toOneExtensions;
     this.negatedEdges = negatedEdges;
     this.emptyLists = emptyLists;
+    this.canonicalTies = canonicalTies;
   }
 
   /** This step with the subplan trace on. */
@@ -190,7 +199,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
@@ -209,7 +219,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
@@ -228,7 +239,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step crediting semi-masked probes in native's costs, for {@link SemiMaskedJoinCost}. */
@@ -247,7 +259,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /**
@@ -269,7 +282,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /**
@@ -290,7 +304,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step estimating with degree moments, for {@link DegreeMomentEstimates}. */
@@ -309,7 +324,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step estimating with sampled cycle counts, for {@link ClosureSampleEstimates}. */
@@ -328,7 +344,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step bounding enumeration by a greedy plan's cost, for {@link GreedyJoinOrderBound}. */
@@ -347,7 +364,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /**
@@ -369,7 +387,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step counting masked closing builds at their share, for {@link MaskedClosingBuilds}. */
@@ -388,7 +407,8 @@ final class JoinOrderStep implements OptimizerRule {
         true,
         toOneExtensions,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step costing to-one extensions by their output, for {@link ToOneExtensionCosts}. */
@@ -407,7 +427,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         true,
         negatedEdges,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step estimating negated edges by their pair density, for {@link NegatedEdgeDensity}. */
@@ -426,7 +447,8 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         true,
-        emptyLists);
+        emptyLists,
+        canonicalTies);
   }
 
   /** This step costing extensions by their live input rows, for {@link EmptyListCosts}. */
@@ -445,6 +467,27 @@ final class JoinOrderStep implements OptimizerRule {
         maskedClosingBuilds,
         toOneExtensions,
         negatedEdges,
+        true,
+        canonicalTies);
+  }
+
+  /** This step breaking cost ties canonically, for {@link CanonicalJoinOrderTies}. */
+  JoinOrderStep withCanonicalTies() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts,
+        greedyBound,
+        correlatedDomains,
+        maskedClosingBuilds,
+        toOneExtensions,
+        negatedEdges,
+        emptyLists,
         true);
   }
 
@@ -541,7 +584,7 @@ final class JoinOrderStep implements OptimizerRule {
             model,
             reference,
             JoinOrderEnumerator.enumerateClause(
-                planning, clause, new CostBasedRetention(model), model, withheldNames, bounded),
+                planning, clause, retention(model), model, withheldNames, bounded),
             chosen,
             withheld);
       }
@@ -550,13 +593,17 @@ final class JoinOrderStep implements OptimizerRule {
           context,
           model,
           reference,
-          JoinOrderEnumerator.enumerate(
-              planning, new CostBasedRetention(model), model, withheldNames, bounded),
+          JoinOrderEnumerator.enumerate(planning, retention(model), model, withheldNames, bounded),
           chosen,
           withheld);
     }
     LogicalPlan assembled = Planner.assemble(planning, chosen);
     return assembled.root().equals(root) ? root : assembled.root();
+  }
+
+  /** Cost-based retention under {@code model}, breaking ties canonically when asked to. */
+  private CostBasedRetention retention(JoinOrderCostModel model) {
+    return new CostBasedRetention(model, canonicalTies ? new CanonicalTieOrder(model) : null);
   }
 
   /**
@@ -688,7 +735,7 @@ final class JoinOrderStep implements OptimizerRule {
         });
     List<EnumeratedPlans> enumerated =
         JoinOrderEnumerator.enumerateClause(
-            planning, clause, new CostBasedRetention(model), model, withheldNames, bounded);
+            planning, clause, retention(model), model, withheldNames, bounded);
     choose(silent, model, reference, enumerated, trialChosen, new LinkedHashMap<>(withheld));
     LogicalOperator plan = Planner.clausePlan(planning, trialChosen, clause);
     plan = new PlannerSipProhibitions().apply(plan, silent);
@@ -790,11 +837,15 @@ final class JoinOrderStep implements OptimizerRule {
       if (traceSubplans) {
         traceSubplans(context, model, graph, plans);
       }
+      CanonicalTieOrder ties = canonicalTies ? new CanonicalTieOrder(model) : null;
       int best = 0;
       long bestCost = model.cost(plans.plans().getFirst());
       for (int i = 1; i < plans.plans().size(); i++) {
         long cost = model.cost(plans.plans().get(i));
-        if (cost < bestCost) {
+        if (cost < bestCost
+            || (ties != null
+                && cost == bestCost
+                && ties.compare(plans.plans().get(i), plans.plans().get(best)) < 0)) {
           best = i;
           bestCost = cost;
         }

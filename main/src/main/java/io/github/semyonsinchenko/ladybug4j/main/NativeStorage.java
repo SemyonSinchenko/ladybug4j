@@ -212,6 +212,8 @@ final class NativeStorage implements StorageHandle, StatisticsProvider {
       return;
     }
     closed = true;
+    // A collection reads the file and leases from the database scope: it ends before either closes.
+    statistics.close();
     RuntimeException failure = Closing.record(indexes, null);
     failure = Closing.record(pageCache, failure);
     failure = Closing.record(file, failure);

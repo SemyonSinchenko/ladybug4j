@@ -2,7 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperatorType;
+import java.util.Comparator;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Decides which plans the join-order enumerator keeps for one subgraph, the role of native {@code
@@ -48,5 +50,14 @@ public interface SubgraphPlanRetention {
    */
   default boolean seedsReferencePlan() {
     return true;
+  }
+
+  /**
+   * The order that breaks cost ties, or empty when ties keep the first offered plan (native). With
+   * an order, the enumerator also offers a hash join whose candidate cost equals the subgraph's
+   * maximum cost, and its greedy pass keeps the first subgraph by cost, then by this order.
+   */
+  default Optional<Comparator<LogicalOperator>> tieOrder() {
+    return Optional.empty();
   }
 }
