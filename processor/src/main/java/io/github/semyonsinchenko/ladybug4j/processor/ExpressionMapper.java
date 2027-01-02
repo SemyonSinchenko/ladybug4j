@@ -111,11 +111,26 @@ public final class ExpressionMapper {
    */
   private static ExpressionDescription nodeValue(
       BoundExpression.NodeExpression node, Function<String, Optional<DataPos>> inputs) {
-    List<ExpressionDescription> children = new ArrayList<>(node.properties().size() + 2);
+    List<LogicalType.StructField> fields =
+        ((LogicalType.StructTypeInfo) node.type().extraTypeInfo()).fields();
+    List<ExpressionDescription> children = new ArrayList<>(fields.size());
     children.add(map(node.internalId(), inputs));
     children.add(map(node.label(), inputs));
-    for (PropertyExpression property : node.properties()) {
-      children.add(map(property, inputs));
+    // The value's fields after _ID and _LABEL; a collected node narrowed to the fields the query
+    // reads carries null in the others.
+    for (int f = 2; f < fields.size(); f++) {
+      LogicalType.StructField field = fields.get(f);
+      PropertyExpression carried = null;
+      for (PropertyExpression property : node.properties()) {
+        if (property.propertyName().equals(field.name())) {
+          carried = property;
+          break;
+        }
+      }
+      children.add(
+          carried != null
+              ? map(carried, inputs)
+              : new ExpressionDescription.Literal(field.type(), null, sourceOf(node)));
     }
     return pattern(node, children);
   }

@@ -204,8 +204,8 @@ public final class Connection implements AutoCloseable {
     String zone = timeZone;
     PlanCache cache = database.planCache();
     try {
-      PreparedStatement.Planned cached =
-          cache.planned(query, ParameterSignature.of(parsed.parameterNames(), values), zone);
+      ParameterSignature signature = ParameterSignature.of(parsed.parameterNames(), values);
+      PreparedStatement.Planned cached = cache.planned(query, signature, zone);
       PlannerStatistics collected = null;
       if (cached != null) {
         phases.begin(PreparePhaseEvent.Phase.STATISTICS);
@@ -217,6 +217,7 @@ public final class Connection implements AutoCloseable {
           return cached;
         }
       }
+      boolean statisticsChanged = collected != null;
       phases.begin(PreparePhaseEvent.Phase.BIND);
       BoundStatement bound;
       // List constants fold through the execution engine under a child of the database budget.
@@ -273,7 +274,7 @@ public final class Connection implements AutoCloseable {
               bound,
               statistics,
               database.options().adaptivePlans() ? AdaptivePlans.split(parsed, bound) : null);
-      cache.countPlanning();
+      cache.countMiss(query, statisticsChanged);
       cache.putPlanned(query, parsed, planned);
       return planned;
     } catch (CancellationException cancelled) {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.bound.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
@@ -19,6 +20,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
@@ -31,9 +34,10 @@ import org.junit.jupiter.api.Timeout;
 /**
  * The rule {@code MaskedClosingBuilds}, on by default (optimizer rules spec "Masked closing builds
  * rule"): native's costs with the build of a two-key closing join that probe-to-build masks would
- * filter counted at the share its probe names, plus the probe's flat key tuples; the same credit in
- * the hash-join gate; native's costs for a probe that reads an earlier query part and for joins on
- * one key; a plan the rule changes; and equal rows with the rule on and off.
+ * filter counted at the share its probe names, plus the probe's flat key tuples; masked
+ * intersection builds credited alike; the same credit in the hash-join gate; native's costs for a
+ * probe that reads an earlier query part and for joins on one key; a plan the rule changes; and
+ * equal rows with the rule on and off.
  */
 @Timeout(300)
 class MaskedClosingBuildsTest {
@@ -104,6 +108,43 @@ class MaskedClosingBuildsTest {
   }
 
   @Test
+  void maskedIntersectionBuildsCountTheShareTheirProbeNames() {
+    BoundStatement statement = PlannerFixtures.bind(TAG_CYCLE);
+    Intersect intersect =
+        (Intersect)
+            BatchByteCostModelTest.enumerated(
+                statement, "I(q._ID){E(t)Filter()S(p)}{E(q)S(p)}{E(q)S(t)}");
+    CardinalityEstimator estimator = planning(statement);
+    LogicalOperator probe = unflattened(intersect.probe());
+    PropertyExpression p =
+        ((ScanNodeTable) rootScan(intersect.builds().get(0))).node().internalId();
+    PropertyExpression t =
+        ((ScanNodeTable) rootScan(intersect.builds().get(1))).node().internalId();
+    // The filtered probe names 25 of the 1000 persons p and 50 of the 300 tags t. The build from p
+    // scans the persons and extends them along 5000 knows edges; the build from t scans the tags
+    // and extends them along 2000 interests. Intersection builds carry no build penalty.
+    assertEquals(25, estimator.joinKeyTuples(probe, List.of(p)));
+    assertEquals(50, estimator.joinKeyTuples(probe, List.of(t)));
+    assertEquals(6000, estimator.cost(intersect.builds().get(0)));
+    assertEquals(2300, estimator.cost(intersect.builds().get(1)));
+    long nativeCost = new NativeCostModel(estimator).cost(intersect);
+    assertEquals(8425, nativeCost);
+    // Each build keeps the share its key's domain is named by, and the accumulated probe is paid
+    // once: its 50 key tuples.
+    double credit = (1 - 25 / 1000.0) * 6000 + (1 - 50 / 300.0) * 2300 - 50;
+    assertEquals(
+        Math.round(nativeCost - credit), new NativeCostModel(estimator, true).cost(intersect));
+  }
+
+  private static LogicalOperator rootScan(LogicalOperator plan) {
+    LogicalOperator current = plan;
+    while (current instanceof Flatten || current instanceof LogicalOperator.Extend) {
+      current = current.children().getFirst();
+    }
+    return current;
+  }
+
+  @Test
   void theHashJoinGateReadsTheSameCredit() {
     BoundStatement statement = PlannerFixtures.bind(TAG_CYCLE);
     HashJoin join =
@@ -163,7 +204,9 @@ class MaskedClosingBuildsTest {
     OptimizedPlan off =
         Optimizer.optimize(statement, Optional.of(statistics()), TestStatistics.SNAPSHOT, OFF);
     assertEquals("HJ(p._ID,t._ID){E(p)S(t)}{E(t)E(q)Filter()S(p)}", off.plan().encodeJoin());
-    assertEquals("HJ(p._ID,t._ID){E(t)E(q)Filter()S(p)}{E(p)S(t)}", on.plan().encodeJoin());
+    // Both closings are credited: the masked intersection from the selective side beats the masked
+    // closing join.
+    assertEquals("I(q._ID){E(t)Filter()S(p)}{E(q)S(p)}{E(q)S(t)}", on.plan().encodeJoin());
     assertTrue(
         on.trace()
             .toString()

@@ -119,7 +119,9 @@ public final class MainContracts {
               + " all connections; a hit is used only when planner statistics re-collected for"
               + " its bound statement equal those it was optimized with, so a changed index"
               + " access mode plans again; plans whose SKIP or LIMIT read a parameter and failed"
-              + " preparations are not cached; emptied when the database closes");
+              + " preparations are not cached; emptied when the database closes; hits and"
+              + " plannings are counted by miss reason (new text, new signature, changed"
+              + " statistics, value-dependent plan) and reported by Database.planCacheStatus()");
 
   /** Whether a database builds temporal adjacencies. */
   public static final SupportEntry TEMPORAL_ADJACENCY_OPTIONS =

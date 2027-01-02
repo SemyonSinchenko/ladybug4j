@@ -497,6 +497,14 @@ public final class Database implements AutoCloseable {
   }
 
   /** The plans of this database by query text, shared by its connections. */
+  /**
+   * A snapshot of this database's plan cache: the cached texts, hits, and plannings by the reason
+   * they missed, counted since the database opened.
+   */
+  public PlanCacheStatus planCacheStatus() {
+    return planCache.status();
+  }
+
   PlanCache planCache() {
     return planCache;
   }

@@ -142,6 +142,34 @@ class PlanCacheTest {
   }
 
   @Test
+  void theStatusCountsHitsAndMissesByReason() {
+    try (Database database = open(DatabaseOptions.DEFAULT_PLAN_CACHE_ENTRIES);
+        Connection connection = database.connect()) {
+      PlanCacheStatus before = database.planCacheStatus();
+      String echo = "RETURN $x";
+      connection.prepare(echo, QueryParameters.empty().withInt64("x", 1));
+      connection.prepare(echo, QueryParameters.empty().withInt64("x", 2));
+      connection.prepare(echo, QueryParameters.empty().withString("x", "a"));
+      String limited = "MATCH (p:Person) RETURN p.ID LIMIT $n";
+      connection.prepare(limited, QueryParameters.empty().withInt64("n", 1));
+      connection.prepare(limited, QueryParameters.empty().withInt64("n", 2));
+      PlanCacheStatus after = database.planCacheStatus();
+      assertEquals(before.hits() + 1, after.hits(), "the second INT64 echo");
+      assertEquals(
+          before.newTextMisses() + 2, after.newTextMisses(), "the first echo and first LIMIT");
+      assertEquals(before.newSignatureMisses() + 1, after.newSignatureMisses(), "the STRING echo");
+      assertEquals(
+          before.valueDependentMisses() + 1,
+          after.valueDependentMisses(),
+          "the second LIMIT: its plan reads the parameter value");
+      assertEquals(before.statisticsMisses(), after.statisticsMisses());
+      assertEquals(before.plannings() + 4, after.plannings());
+      assertEquals(database.planCache().plannings(), after.plannings());
+      assertEquals(before.texts() + 2, after.texts());
+    }
+  }
+
+  @Test
   void aNegativeBoundIsRejected() {
     assertThrows(
         IllegalArgumentException.class, () -> DatabaseOptions.defaults().withPlanCacheEntries(-1));
@@ -216,6 +244,9 @@ class PlanCacheTest {
       }
       if (beforeBackOff) {
         assertEquals(beforeRetry + 1, cache.plannings(), "the retried rebuild changed the mode");
+        assertTrue(
+            database.planCacheStatus().statisticsMisses() >= 2,
+            "both mode changes missed on statistics");
       }
       long afterRetry = cache.plannings();
       rows(connection.query(query));

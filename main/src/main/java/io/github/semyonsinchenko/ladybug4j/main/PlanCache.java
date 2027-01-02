@@ -27,7 +27,10 @@ final class PlanCache {
   private final int capacity;
   private final LinkedHashMap<String, Cached> entries;
   private long hits;
-  private long plannings;
+  private long newTextMisses;
+  private long newSignatureMisses;
+  private long statisticsMisses;
+  private long valueDependentMisses;
 
   PlanCache(int capacity) {
     if (capacity < 0) {
@@ -46,6 +49,9 @@ final class PlanCache {
   private static final class Cached {
     final RegularQuery parsed;
     final List<PreparedStatement.Planned> forms = new ArrayList<>(1);
+
+    /** Whether a preparation of this text planned a value-dependent form, which is not cached. */
+    boolean valueDependent;
 
     Cached(RegularQuery parsed) {
       this.parsed = parsed;
@@ -88,10 +94,16 @@ final class PlanCache {
    */
   synchronized void putPlanned(
       String text, RegularQuery parsed, PreparedStatement.Planned planned) {
-    if (capacity == 0 || planned.valueDependent()) {
+    if (capacity == 0) {
       return;
     }
     Cached entry = entries.get(text);
+    if (planned.valueDependent()) {
+      if (entry != null) {
+        entry.valueDependent = true;
+      }
+      return;
+    }
     if (entry == null) {
       entry = new Cached(parsed);
       entries.put(text, entry);
@@ -116,9 +128,24 @@ final class PlanCache {
     hits++;
   }
 
-  /** Counts a preparation that bound and planned. */
-  synchronized void countPlanning() {
-    plannings++;
+  /**
+   * Counts a preparation of {@code text} that bound and planned, by why it missed: {@code
+   * statisticsChanged} when a cached form's statistics differed, otherwise by what the cache holds
+   * for the text: no planned form or value-dependent marker is a new text. Called when the planning
+   * succeeded, before it stores its form.
+   */
+  synchronized void countMiss(String text, boolean statisticsChanged) {
+    Cached entry = entries.get(text);
+    if (statisticsChanged) {
+      statisticsMisses++;
+    } else if (entry == null || (entry.forms.isEmpty() && !entry.valueDependent)) {
+      // A text prepared without values has a parsed-only entry until its first planning.
+      newTextMisses++;
+    } else if (entry.valueDependent) {
+      valueDependentMisses++;
+    } else {
+      newSignatureMisses++;
+    }
   }
 
   /** Preparations served from the cache since the database opened. */
@@ -128,7 +155,18 @@ final class PlanCache {
 
   /** Preparations and re-plannings that bound and planned since the database opened. */
   synchronized long plannings() {
-    return plannings;
+    return status().plannings();
+  }
+
+  /** A consistent snapshot of the counters and the number of cached texts. */
+  synchronized PlanCacheStatus status() {
+    return new PlanCacheStatus(
+        entries.size(),
+        hits,
+        newTextMisses,
+        newSignatureMisses,
+        statisticsMisses,
+        valueDependentMisses);
   }
 
   /** The number of cached texts. */

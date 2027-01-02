@@ -293,8 +293,10 @@ public final class Planner {
   static BoundRegularQuery supportedQuery(BoundStatement statement) {
     return switch (statement) {
       case BoundRegularQuery regular ->
-          TimeRespectingRewrite.apply(
-              PassThroughFilterRewrite.apply(UnreadPathRewrite.apply(regular)));
+          UnreadCarriedProperties.apply(
+              CollectedNodeNarrowing.apply(
+                  TimeRespectingRewrite.apply(
+                      PassThroughFilterRewrite.apply(UnreadPathRewrite.apply(regular)))));
     };
   }
 

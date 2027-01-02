@@ -67,7 +67,7 @@ The bound predicate SHALL be split on `AND` into conjuncts in bound order. Each 
 - **THEN** the conjuncts of its filters equal the bound predicate's conjuncts as a multiset
 
 ### Requirement: Property collection
-Every node property used anywhere SHALL be scanned by the operator that binds the node, and every relationship property by the extension that binds the relationship; a used node or relationship value makes its binding operator produce its internal ID and every property. A property used directly and inside a value is scanned once, and no plan references a property before its producer.
+Every node property used anywhere SHALL be scanned by the operator that binds the node, and every relationship property by the extension that binds the relationship; a used node or relationship value makes its binding operator produce its internal ID and every property, except a node value narrowed by requirement "Collected node values and carried properties", whose binding operator produces its internal ID and the properties the narrowed value carries. A property used directly and inside a value is scanned once, and no plan references a property before its producer.
 
 #### Scenario: Properties available before use
 - **WHEN** any golden plan is checked operator by operator
@@ -245,7 +245,7 @@ The reference plan of a connected query graph SHALL scan the first node with its
 - **THEN** the reference plan contains no scan or join for it beyond its binding extension
 
 ### Requirement: Optimizer-only shape absent from planner output
-Planner output SHALL contain no SIP information other than `PROHIBIT_PROBE_TO_BUILD` on a hash join and `PROHIBIT` on an intersection, and no semi masker, chosen index scan, pushed predicate, top-k order-by, distinct limit, relationship count or estimate. An accumulate appears only as an `OPTIONAL_` accumulate over an empty previous plan, or the `REGULAR` accumulate probe child of a correlated left, mark or count join. The planner-output checkpoint MUST reject anything else.
+Planner output SHALL contain no SIP information other than `PROHIBIT_PROBE_TO_BUILD` on a hash join and `PROHIBIT` on an intersection, and no semi masker, chosen index scan, pushed predicate, top-k order-by, distinct limit, relationship count or estimate. An accumulate appears only as an `OPTIONAL_` accumulate over an empty previous plan, the `REGULAR` accumulate probe child of a correlated left, mark or count join, or the `REGULAR` accumulate probe child of a seeded chain's inner join, whose build side reads it through an expressions scan (requirement "Seeded key lookups and chains"). The planner-output checkpoint MUST reject anything else.
 
 #### Scenario: Plans carry no optimizer-only shape
 - **WHEN** the golden queries are planned
@@ -262,6 +262,10 @@ Planner output SHALL contain no SIP information other than `PROHIBIT_PROBE_TO_BU
 #### Scenario: Optional and subquery accumulates are planner output
 - **WHEN** an optional match over an empty previous plan, a correlated expressions-scan optional leg, and correlated expressions-scan `EXISTS` and `COUNT` subqueries are planned
 - **THEN** the planner-output checkpoint accepts each plan, and rejects a `REGULAR` accumulate anywhere else
+
+#### Scenario: Seeded-chain accumulate is planner output
+- **WHEN** a plain `MATCH` planned as a seeded chain is validated at the planner-output checkpoint
+- **THEN** the checkpoint accepts the `REGULAR` accumulate under its inner join, and still rejects a `REGULAR` accumulate under an inner join whose build side has no expressions scan
 
 ### Requirement: Hash-join and intersection SIP information
 Hash joins and intersections SHALL carry `SIPInfo` with the native names and codes: a `SemiMaskPosition` (`NONE`, `ON_BUILD`, `ON_PROBE`, `PROHIBIT_PROBE_TO_BUILD`, `PROHIBIT`), an `SIPDependency` and an `SIPDirection`. A position other than `NONE` or a prohibition SHALL match a semi masker on the corresponding side keyed on a join node ID, factorization flattens between them allowed. A `PROHIBIT_PROBE_TO_BUILD` intersection MAY carry build-to-probe maskers on its probe side.
@@ -545,7 +549,7 @@ A normalized single query SHALL be planned part by part into one plan: each part
 - **THEN** the first plans `f.firstName = 'Ann'` with the match and keeps the division on the filter above the projection, and every other keeps its whole predicate on the filter above the body's last operator
 
 ### Requirement: Correlated matches join on shared node IDs
-A `MATCH` over a non-empty previous plan SHALL push into its graph the predicates over only its own variables that read no expression the previous plan has in scope (native `getDependentExprs`), and pull the others up as filters above the join; a predicate on a property of a carried node is therefore pulled up, whatever its comparison. If its graph binds node IDs the previous plan projects, it SHALL be planned in a new context and inner-hash-joined on them, a carried node planned by an ID-only scan capped at the previous plan's cardinality unless a pushed predicate equates it with a constant; otherwise it is cross-joined. A graph of only carried nodes and no relationship adds no join.
+A `MATCH` over a non-empty previous plan that requirement "Seeded key lookups and chains" does not plan as a seeded chain, and after its seeded lookups, SHALL push into its graph the predicates over only its own variables that read no expression the previous plan has in scope (native `getDependentExprs`), and pull the others up as filters above the join; a predicate on a property of a carried node is therefore pulled up, whatever its comparison. If its graph binds node IDs the previous plan projects, it SHALL be planned in a new context and inner-hash-joined on them, a carried node planned by an ID-only scan capped at the previous plan's cardinality unless a pushed predicate equates it with a constant; otherwise it is cross-joined. A graph of only carried nodes and no relationship adds no join, and neither does a single-node graph whose node a seeded lookup binds; a conjunct reading a seeded node is pulled up.
 The previous plan of a `MATCH` includes every earlier part's projection body, and exists for the first `MATCH` too when an `UNWIND` or a part without a `MATCH` precedes it. A variable that neither an operator's schema nor an enclosing list lambda binds is not evaluable at that operator, so no filter push-down moves a predicate reading an `UNWIND` variable or a `WITH` alias below the operator that produces it.
 
 #### Scenario: Correlated node
@@ -562,7 +566,7 @@ The previous plan of a `MATCH` includes every earlier part's projection body, an
 
 #### Scenario: Predicate on an UNWIND variable or a WITH alias
 - **WHEN** `UNWIND [933, 2, 7] AS x MATCH (r:Person) WHERE r.id = x RETURN x, r.name`, `UNWIND [[933, 5], [5, 933]] AS pair WITH pair[1] AS x MATCH (r:Person) WHERE r.id = x RETURN x`, and `WITH [933, 7] AS ids UNWIND [[ids[1], ids[2]]] AS pair WITH ids, pair[1] AS a, pair[2] AS b MATCH (r:Person), (s:Person) WHERE r.id = a AND s.id = b RETURN r.name, s.name` run in every tier with 1 and 4 workers
-- **THEN** each predicate is a filter above the cross product with the `UNWIND` side, the rows are those of the predicate applied row by row, and a conjunct over only the new graph's variables (`r.id > 5`) still filters the scan
+- **THEN** each primary-key equality (`r.id`, `s.id` are the primary keys) binds its node by a primary-key lookup over the `UNWIND` side (requirement "Seeded key lookups and chains") with no scan of `r` or `s` and no cross product, a predicate that does not seed a lookup is a filter above the cross product with the `UNWIND` side, the rows are those of the predicate applied row by row, and a conjunct over only the new graph's variables (`r.id > 5`) still filters the scan
 
 #### Scenario: Re-matching only the carried node
 - **WHEN** `MATCH (a:Person) WITH a MATCH (a) RETURN a.ID` is planned
@@ -766,3 +770,50 @@ An unwind clause SHALL plan over a dummy scan when it opens the query, otherwise
 #### Scenario: Unwind over a match
 - **WHEN** `MATCH (a:N) UNWIND [a.id, a.id * 10] AS x RETURN a.name, x` is planned
 - **THEN** the unwind's child flattens the group of `a`, and the alias `x` is the only expression of a new unflat group
+
+### Requirement: Seeded key lookups and chains
+A plain `MATCH` over a non-empty previous plan SHALL be planned as a seeded chain (native `tryPlanScalarSeededChain`) when: it has one query graph with at least one relationship, none recursive and none a self-loop; no conjunct is a `list_contains`/`list_has` call or holds a subquery or lambda; exactly one conjunct side is a seed, that is `n.k = e` where `n` is a node of the clause with one table whose internal ID the previous plan does not bind, `k` is that table's primary key, `e` has `k`'s type, is evaluable over the previous plan and reads at least one of its expressions, and every collected property of `n` is a flat value; `e` is itself an expression the previous plan has in scope; every other conjunct reads only the graph's variables and expressions the previous plan has in scope; a walk from `n` that takes, per step, the first unused relationship with exactly one bound endpoint, preferring one whose other endpoint the previous plan binds, reaches every relationship in a stored direction without binding both endpoints of one; and the previous plan binds at least one of the graph's nodes. The chain's build side SHALL be an expressions scan of `e`, a distinct on `e`, a primary-key lookup of `n` keyed by `e` fetching `n`'s collected properties, one extension per walk step, and a filter per other conjunct it can evaluate; its probe side SHALL be a `REGULAR` accumulate of the previous plan flattening `e`'s groups; they SHALL join by an inner hash join on the graph's nodes' IDs the previous plan binds and on `e`; each graph node with collected properties neither side binds SHALL then be joined with a scan of those properties on its ID, that join carrying `PROHIBIT_PROBE_TO_BUILD`; and the remaining conjuncts SHALL be filters above.
+Otherwise each seed whose node is a query graph of its own without relationships (native `tryPlanQueryPrimaryKeyLookup`, for every such graph of the clause) SHALL bind its node by a primary-key lookup keyed by `e` over the previous plan, with only `e`'s groups flattened below it; its graph is not planned and its conjunct is consumed. A primary-key lookup keyed by a value SHALL write the node's internal ID and the requested properties into the key's group, resolve the key through the node table's primary-key index in every index mode (`NATIVE`, `REBUILT`, `SCAN`) and report that mode in the profile, drop a row whose key is null or names no visible node, allocate no heap object per looked-up row, and explain as `key=<expression> id-><position>`.
+
+#### Scenario: A keyed leg is planned from the distinct keys
+- **WHEN** `MATCH (p:Person) WHERE p.id <= 2 UNWIND [100, 100] AS k WITH k AS knownTagId, collect(DISTINCT p) AS people UNWIND people AS f MATCH (f)<-[:HAS_CREATOR]-(post:Post), (post)-[:HAS_TAG]->(t:Tag {id: knownTagId}), (post)-[:HAS_TAG]->(tag:Tag) WHERE NOT t = tag RETURN knownTagId, tag.name, count(post)` is planned and run in every tier with 1 and 4 workers over three people, four posts and three tags
+- **THEN** the plan has one expressions scan, one accumulate and a value-keyed lookup of `t`, scans neither `t` nor `post`, scans `tag` for its name, and the rows equal the hand-checked ones and those of the same query keyed by `knownTagId + 0`, which seeds nothing
+
+#### Scenario: Null, missing and several keys
+- **WHEN** the same query runs with keys `[NULL]`, `[999]`, `[NULL, 101]` and `[100, 101]`
+- **THEN** a null or missing key matches nothing, and every distinct key joins exactly its own rows
+
+#### Scenario: A second seed plans the leg from scans
+- **WHEN** a leg has two primary-key equalities with values of the previous plan, on two nodes
+- **THEN** the plan has no expressions scan and the rows are those of the conjuncts applied as filters
+
+#### Scenario: Single-node graphs are looked up per row
+- **WHEN** `UNWIND [[1, 2], [3, 1], [2, 9], [NULL, 1]] AS r WITH r[1] AS s, r[2] AS d MATCH (a:Person {id: s}), (b:Person {id: d}) RETURN a.name, b.name` is planned and run (upstream #1349)
+- **THEN** the plan has two primary-key lookups, no cross product and no scan of `a` or `b`, and returns only the rows whose two keys name people
+
+#### Scenario: Conjuncts of a looked-up node
+- **WHEN** `UNWIND [1, 2, 3] AS s MATCH (a:Person {id: s}) WHERE a.name <> 'bob' RETURN a.name`, a second graph joined through `b.id = a.id + 1`, and an `INT32` key against an `INT64` primary key run
+- **THEN** each returns the rows of the conjuncts applied row by row
+
+#### Scenario: A looked-up row allocates nothing
+- **WHEN** a warmed `MATCH (x:Q) WITH x.ref AS s MATCH (a:P {id: s}) RETURN count(a.v)` runs over 2,000 and 20,000 keys, one in ten naming no node, with one worker
+- **THEN** the worker heap grows by less than one object per extra looked-up row
+
+### Requirement: Collected node values and carried properties
+Before planning, a `COLLECT` aggregate of a non-final part whose only argument is a node `n` SHALL carry, in each element, only `_ID`, `_LABEL` and the properties that the nodes an `UNWIND` of the list binds read, when: no expression reads `n` other than that aggregate or an item of a non-final `WITH` carrying it; every later occurrence of the list is the input of an `UNWIND` binding a node whose whole value is not read, the first argument of `PROPERTIES(list, '_ID')` (the binder's form of `x IN list`), or an item of a later non-final `WITH`, each enclosed only by scalar functions; and no later part has a `CALL` clause or a subquery. The value keeps its type; every field it does not carry is null, and nothing reads it. A non-final part that does not aggregate SHALL leave out every property item of a node whose internal ID is also an item when no later clause, projection, order or predicate, and neither the part's own order nor its predicate, reads that property as a property or as a field of a node value; a later part with a `CALL` clause, a subquery, a path value or a relationship value keeps every item. Rows SHALL equal those of the full values.
+
+#### Scenario: An unwound list carries only the read properties
+- **WHEN** `MATCH (a:Person {id: 1})-[:KNOWS]->(f:Person) WITH a.id AS k, collect(DISTINCT f) AS fs UNWIND fs AS g MATCH (g)<-[:HAS_CREATOR]-(p:Post) RETURN k, g.name, p.id` is planned and run in every tier with 1 and 4 workers
+- **THEN** the scan of `f` reads only `name`, and the rows are the hand-checked ones
+
+#### Scenario: A membership test carries no property
+- **WHEN** `... WITH DISTINCT f MATCH (f)<-[:HAS_CREATOR]-(p:Post) WITH p, collect(f) AS fs MATCH (p)-[:HAS_CREATOR]->(c:Person) WHERE c IN fs RETURN p.id, c.name` is planned and run
+- **THEN** the scan of `f` reads no property, and the rows are the hand-checked ones
+
+#### Scenario: A returned, measured or wholly unwound list keeps every property
+- **WHEN** the list is returned through an `UNWIND` reading two properties, passed to `size`, or unwound into a node returned whole
+- **THEN** the scan of `f` reads every property the query reads, or every property of the table for the `size` and whole-value forms
+
+#### Scenario: A carried node keeps only its later reads
+- **WHEN** `MATCH (f:Person) WHERE f.age > 35 WITH DISTINCT f MATCH (f)<-[:HAS_CREATOR]-(p:Post) RETURN p.id` is planned, and the same returning `f.name`, and a `WITH f ORDER BY f.name DESC LIMIT 2` carry, run in every tier
+- **THEN** the scan of `f` reads only `age`, or `age` and `name`, and every form returns the hand-checked rows

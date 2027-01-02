@@ -26,7 +26,7 @@ Mechanical (generated from the parse tree):
 | `with-star-return` | `WITH *` before `RETURN` | variables in scope |
 | `with-star-where` | `MATCH … WHERE c` → `MATCH … WITH * WHERE c` | not `OPTIONAL MATCH` |
 | `explicit-with` | `WITH *` ↔ `WITH` listing every variable in scope | none |
-| `parameter` | a literal ↔ a parameter of the same value and type | the plan cache's normalization (draft 425) is the other half |
+| `parameter` | a literal ↔ a parameter of the same value and type | the plan cache's normalization (draft 551) is the other half |
 | `count-star` | `count(*)` ↔ `count(n)` for a bound node `n` | `n` is not from an `OPTIONAL MATCH` |
 | `skip-zero`, `huge-limit` | `SKIP 0`; `LIMIT` above any possible row count | none |
 | `distinct-return` | `RETURN DISTINCT x` ↔ `WITH DISTINCT x RETURN x` | none |

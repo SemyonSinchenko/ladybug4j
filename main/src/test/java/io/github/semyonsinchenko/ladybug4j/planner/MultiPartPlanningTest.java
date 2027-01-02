@@ -199,7 +199,8 @@ class MultiPartPlanningTest {
     LogicalPlan plan = planAndValidate(statement(both, first, second));
     CrossProduct join = collect(plan.root(), CrossProduct.class).getFirst();
     Projection projection = (Projection) belowFlattens(join.probe());
-    assertEquals(List.of(a.internalId(), aId), projection.expressions());
+    // No later part reads a.ID, so the WITH carries only a's internal ID.
+    assertEquals(List.of(a.internalId()), projection.expressions());
     Filter filter = (Filter) belowFlattens(projection.child());
     assertEquals(predicate, filter.predicate());
   }

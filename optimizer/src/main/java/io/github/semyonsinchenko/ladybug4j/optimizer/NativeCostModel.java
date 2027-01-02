@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Expressi
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.SemiMaskPosition;
@@ -37,7 +38,10 @@ import java.util.OptionalDouble;
  * would give probe-to-build masks (no build-to-probe mask, a selective probe below the build's
  * cardinality), and whose probe reads no earlier query part, counts its build's cost and build
  * penalty only at the share of the scanned key's domain the probe names (its flat key tuples over
- * that node domain) and adds those tuples, which the SIP accumulation materializes.
+ * that node domain) and adds those tuples, which the SIP accumulation materializes. An intersection
+ * whose builds the SIP optimizer would mask is credited alike: each build that scans a key node
+ * under extensions counts at the share of that node's domain the probe names, less the probe's
+ * accumulated key tuples, so both closings of a cycle are priced with their masks.
  *
  * <p>With to-one extension costs on ({@link ToOneExtensionCosts}, not native), an extension that
  * reaches at most one neighbour per bound node costs its output alone: native's input term counts
@@ -153,6 +157,9 @@ public final class NativeCostModel implements JoinOrderCostModel {
           closingBuildCredit(
               join.probe(), join.build(), join.joinNodeIds(), estimator.probeCardinality(join));
     }
+    if (maskedClosingBuilds && plan instanceof Intersect intersect) {
+      total -= intersectBuildCredit(intersect);
+    }
     maskedCosts.put(plan, total);
     return total;
   }
@@ -219,6 +226,55 @@ public final class NativeCostModel implements JoinOrderCostModel {
     double penalty =
         CardinalityEstimator.BUILD_PENALTY * (double) estimator.joinKeyTuples(build, keys);
     return Math.max(0, (1 - share) * (maskedCost(build) + penalty) - probeKeyTuples);
+  }
+
+  /**
+   * What probe-to-build masks save on an intersection's builds, priced as {@link
+   * #closingBuildCredit} prices a closing join's build: each build that is a bare scan of a key
+   * node under extensions counts only the share of that node's domain the probe names (its flat key
+   * tuples over the domain), less the probe's flat key tuples the SIP accumulation materializes
+   * once for every mask. Intersection builds carry no build penalty. Zero when the SIP optimizer
+   * would not mask the builds: a build more than {@code SIP_RATIO} times smaller than the probe
+   * (the planner prohibits probe-to-build masks then), a probe that is not selective or reads an
+   * earlier part.
+   */
+  private double intersectBuildCredit(Intersect intersect) {
+    LogicalOperator probe = intersect.probe();
+    while (probe instanceof Flatten flatten) {
+      probe = flatten.child();
+    }
+    if (probe instanceof LogicalOperator.RecursiveExtend
+        || !HashJoinSipOptimizer.probeQualified(probe)
+        || readsEarlierPart(probe)) {
+      return 0;
+    }
+    long probeCardinality = estimator.cardinality(intersect.probe());
+    for (LogicalOperator build : intersect.builds()) {
+      long ratio = probeCardinality / CardinalityEstimator.atLeastOne(estimator.cardinality(build));
+      if (ratio > CardinalityEstimator.SIP_RATIO) {
+        return 0;
+      }
+    }
+    double saved = 0;
+    double accumulated = 0;
+    for (LogicalOperator build : intersect.builds()) {
+      LogicalOperator operator = build;
+      while (operator instanceof Flatten || operator instanceof Extend) {
+        operator = operator.children().getFirst();
+      }
+      if (!(operator instanceof ScanNodeTable scan)
+          || scan.scanType() != ScanNodeTableType.SCAN
+          || !intersect.keyNodeIds().contains(scan.node().internalId())) {
+        continue;
+      }
+      PropertyExpression key = scan.node().internalId();
+      double probeKeyTuples = estimator.joinKeyTuples(probe, List.of(key));
+      double domain = Math.max(1, estimator.nodeDomain(key));
+      double share = Math.min(1, probeKeyTuples / domain);
+      saved += (1 - share) * maskedCost(build);
+      accumulated = Math.max(accumulated, probeKeyTuples);
+    }
+    return Math.max(0, saved - accumulated);
   }
 
   /**

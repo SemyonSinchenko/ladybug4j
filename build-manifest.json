@@ -2761,7 +2761,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-main-plan-cache",
         "ownership": [],
-        "supportedScope": "plans of at most plan_cache_entries query texts (256 by default, least recently used evicted, 0 off), one per parameter signature and session time zone, shared by all connections; a hit is used only when planner statistics re-collected for its bound statement equal those it was optimized with, so a changed index access mode plans again; plans whose SKIP or LIMIT read a parameter and failed preparations are not cached; emptied when the database closes"
+        "supportedScope": "plans of at most plan_cache_entries query texts (256 by default, least recently used evicted, 0 off), one per parameter signature and session time zone, shared by all connections; a hit is used only when planner statistics re-collected for its bound statement equal those it was optimized with, so a changed index access mode plans again; plans whose SKIP or LIMIT read a parameter and failed preparations are not cached; emptied when the database closes; hits and plannings are counted by miss reason (new text, new signature, changed statistics, value-dependent plan) and reported by Database.planCacheStatus()"
       },
       {
         "area": "main",
