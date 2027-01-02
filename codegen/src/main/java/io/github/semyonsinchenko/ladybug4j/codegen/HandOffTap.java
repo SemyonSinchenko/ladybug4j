@@ -12,7 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
  * #WARM_POINT_BATCHES} batches inside a morsel, so a class published while a long morsel runs is
  * warm for the next one. When the chosen path is not the running one, the batch is stashed, the
  * running path is unwound with {@code false}, and the region replays the batch into the other path,
- * so every batch of a morsel runs on one path.
+ * so every batch of a morsel runs on one path. The replay restores the batch's multiplicity: an
+ * operator of the other path resets the multiplicity to its own last input's before it pulls.
  *
  * <p>In verification mode the scalar chain keeps driving: the tap evaluates the dry generated state
  * on every batch after the switch and the region compares the outcomes.
@@ -26,6 +27,7 @@ final class HandOffTap implements OperatorLocalState {
   private AdaptiveRegionState state;
   private long lastMorsel;
   private boolean stashed;
+  private long stashedMultiplicity = 1;
   private boolean handOff;
   private int path = AdaptiveRegion.INTERPRETED;
   private int wanted = AdaptiveRegion.INTERPRETED;
@@ -97,6 +99,9 @@ final class HandOffTap implements OperatorLocalState {
   public boolean getNextTuple() {
     if (stashed) {
       stashed = false;
+      // The path that now pulls set the multiplicity it saved at its own last pull before calling
+      // the tap; the stashed batch keeps the multiplicity its source published with it.
+      worker.resultSet().setMultiplicity(stashedMultiplicity);
       countBatch();
       return true;
     }
@@ -122,6 +127,7 @@ final class HandOffTap implements OperatorLocalState {
           }
         } else if (next != path) {
           stashed = true;
+          stashedMultiplicity = worker.resultSet().multiplicity();
           handOff = true;
           wanted = next;
           return false;

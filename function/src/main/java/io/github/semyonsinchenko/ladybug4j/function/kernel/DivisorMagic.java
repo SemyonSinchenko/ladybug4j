@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
 import io.github.semyonsinchenko.ladybug4j.common.types.internal.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.internal.LowWordSink;
 
 /**
  * The multiply-shift reciprocal of a signed divisor (Hacker's Delight, section 10-1, 64-bit): for a
@@ -89,6 +90,22 @@ public final class DivisorMagic {
   }
 
   /**
+   * The same quotient computed once: returns its high word and hands its low word to {@code low}.
+   */
+  public static long divideByFactorWide(
+      long dividendLow,
+      long dividendHigh,
+      long factorLow,
+      long factorHigh,
+      long reciprocal,
+      long shift,
+      LowWordSink low) {
+    return reciprocal == 0
+        ? Int128Math.divide(dividendLow, dividendHigh, factorLow, factorHigh, low)
+        : int128Quotient(dividendLow, dividendHigh, factorLow, reciprocal, (int) shift, low);
+  }
+
+  /**
    * Whether dividing {@code (valueLow, valueHigh)} by the factor leaves a remainder, given the low
    * word of the truncated quotient: with a reciprocal the factor is below 2^63, so the remainder
    * fits one word and is zero exactly when {@code valueLow - quotientLow * factorLow} is, modulo
@@ -158,6 +175,41 @@ public final class DivisorMagic {
   }
 
   /**
+   * The same signed quotient computed once: returns its high word and hands its low word to {@code
+   * low}. The high word's reciprocal step leaves the remainder the low word's step starts from.
+   */
+  public static long int128Quotient(
+      long dividendLow,
+      long dividendHigh,
+      long divisorLow,
+      long reciprocal,
+      int shift,
+      LowWordSink low) {
+    if (dividendHigh == dividendLow >> 63) {
+      // A dividend that fits one signed word: one hardware division is cheaper than the reciprocal
+      // steps, and cannot overflow, since a divisor with a reciprocal is never -1.
+      long quotient = dividendLow / divisorLow;
+      low.carryLow(quotient);
+      return quotient >> 63;
+    }
+    boolean negative = dividendHigh < 0;
+    long magnitudeLow = negative ? Int128Math.negateLow(dividendLow) : dividendLow;
+    long magnitudeHigh = negative ? Int128Math.negateHigh(dividendLow, dividendHigh) : dividendHigh;
+    long normalized = Math.abs(divisorLow) << shift;
+    long middle = (magnitudeHigh << shift) | (magnitudeLow >>> (64 - shift));
+    long quotientHigh = 0;
+    long rest = middle;
+    if (magnitudeHigh != 0) {
+      quotientHigh = quotientStep(magnitudeHigh >>> (64 - shift), middle, normalized, reciprocal);
+      rest = middle - quotientHigh * normalized;
+    }
+    long quotientLow = quotientStep(rest, magnitudeLow << shift, normalized, reciprocal);
+    boolean negate = negative != divisorLow < 0;
+    low.carryLow(negate ? Int128Math.negateLow(quotientLow) : quotientLow);
+    return negate ? Int128Math.negateHigh(quotientLow, quotientHigh) : quotientHigh;
+  }
+
+  /**
    * The signed remainder of the same division, which takes the dividend's sign; its magnitude is
    * below 2^63, so it is one word and the high word is its sign.
    */
@@ -173,6 +225,22 @@ public final class DivisorMagic {
     long high = negative ? Int128Math.negateHigh(dividendLow, dividendHigh) : dividendHigh;
     long remainder = unsignedRemainder(low, high, Math.abs(divisorLow), reciprocal, shift);
     return negative ? -remainder : remainder;
+  }
+
+  /**
+   * The same signed remainder as a two-word result: returns its high word, the sign of its low
+   * word, and hands the low word to {@code low}.
+   */
+  public static long int128Remainder(
+      long dividendLow,
+      long dividendHigh,
+      long divisorLow,
+      long reciprocal,
+      int shift,
+      LowWordSink low) {
+    long remainder = int128RemainderLow(dividendLow, dividendHigh, divisorLow, reciprocal, shift);
+    low.carryLow(remainder);
+    return remainder >> 63;
   }
 
   /**

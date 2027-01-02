@@ -235,9 +235,13 @@ public final class StageIR {
    * domain or a one-row flat vector in an operator-owned chunk.
    *
    * @param output the index among the IR's writes
+   * @param strings the node is an {@code INT32} code, per row, of a {@code STRING} result chosen
+   *     from constant slots: the stage writes the code (the chosen {@code UTF8} slot, null for a
+   *     null result) into scratch, and the region writes that slot's string into the {@code STRING}
+   *     target after the stage ran
    */
   public record WriteColumn(
-      int node, DataPos target, boolean flat, int step, int operatorId, int output)
+      int node, DataPos target, boolean flat, int step, int operatorId, int output, boolean strings)
       implements Action {}
 
   /**
@@ -797,6 +801,7 @@ public final class StageIR {
                 .append(" out")
                 .append(write.output())
                 .append(write.flat() ? " flat" : " plain")
+                .append(write.strings() ? " strings" : "")
                 .append(" step")
                 .append(write.step());
       }

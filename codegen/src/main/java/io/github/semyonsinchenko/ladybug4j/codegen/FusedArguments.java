@@ -93,7 +93,11 @@ record FusedArguments(
     for (int a = 0; a < aggregates; a++) {
       DataPos position = schema.fusable().get(a);
       StageIR.WriteColumn write = position == null ? null : writes.get(position);
-      if (write == null || write.flat() || writeEvent.get(write.output()) < lastRefine) {
+      // A string write's node computes a constant's code, not the value the aggregate reads.
+      if (write == null
+          || write.flat()
+          || write.strings()
+          || writeEvent.get(write.output()) < lastRefine) {
         continue;
       }
       StageIR.Node node = ir.nodes().get(write.node());

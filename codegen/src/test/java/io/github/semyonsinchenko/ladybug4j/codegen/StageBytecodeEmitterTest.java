@@ -239,33 +239,35 @@ class StageBytecodeEmitterTest {
   }
 
   /**
-   * With the flavor, a comparison filter also calls {@code VectorFlavors} for whole words, and two
-   * comparisons differ only in that call's comparison code and their definition calls.
+   * With the flavor, a comparison filter also calls {@code VectorFlavors} for whole words, through
+   * the method of its operator, and two comparisons differ only in that method and their definition
+   * calls: no operator code is passed, so a flavor method compiled on its own keeps a constant
+   * comparison.
    */
   @Test
-  void theFlavorIsOneCallWithTheComparisonCode() {
+  void theFlavorCallsTheMethodOfItsOperator() {
     List<String> less = instructions(comparison("LESS_THAN", true));
     List<String> greater = instructions(comparison("GREATER_THAN", true));
-    assertTrue(less.contains("INVOKESTATIC VectorFlavors.compareInt64Word"), less::toString);
+    assertTrue(less.contains("INVOKESTATIC VectorFlavors.compareInt64WordLt"), less::toString);
     assertTrue(less.contains("INVOKESTATIC ComparisonDefinitions.lessThanInt64"), less::toString);
     assertEquals(less.size(), greater.size());
-    int codes = 0;
+    int flavorCalls = 0;
     for (int i = 0; i < less.size(); i++) {
       String a = less.get(i);
       String b = greater.get(i);
       if (a.equals(b)) {
         continue;
       }
-      if (a.startsWith("ICONST_") && b.startsWith("ICONST_")) {
-        codes++;
+      if (a.equals("INVOKESTATIC VectorFlavors.compareInt64WordLt")) {
+        assertEquals("INVOKESTATIC VectorFlavors.compareInt64WordGt", b);
+        flavorCalls++;
       } else {
         assertEquals(
             "INVOKESTATIC ComparisonDefinitions.lessThanInt64", a, () -> less + "\n" + greater);
         assertEquals("INVOKESTATIC ComparisonDefinitions.greaterThanInt64", b);
       }
     }
-    // One comparison code: the flavor call's.
-    assertEquals(1, codes, () -> less + "\n" + greater);
+    assertEquals(1, flavorCalls, () -> less + "\n" + greater);
   }
 
   /** The comparison filter's class in its scalar form, without the Vector API flavor. */

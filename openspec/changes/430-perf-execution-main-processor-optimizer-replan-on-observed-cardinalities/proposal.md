@@ -41,8 +41,9 @@ its estimate, as part of adaptive execution, next to change 429's one-row trigge
 - Plan versions as in 429, each with its trigger: the stage, the estimate and the observed count.
 - A mask is paid before it is measured: within one execution its accumulation and marking are
   already done when its density is known. A probe-to-build mask that measured fully dense is
-  therefore a trigger for the statement's next execution, which plans without it (from the measured
-  density of draft `411-33-perf-execution-processor-storage-skip-work-that-does-not-reduce-rows`;
+  therefore a trigger for the statement's next execution, which plans without it (from the semi
+  masker's exact density; 411-33's audit closed its target-side step and left this to 430: on AWS,
+  dropping masks and marking ran `m-99` 0.88 and `sc4` 0.94 but a selective mask's `m-jn` 1.15;
   `custom/scan/sc4`, where the mask costs 411 ms of CPU and removes no row, added 2026-12-29). The
   plan-time estimate behind such masks is fixed in draft 432.
 - Order of work: (1) observed-count capture and the trigger with versions recorded but no re-plan

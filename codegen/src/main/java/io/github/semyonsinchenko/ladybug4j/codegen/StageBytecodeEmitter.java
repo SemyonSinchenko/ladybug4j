@@ -622,19 +622,16 @@ final class StageBytecodeEmitter {
         magicTypes.add(long.class);
         magicLoads.add(() -> cob.iload(reciprocal[1]));
         magicTypes.add(int.class);
-        if (wideOutput) {
-          invoke(node, "ByMagicLow", magicLoads, magicTypes, locals.value());
-          invoke(node, "ByMagicHigh", magicLoads, magicTypes, locals.high());
+        if (carrying) {
+          invoke(node, "ByMagicWide", magicLoads, magicTypes, locals.high());
+          carriedLow(locals.value());
         } else {
           invoke(node, "ByMagic", magicLoads, magicTypes, locals.value());
         }
       } else if (carrying) {
         // One call computes both words: the high word returned, the low word carried by the sink.
         invoke(node, "Wide", loads, types, locals.high());
-        cob.aload(frame)
-            .getfield(CD_FRAME, "errors", CD_SINK)
-            .invokevirtual(CD_SINK, "carriedLow", MethodTypeDesc.of(ConstantDescs.CD_long))
-            .lstore(locals.value());
+        carriedLow(locals.value());
       } else if (wideOutput) {
         invoke(node, "Low", loads, types, locals.value());
         invoke(node, "High", loads, types, locals.high());
@@ -645,6 +642,14 @@ final class StageBytecodeEmitter {
         failure(node, carrying ? "Wide" : wideOutput ? "High" : "", loads, types, exit);
       }
       cob.labelBinding(skip);
+    }
+
+    /** Stores the low word a carrying definition just handed to the frame's sink. */
+    void carriedLow(int slot) {
+      cob.aload(frame)
+          .getfield(CD_FRAME, "errors", CD_SINK)
+          .invokevirtual(CD_SINK, "carriedLow", MethodTypeDesc.of(ConstantDescs.CD_long))
+          .lstore(slot);
     }
 
     /**
@@ -1532,17 +1537,15 @@ final class StageBytecodeEmitter {
       cob.aload(column("data", column.column()));
       cob.iload(column("base", column.column())).i2l().iload(row).i2l().ladd();
       value(flavor.constant());
-      cob.loadConstant(flavor.op());
       boolean wide = column.physicalType() == PhysicalTypeId.INT64;
       cob.invokestatic(
           CD_FLAVORS,
-          wide ? "compareInt64Word" : "compareInt32Word",
+          VectorFlavorShapes.methodName(flavor.op(), wide),
           MethodTypeDesc.of(
               ConstantDescs.CD_long,
               CD_SEGMENT,
               ConstantDescs.CD_long,
-              wide ? ConstantDescs.CD_long : ConstantDescs.CD_int,
-              ConstantDescs.CD_int));
+              wide ? ConstantDescs.CD_long : ConstantDescs.CD_int));
       cob.lstore(keep);
       cob.aload(frame).dup().getfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);
       cob.loadConstant(64L).ladd().putfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);

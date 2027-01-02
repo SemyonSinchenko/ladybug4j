@@ -18,7 +18,9 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * casts to an integer) takes the factor's reciprocal last, and divides through {@link
  * DivisorMagic}: a one-word computation its magic number and shift, a two-word one its {@code
  * int128Reciprocal} and shift; reciprocal 0 divides. A 128-bit result is a {@code ...Low} and
- * {@code ...High} pair, as in {@link Int128Definitions}.
+ * {@code ...High} pair, as in {@link Int128Definitions}, or, where both words would repeat a
+ * division (the 128-bit quotient, remainder and downscale to {@code DECIMAL128}), one carrying
+ * {@code ...Wide} definition that returns the high word and carries the low word in its sink.
  *
  * <p>Results are exact: where native computes in a narrower type and wraps, or rounds a floating
  * value twice, the definition fails or rounds once instead. A decimal's comparison, {@code %},
@@ -2309,37 +2311,7 @@ public final class DecimalDefinitions {
             + ")");
   }
 
-  public static long downscaleDecimal16ToDecimal128Low(
-      short value,
-      long factorLow,
-      long factorHigh,
-      long boundLow,
-      long boundHigh,
-      long sourceScale,
-      long factorReciprocal,
-      long factorReciprocalShift) {
-    long halfLow = (factorLow >>> 1) | (factorHigh << 63);
-    long halfHigh = factorHigh >> 1;
-    long roundedLow =
-        (value < 0 ? -1L : 0L) < 0
-            ? Int128Math.subtractLow(value, halfLow)
-            : Int128Math.addLow(value, halfLow);
-    long roundedHigh =
-        (value < 0 ? -1L : 0L) < 0
-            ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
-            : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
-    return low;
-  }
-
-  public static long downscaleDecimal16ToDecimal128High(
+  public static long downscaleDecimal16ToDecimal128Wide(
       short value,
       long factorLow,
       long factorHigh,
@@ -2359,29 +2331,23 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
     long high =
-        DivisorMagic.divideByFactorHigh(
+        DivisorMagic.divideByFactorWide(
             roundedLow,
             roundedHigh,
             factorLow,
             factorHigh,
             factorReciprocal,
-            factorReciprocalShift);
+            factorReciprocalShift,
+            errors);
+    long low = errors.carriedLow();
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
     return high;
   }
 
-  public static FunctionValueException downscaleDecimal16ToDecimal128HighFailure(
+  public static FunctionValueException downscaleDecimal16ToDecimal128WideFailure(
       short value,
       long factorLow,
       long factorHigh,
@@ -2494,37 +2460,7 @@ public final class DecimalDefinitions {
             + ")");
   }
 
-  public static long downscaleDecimal32ToDecimal128Low(
-      int value,
-      long factorLow,
-      long factorHigh,
-      long boundLow,
-      long boundHigh,
-      long sourceScale,
-      long factorReciprocal,
-      long factorReciprocalShift) {
-    long halfLow = (factorLow >>> 1) | (factorHigh << 63);
-    long halfHigh = factorHigh >> 1;
-    long roundedLow =
-        (value < 0 ? -1L : 0L) < 0
-            ? Int128Math.subtractLow(value, halfLow)
-            : Int128Math.addLow(value, halfLow);
-    long roundedHigh =
-        (value < 0 ? -1L : 0L) < 0
-            ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
-            : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
-    return low;
-  }
-
-  public static long downscaleDecimal32ToDecimal128High(
+  public static long downscaleDecimal32ToDecimal128Wide(
       int value,
       long factorLow,
       long factorHigh,
@@ -2544,29 +2480,23 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
     long high =
-        DivisorMagic.divideByFactorHigh(
+        DivisorMagic.divideByFactorWide(
             roundedLow,
             roundedHigh,
             factorLow,
             factorHigh,
             factorReciprocal,
-            factorReciprocalShift);
+            factorReciprocalShift,
+            errors);
+    long low = errors.carriedLow();
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
     return high;
   }
 
-  public static FunctionValueException downscaleDecimal32ToDecimal128HighFailure(
+  public static FunctionValueException downscaleDecimal32ToDecimal128WideFailure(
       int value,
       long factorLow,
       long factorHigh,
@@ -2679,37 +2609,7 @@ public final class DecimalDefinitions {
             + ")");
   }
 
-  public static long downscaleDecimal64ToDecimal128Low(
-      long value,
-      long factorLow,
-      long factorHigh,
-      long boundLow,
-      long boundHigh,
-      long sourceScale,
-      long factorReciprocal,
-      long factorReciprocalShift) {
-    long halfLow = (factorLow >>> 1) | (factorHigh << 63);
-    long halfHigh = factorHigh >> 1;
-    long roundedLow =
-        (value < 0 ? -1L : 0L) < 0
-            ? Int128Math.subtractLow(value, halfLow)
-            : Int128Math.addLow(value, halfLow);
-    long roundedHigh =
-        (value < 0 ? -1L : 0L) < 0
-            ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
-            : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
-    return low;
-  }
-
-  public static long downscaleDecimal64ToDecimal128High(
+  public static long downscaleDecimal64ToDecimal128Wide(
       long value,
       long factorLow,
       long factorHigh,
@@ -2729,29 +2629,23 @@ public final class DecimalDefinitions {
         (value < 0 ? -1L : 0L) < 0
             ? Int128Math.subtractHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh)
             : Int128Math.addHigh(value, (value < 0 ? -1L : 0L), halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
     long high =
-        DivisorMagic.divideByFactorHigh(
+        DivisorMagic.divideByFactorWide(
             roundedLow,
             roundedHigh,
             factorLow,
             factorHigh,
             factorReciprocal,
-            factorReciprocalShift);
+            factorReciprocalShift,
+            errors);
+    long low = errors.carriedLow();
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
     return high;
   }
 
-  public static FunctionValueException downscaleDecimal64ToDecimal128HighFailure(
+  public static FunctionValueException downscaleDecimal64ToDecimal128WideFailure(
       long value,
       long factorLow,
       long factorHigh,
@@ -2957,38 +2851,7 @@ public final class DecimalDefinitions {
             + ")");
   }
 
-  public static long downscaleDecimal128ToDecimal128Low(
-      long valueLow,
-      long valueHigh,
-      long factorLow,
-      long factorHigh,
-      long boundLow,
-      long boundHigh,
-      long sourceScale,
-      long factorReciprocal,
-      long factorReciprocalShift) {
-    long halfLow = (factorLow >>> 1) | (factorHigh << 63);
-    long halfHigh = factorHigh >> 1;
-    long roundedLow =
-        valueHigh < 0
-            ? Int128Math.subtractLow(valueLow, halfLow)
-            : Int128Math.addLow(valueLow, halfLow);
-    long roundedHigh =
-        valueHigh < 0
-            ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
-            : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
-    return low;
-  }
-
-  public static long downscaleDecimal128ToDecimal128High(
+  public static long downscaleDecimal128ToDecimal128Wide(
       long valueLow,
       long valueHigh,
       long factorLow,
@@ -3009,29 +2872,23 @@ public final class DecimalDefinitions {
         valueHigh < 0
             ? Int128Math.subtractHigh(valueLow, valueHigh, halfLow, halfHigh)
             : Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
-    long low =
-        DivisorMagic.divideByFactorLow(
-            roundedLow,
-            roundedHigh,
-            factorLow,
-            factorHigh,
-            factorReciprocal,
-            factorReciprocalShift);
     long high =
-        DivisorMagic.divideByFactorHigh(
+        DivisorMagic.divideByFactorWide(
             roundedLow,
             roundedHigh,
             factorLow,
             factorHigh,
             factorReciprocal,
-            factorReciprocalShift);
+            factorReciprocalShift,
+            errors);
+    long low = errors.carriedLow();
     if (!Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
       errors.fail();
     }
     return high;
   }
 
-  public static FunctionValueException downscaleDecimal128ToDecimal128HighFailure(
+  public static FunctionValueException downscaleDecimal128ToDecimal128WideFailure(
       long valueLow,
       long valueHigh,
       long factorLow,

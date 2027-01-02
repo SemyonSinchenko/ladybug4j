@@ -70,6 +70,20 @@ Each record states:
   meeting D10's 1.5x threshold, and the end-to-end gate of change 151.3 (its `design.md`) shows no
   regression beyond the noise rule. The forced scalar `date` stage is slower than the interpreter
   (1.12-1.17); the flavor brings it to 0.73-0.78 of the interpreter.
+- **Update (change 519, 2027-01-02)**: the kernel is one method per operator and width
+  (`compareInt64Word{Eq,Ne,Lt,Le,Gt,Ge}`, `compareInt32Word...`, 69 bytes each) instead of one method
+  taking the operator code. A call site C2 does not inline (6 of 18 `INT64` and 4 of 9 `INT32` sites
+  over the types-small queries, "callee is too large") compiles the kernel on its own, where the shared
+  method saw every operator of its callers and lost the intrinsic. `VectorFlavorColdBenchmark`
+  (2,048 `INT64` rows, JMH 4 forks, 3 x 1 s warm-up, 5 x 1 s, GC profiler, AWS c7i, C1E/C6 off, CPUs
+  2-3), per-operator against shared: inlined with one operator at the call site 185.5 against
+  186.2 ns, with six 187.0 against 6,982.7 ns and 44,032 B per operation; not inlined (entries only)
+  174.3 against 196.0 ns and 173.3 against 6,531.5 ns and 44,032 B; the plain loop 492.7-539.7 ns
+  (one operator) and 1,254.6-1,364.9 ns (six).
+  Keep (2027-01-02): every cell of the per-operator form wins over the plain loop (2.8-7.8x) without
+  allocation. Single shots in fresh JVMs (12 forks x 60) cost 497-607 us for either vector form against
+  177-183 us for the plain loop (interpreter and C1 code of the Vector API), as before this change;
+  first executions of a dense `INT64` filter did not separate the forms within noise.
 
 ## Key words in the aggregate directory (change 135.3)
 
@@ -355,6 +369,15 @@ mechanism needs no record. The rules today:
 - **Decision**: keep (2026-12-23). Re-open or remove when a smoke on the gate machine shows `ByMagic`
   slower than plain for any dividend width, or the end-to-end queries lose beyond a noise twin. Not
   covered: column divisors, batches below 64 selected rows (as in 057).
+- **Update (change 521, 2027-01-02)**: the pairs became the carrying `divideInt128ByMagicWide` and
+  `moduloInt128ByMagicWide` over `DivisorMagic.int128Quotient`/`int128Remainder` (the quotient once per
+  row), and the plain definitions carrying `divideInt128Wide`/`moduloInt128Wide`. With the plain
+  one-word division now a single hardware division, the reciprocal quotient lost to it on 64-bit
+  dividends (AWS c7i host A, 4 forks, ns per 2,048 rows: 7,250 / 8,740 against 6,320), so
+  `int128Quotient` divides a dividend that fits one signed word in hardware, as `int128RemainderLow`
+  already did. Same session before and after (host B): 64-bit dividends 6,520-7,850 to 5,680-5,690
+  (plain 5,680-5,700), 100-bit dividends 14,530-14,570 to 14,940-15,070 (plain 17,690-17,900). Keep:
+  the reciprocal ties plain on one-word dividends and wins by 15 % on two-word ones.
 
 ## Vector `DOUBLE` arithmetic flavor of the interpreter's dense loops (change 116)
 
@@ -431,3 +454,30 @@ mechanism needs no record. The rules today:
 - **Decision**: keep (2027-01-01). Re-open when a smoke on the gate machine shows the carrying
   definitions above the floor by more than noise, or a decimal gate query loses beyond a noise
   twin.
+
+## 128-bit quotients, remainders and downscales computed once per row (change 521)
+
+- **Kernel**: the carrying definitions `divideInt128Wide`, `moduloInt128Wide` (over
+  `Int128Math.divide`/`remainder` taking a `LowWordSink`), their reciprocal overloads
+  `divideInt128ByMagicWide`/`moduloInt128ByMagicWide`, and `downscaleDecimal<w>ToDecimal128Wide` (over
+  `DivisorMagic.divideByFactorWide`). They replace `Low`/`High` pairs whose two calls each ran the long
+  division (three factor divisions per row for the downscales). Plain Java; no Vector API.
+- **Baseline**: the replaced pair's calls (`pair`, same session), the shipped pair on the tree before
+  the change, the low word alone (`lowOnly`, the one-division floor).
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C), C1E and C6 disabled, pinned to CPUs 2-3,
+  Temurin JDK 25.0.4.1 (2027-01-02).
+- **JMH configuration**: `Int128DividePairBenchmark`, `Int128ConstantDivisorBenchmark`,
+  `DecimalDownscaleBenchmark`, JMH 1.37 run directly with 4 forks, 3 x 1 s warm-up, 5 x 1 s
+  measurement, GC profiler.
+- **Grid**: `/` and `%` with one-word and two-word divisors over mixed-sign two-word dividends (1,024
+  rows); constant divisors 1000003, 1000000007, -97 over 64-bit and 100-bit dividends (2,048 rows);
+  downscales by 10^4, 10^18, 10^20 over 125-bit values (1,024 rows).
+- **Result** (µs per operation): `/` one-word divisor 10.46 carrying, 22.20 pair, 21.39 base, floor
+  9.72; two-word divisor 13.79, 23.88, 26.28, floor 12.66; `%` 10.36 against 18.82 and 14.92 against
+  32.07; constant divisors, 100-bit dividends: plain `/` 19.80 against 44.30 base, reciprocal `/` 16.16
+  against 20.96-28.31, `%` 16.27 against 31.63; downscales 7.70 / 8.24 / 10.72 against 19.70 / 19.66 /
+  28.13 for the pair. 0.0-0.3 B per operation.
+- **Decision**: keep (2027-01-02): 1.7-2.6x over the pairs, within 5-23 % of the one-division floor.
+  Re-open when a smoke on the gate machine shows a carrying definition above its floor by more than
+  noise. Not covered: the infallible pairs (`FLOOR`, `CEIL`, the decimal-to-`INT128` cast; draft 529),
+  `UINT128` `/` and `%` (one hardware division per word, no repeat).

@@ -284,39 +284,66 @@ class DivisorMagicTest {
         ErrorSink plain = new ErrorSink();
         ErrorSink reduced = new ErrorSink();
         assertEquals(
-            Int128Definitions.divideInt128Low(x[0], x[1], d[0], d[1]),
-            Int128Definitions.divideInt128ByMagicLow(x[0], x[1], d[0], d[1], magic, shift),
-            what);
-        assertEquals(
-            Int128Definitions.divideInt128High(x[0], x[1], d[0], d[1], plain),
-            Int128Definitions.divideInt128ByMagicHigh(
+            Int128Definitions.divideInt128Wide(x[0], x[1], d[0], d[1], plain),
+            Int128Definitions.divideInt128ByMagicWide(
                 x[0], x[1], d[0], d[1], magic, shift, reduced),
             what);
+        assertEquals(plain.carriedLow(), reduced.carriedLow(), what);
         boolean failed = plain.takeFailure();
         assertEquals(failed, reduced.takeFailure(), what);
         if (failed) {
           assertEquals(
-              Int128Definitions.divideInt128HighFailure(x[0], x[1], d[0], d[1]).getMessage(),
-              Int128Definitions.divideInt128ByMagicHighFailure(x[0], x[1], d[0], d[1], magic, shift)
+              Int128Definitions.divideInt128WideFailure(x[0], x[1], d[0], d[1]).getMessage(),
+              Int128Definitions.divideInt128ByMagicWideFailure(x[0], x[1], d[0], d[1], magic, shift)
                   .getMessage(),
               what);
         }
         assertEquals(
-            Int128Definitions.moduloInt128Low(x[0], x[1], d[0], d[1]),
-            Int128Definitions.moduloInt128ByMagicLow(x[0], x[1], d[0], d[1], magic, shift),
-            what);
-        assertEquals(
-            Int128Definitions.moduloInt128High(x[0], x[1], d[0], d[1], plain),
-            Int128Definitions.moduloInt128ByMagicHigh(
+            Int128Definitions.moduloInt128Wide(x[0], x[1], d[0], d[1], plain),
+            Int128Definitions.moduloInt128ByMagicWide(
                 x[0], x[1], d[0], d[1], magic, shift, reduced),
             what);
+        assertEquals(plain.carriedLow(), reduced.carriedLow(), what);
         failed = plain.takeFailure();
         assertEquals(failed, reduced.takeFailure(), what);
         if (failed) {
           assertEquals(
-              Int128Definitions.moduloInt128HighFailure(x[0], x[1], d[0], d[1]).getMessage(),
-              Int128Definitions.moduloInt128ByMagicHighFailure(x[0], x[1], d[0], d[1], magic, shift)
+              Int128Definitions.moduloInt128WideFailure(x[0], x[1], d[0], d[1]).getMessage(),
+              Int128Definitions.moduloInt128ByMagicWideFailure(x[0], x[1], d[0], d[1], magic, shift)
                   .getMessage(),
+              what);
+        }
+      }
+    }
+  }
+
+  /**
+   * The carrying quotient and remainder equal the per-word ones of {@code Int128Math} and the
+   * reciprocal per-word ones, on the same edge and random operands.
+   */
+  @Test
+  void int128CarryingResultsEqualThePerWordResults() {
+    for (long[] d : int128Divisors()) {
+      if ((d[0] | d[1]) == 0) {
+        continue;
+      }
+      long magic = DivisorMagic.int128Reciprocal(d[0], d[1]);
+      int shift = DivisorMagic.int128Shift(d[0], d[1]);
+      for (long[] x : int128Dividends()) {
+        String what = "(" + x[0] + ", " + x[1] + ") by (" + d[0] + ", " + d[1] + ")";
+        ErrorSink sink = new ErrorSink();
+        long high = Int128Math.divide(x[0], x[1], d[0], d[1], sink);
+        assertEquals(Int128Math.divideHigh(x[0], x[1], d[0], d[1]), high, what);
+        assertEquals(Int128Math.divideLow(x[0], x[1], d[0], d[1]), sink.carriedLow(), what);
+        high = Int128Math.remainder(x[0], x[1], d[0], d[1], sink);
+        assertEquals(Int128Math.remainderHigh(x[0], x[1], d[0], d[1]), high, what);
+        assertEquals(Int128Math.remainderLow(x[0], x[1], d[0], d[1]), sink.carriedLow(), what);
+        if (magic != 0) {
+          high = DivisorMagic.int128Quotient(x[0], x[1], d[0], magic, shift, sink);
+          assertEquals(DivisorMagic.int128QuotientHigh(x[0], x[1], d[0], magic, shift), high, what);
+          assertEquals(
+              DivisorMagic.int128QuotientLow(x[0], x[1], d[0], magic, shift),
+              sink.carriedLow(),
               what);
         }
       }

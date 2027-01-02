@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
@@ -239,6 +240,63 @@ class KernelEmitterTest {
     // Propagating rule skips a failing body: a null dividend over a zero divisor is null.
     assertEquals("null", compute(source, types, 1L, 0L, false, true));
     assertEquals("null", compute(source, types, 1L, 0L, true, false));
+  }
+
+  /**
+   * The {@code INT128} quotient and remainder are carrying, with a constant divisor too: the
+   * reciprocal overload is called once per row, and a divisor without a reciprocal runs the plain
+   * definition's failure.
+   */
+  @Test
+  void theInt128ReciprocalOverloadsCarryTheLowWord() throws Exception {
+    for (ScalarImplementation operator :
+        List.of(ScalarImplementation.DIVIDE, ScalarImplementation.MODULO)) {
+      LogicalType int128 = LogicalType.of(LogicalTypeId.INT128);
+      KernelDescriptor kernel =
+          KernelDescriptors.forTypes(operator, List.of(int128, int128), int128).orElseThrow();
+      assertTrue(kernel.carriesLowWord(), kernel.toString());
+      KernelDescriptor reciprocal = kernel.reciprocalDivisorOverload();
+      assertTrue(reciprocal.carriesLowWord(), reciprocal.toString());
+      String name = reciprocal.definition().method() + "Wide";
+      String rendered =
+          KernelEmitter.render(
+              reciprocal,
+              List.of("leftLow", "leftHigh", "rightLow", "rightHigh", "magic", "shift"),
+              List.of("true", "true"),
+              "result$",
+              "valid$",
+              "errors$",
+              "    ",
+              call -> "return " + call + ".nativeMessage();");
+      assertEquals(1, rendered.split(name + "\\(", -1).length - 1, rendered);
+      assertTrue(rendered.contains("result$Low = errors$.carriedLow();"), rendered);
+      assertTrue(!rendered.contains("ByMagicLow(") && !rendered.contains("ByMagicHigh("), rendered);
+      String source =
+          "import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;\n"
+              + "import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;\n"
+              + "public final class Emitted {\n"
+              + "  public static Object compute(long leftLow, long leftHigh, long rightLow,"
+              + " long rightHigh, long magic, int shift) {\n"
+              + "    long result$Low = 0L;\n"
+              + "    long result$High = 0L;\n"
+              + "    boolean valid$ = false;\n"
+              + "    final ErrorSink errors$ = new ErrorSink();\n"
+              + rendered
+              + "    return result$Low + \",\" + result$High;\n"
+              + "  }\n}\n";
+      Class<?>[] types =
+          types(long.class, long.class, long.class, long.class, long.class, int.class);
+      long magic = DivisorMagic.int128Reciprocal(-7L, -1L);
+      int shift = DivisorMagic.int128Shift(-7L, -1L);
+      // -(2^64 + 6) by -7: quotient 2635249153387078803 (low word only), remainder -1.
+      boolean divide = operator == ScalarImplementation.DIVIDE;
+      assertEquals(
+          divide ? "2635249153387078803,0" : "-1,-1",
+          compute(source, types, -6L, -2L, -7L, -1L, magic, shift));
+      assertEquals(
+          divide ? "Runtime exception: Divide by zero." : "Runtime exception: Modulo by zero.",
+          compute(source, types, 100L, 0L, 0L, 0L, 0L, 0));
+    }
   }
 
   /**

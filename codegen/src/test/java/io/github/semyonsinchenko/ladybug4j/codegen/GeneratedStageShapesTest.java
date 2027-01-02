@@ -70,7 +70,7 @@ class GeneratedStageShapesTest {
   /**
    * Chunk 0: x, y and k INT64, s STRING, big INT128, iv INTERVAL, d DOUBLE, i INT32, b BOOL, id
    * INTERNAL_ID, then the outputs. Chunk 1 is flat: fx INT64, fs STRING, fbig INT128, fiv INTERVAL,
-   * then its outputs.
+   * then its outputs. The last output of each chunk is a STRING.
    */
   private static final List<RegionHarness.ChunkSpec> CHUNKS =
       List.of(
@@ -93,8 +93,9 @@ class GeneratedStageShapesTest {
                   LogicalTypeId.INT128,
                   LogicalTypeId.INT128,
                   LogicalTypeId.INTERVAL,
-                  LogicalTypeId.DOUBLE),
-              List.of(10, 11, 12, 13, 14, 15, 16),
+                  LogicalTypeId.DOUBLE,
+                  LogicalTypeId.STRING),
+              List.of(10, 11, 12, 13, 14, 15, 16, 17),
               false),
           new RegionHarness.ChunkSpec(
               true,
@@ -104,8 +105,9 @@ class GeneratedStageShapesTest {
                   LogicalTypeId.INT128,
                   LogicalTypeId.INTERVAL,
                   LogicalTypeId.INT64,
-                  LogicalTypeId.BOOL),
-              List.of(4, 5),
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.STRING),
+              List.of(4, 5, 6),
               false));
 
   private static final int OUT_LONG = 10;
@@ -115,6 +117,7 @@ class GeneratedStageShapesTest {
   private static final int OUT_BIG2 = 14;
   private static final int OUT_INTERVAL = 15;
   private static final int OUT_DOUBLE = 16;
+  private static final int OUT_STRING = 17;
 
   private static ExpressionDescription x() {
     return ref(LogicalTypeId.INT64, 0, 0);
@@ -655,6 +658,95 @@ class GeneratedStageShapesTest {
             mixedBatches(33),
             List.of(),
             ExecutionParameters.of(new Object[] {strings.encode("ab")})));
+    checkAll(cases);
+  }
+
+  /**
+   * A projected CASE whose every result is a STRING constant (a literal, a parameter or null) runs
+   * generated as a choice of constants and writes the same strings, nulls and selection as the
+   * scalar evaluators: guarded and branch-free conditions, a flat target, a null ELSE, and a
+   * parameter result with a string and with a null value.
+   */
+  @Test
+  void stringConstantCaseRegionsEqualScalar() {
+    Utf8ConstantPool strings = new Utf8ConstantPool();
+    ExpressionDescription parameter =
+        new ExpressionDescription.Parameter(LogicalType.STRING, 0, TestRegions.source("$p"));
+    List<Case> cases = new ArrayList<>();
+    cases.add(
+        mixed(
+            "string literal CASE",
+            41,
+            region(
+                projection(
+                    1,
+                    out(
+                        caseOf(
+                            LogicalTypeId.STRING,
+                            List.of(
+                                call("GREATER_THAN", x(), int64(0)),
+                                call("LESS_THAN", y(), int64(0))),
+                            List.of(string("positive"), string("")),
+                            string("a longer string than twelve bytes")),
+                        OUT_STRING)))));
+    cases.add(
+        mixed(
+            "string CASE with a null ELSE after a guarded division",
+            42,
+            region(
+                projection(
+                    1,
+                    out(
+                        new ExpressionDescription.Case(
+                            List.of(call("GREATER_THAN", call("/", x(), y()), int64(0)), b()),
+                            List.of(string("q"), literal(LogicalTypeId.STRING, null)),
+                            literal(LogicalTypeId.STRING, null),
+                            LogicalType.STRING,
+                            TestRegions.source("case")),
+                        OUT_STRING)))));
+    cases.add(
+        mixed(
+            "flat string CASE",
+            43,
+            region(
+                Set.of(1),
+                projection(
+                    1,
+                    computed(
+                        caseOf(
+                            LogicalTypeId.STRING,
+                            List.of(call("GREATER_THAN", fx(), int64(0))),
+                            List.of(string("up")),
+                            string("down")),
+                        1,
+                        6,
+                        true),
+                    out(call("+", x(), fx()), OUT_LONG)))));
+    cases.add(
+        new Case(
+            "string parameter CASE",
+            region(
+                projection(
+                    1,
+                    out(
+                        caseOf(
+                            LogicalTypeId.STRING,
+                            List.of(call("EQUALS", s(), string("a"))),
+                            List.of(parameter),
+                            string("other")),
+                        OUT_STRING))),
+            CHUNKS,
+            mixedBatches(44),
+            List.of(new DataPos(0, OUT_STRING)),
+            ExecutionParameters.of(new Object[] {strings.encode("from a parameter")})));
+    cases.add(
+        new Case(
+            "null string parameter CASE",
+            cases.getLast().region(),
+            CHUNKS,
+            mixedBatches(45),
+            List.of(new DataPos(0, OUT_STRING)),
+            ExecutionParameters.of(new Object[] {null})));
     checkAll(cases);
   }
 

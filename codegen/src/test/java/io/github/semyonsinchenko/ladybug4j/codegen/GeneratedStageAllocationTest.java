@@ -13,7 +13,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
@@ -27,8 +29,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Steady-state allocation of generated regions: per warmed batch, a generated filter, a generated
- * projection, and the string template allocate only the documented view shells and no native
- * memory. Measured on the calling thread with the JDK thread allocation counter.
+ * projection, the string template, and a CASE of string constants allocate only the documented view
+ * shells and no native memory. Measured on the calling thread with the JDK thread allocation
+ * counter.
  */
 class GeneratedStageAllocationTest {
 
@@ -159,5 +162,34 @@ class GeneratedStageAllocationTest {
                         false))),
             SelectionForm.BITMASK);
     assertTrue(bytes <= BUDGET, "string template: " + bytes + " bytes per batch");
+  }
+
+  /** A CASE of string constants writes its strings from the codes without a per-row object. */
+  @Tag("allocation")
+  @ParameterizedTest
+  @EnumSource(SelectionForm.class)
+  void aStringConstantCaseStaysWithinTheShellBudget(SelectionForm form) {
+    long bytes =
+        perBatch(
+            region(
+                projection(
+                    1,
+                    computed(
+                        new ExpressionDescription.Case(
+                            List.of(
+                                call(
+                                    "GREATER_THAN",
+                                    ref(LogicalTypeId.INT64, 0, 0),
+                                    literal(LogicalTypeId.INT64, 0L)),
+                                call("IS_NULL", ref(LogicalTypeId.DATE, 0, 2))),
+                            List.of(string("positive"), literal(LogicalTypeId.STRING, null)),
+                            string("a string longer than twelve bytes"),
+                            LogicalType.STRING,
+                            TestRegions.source("case")),
+                        0,
+                        8,
+                        false))),
+            form);
+    assertTrue(bytes <= BUDGET, form + " string CASE: " + bytes + " bytes per batch");
   }
 }

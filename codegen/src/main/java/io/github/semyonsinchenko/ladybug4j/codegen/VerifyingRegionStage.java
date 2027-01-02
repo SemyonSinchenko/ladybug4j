@@ -310,35 +310,38 @@ final class VerifyingRegionStage implements RegionStage {
     boolean equal =
         expectedNull == actualNull
             && (expectedNull
-                || switch (type) {
-                  case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
-                  case INT32, UINT32 -> expected.getInt(row) == actual.getInt(row);
-                  case INT64, UINT64 -> expected.getLong(row) == actual.getLong(row);
-                  case INT16, UINT16 -> expected.getShort(row) == actual.getShort(row);
-                  case INT8, UINT8 -> expected.getByte(row) == actual.getByte(row);
-                  // Floating outputs compare bit patterns: NaN payloads and -0.0 must agree.
-                  case DOUBLE ->
-                      Double.doubleToRawLongBits(expected.getDouble(row))
-                          == Double.doubleToRawLongBits(actual.getDouble(row));
-                  case FLOAT ->
-                      Float.floatToRawIntBits(expected.getFloat(row))
-                          == Float.floatToRawIntBits(actual.getFloat(row));
-                  // Both raw words of a two-word output: an interval's spelling must agree too.
-                  case INT128, UINT128, INTERVAL ->
-                      expected.int128Low(row) == actual.int128Low(row)
-                          && expected.int128High(row) == actual.int128High(row);
-                  case ANY,
-                      INTERNAL_ID,
-                      ALP_EXCEPTION_FLOAT,
-                      ALP_EXCEPTION_DOUBLE,
-                      STRING,
-                      JSON,
-                      LIST,
-                      ARRAY,
-                      STRUCT,
-                      POINTER ->
-                      throw new IllegalStateException("no verification of " + type + " outputs");
-                });
+                || write.strings() && expected.utf8Bytes(row).mismatch(actual.utf8Bytes(row)) < 0
+                || !write.strings()
+                    && switch (type) {
+                      case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
+                      case INT32, UINT32 -> expected.getInt(row) == actual.getInt(row);
+                      case INT64, UINT64 -> expected.getLong(row) == actual.getLong(row);
+                      case INT16, UINT16 -> expected.getShort(row) == actual.getShort(row);
+                      case INT8, UINT8 -> expected.getByte(row) == actual.getByte(row);
+                      // Floating outputs compare bit patterns: NaN payloads and -0.0 must agree.
+                      case DOUBLE ->
+                          Double.doubleToRawLongBits(expected.getDouble(row))
+                              == Double.doubleToRawLongBits(actual.getDouble(row));
+                      case FLOAT ->
+                          Float.floatToRawIntBits(expected.getFloat(row))
+                              == Float.floatToRawIntBits(actual.getFloat(row));
+                      // Both raw words of a two-word output: an interval's spelling must agree too.
+                      case INT128, UINT128, INTERVAL ->
+                          expected.int128Low(row) == actual.int128Low(row)
+                              && expected.int128High(row) == actual.int128High(row);
+                      case ANY,
+                          INTERNAL_ID,
+                          ALP_EXCEPTION_FLOAT,
+                          ALP_EXCEPTION_DOUBLE,
+                          STRING,
+                          JSON,
+                          LIST,
+                          ARRAY,
+                          STRUCT,
+                          POINTER ->
+                          throw new IllegalStateException(
+                              "no verification of " + type + " outputs");
+                    });
     if (!equal) {
       throw mismatch(
           generated,

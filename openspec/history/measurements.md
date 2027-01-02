@@ -3684,3 +3684,143 @@ Attribution of the other cases on the same host, types-medium, 8 workers, 2 fork
 Warm loops per mode, LDBC SF1, µs per execution: q27 1 worker interpreted 790-847, eager 903-974, adaptive
 762-805; q16 362-440, 380-463, 357-424; q28 1 worker 152-172, 162-175, 179-197; q28 2 workers 140-144,
 155-179, 159-177.
+
+### 521 — 128-bit quotients once per row (2027-01-02)
+
+AWS `c7i.4xlarge` host A, C1E/C6 disabled, pinned to CPUs 2-3, Temurin 25.0.4.1, JMH run directly with 4
+forks, 3 x 1 s warm-up, 5 x 1 s measurement, GC profiler; head is the working tree, base the committed
+tree before the change (`99f6650b`), both in the same session.
+
+`Int128DividePairBenchmark` (1,024 rows per operation, µs per operation; mixed-sign two-word dividends,
+`narrow` one-word divisors, `wide` two-word divisors; `pair` runs the shipped `Low`/`High` definitions,
+`lowOnly` the low word alone as the one-division floor):
+
+| divisor, operation | head carrying | head pair | base pair | floor (low only) |
+|---|---|---|---|---|
+| narrow, `/` | 10.46 | 22.20 | 21.39 | 9.72 |
+| wide, `/` | 13.79 | 23.88 | 26.28 | 12.66 |
+| narrow, `%` | 10.36 | 18.82 | - | 9.85 |
+| wide, `%` | 14.92 | 32.07 | - | 12.12 |
+
+`Int128ConstantDivisorBenchmark` (2,048 rows, µs; divisor 1000003, the other divisors within 3% except
+where noted; dividends of 64 or 100 significant bits):
+
+| form | bits | head | base |
+|---|---|---|---|
+| plain `/` (carrying) | 64 | 6.32 | 15.81 |
+| plain `/` (carrying) | 100 | 19.80 | 44.30 |
+| reciprocal `/` (carrying) | 64 | 7.25 (-97: 8.74) | 11.55 |
+| reciprocal `/` (carrying) | 100 | 16.16 | 20.96 (1000000007 and -97: 27.7, 28.3) |
+| reciprocal `/` (head pair) | 100 | 21.13 | - |
+| plain `%` (carrying) | 100 | 19.41 | 38.64 |
+| reciprocal `%` (carrying) | 100 | 16.27 | 31.63 |
+| `%` | 64 | 6.1-6.3 every form | 6.2-6.3 (plain -97: 9.46) |
+
+`DecimalDownscaleBenchmark` (1,024 rows, µs, head tree; `pair` replays the shipped `Low`/`High` calls):
+shift 4: 7.70 carrying, 19.70 pair; shift 18: 8.24 and 19.66; shift 20: 10.72 and 28.13.
+
+Allocation is 0.0-0.3 B per operation in every cell (no per-row object). The carrying forms run
+1.7-2.6x faster than the pairs and within 5-23 % of the one-division floor.
+
+### One-word dividends skip the reciprocal
+
+The measurements show one exception: with 64-bit dividends, the reciprocal quotient (7.25 µs, 8.74 µs
+for -97) is slower than the plain carrying division (6.32 µs), whose one-word path is one hardware
+division; the remainder already had that path (`int128RemainderLow`), which is why every `%` form ties.
+`DivisorMagic.int128Quotient` therefore divides a dividend that fits one signed word in hardware; it
+cannot overflow, as a divisor with a reciprocal is never -1. The downscales share `int128Quotient`.
+
+Before and after the fast path, AWS c7i host B (same configuration, the same session, JMH 4 forks;
+µs per 2,048 rows, divisors 1000003 / 1000000007 / -97):
+
+| cell | before | after | plain |
+|---|---|---|---|
+| reciprocal `/`, 64-bit dividends | 6.54 / 6.52 / 7.85 | 5.69 / 5.68 / 5.69 | 5.68-5.70 |
+| reciprocal `/`, 100-bit dividends | 14.53 / 14.56 / 14.57 | 15.05 / 14.94 / 15.07 | 17.69-17.90 |
+
+and the downscales over 125-bit values only (µs per 1,024 rows, shift 4 / 18 / 20): 6.98 / 7.44 / 9.61
+before, 7.22 / 7.29 / 9.65 after. A one-word dividend's reciprocal quotient is 13-27 % faster and ties
+the plain division; a two-word dividend pays the branch, up to 3.6 %. Kept: decimal and `INT128` values
+of at most 64 significant bits are the common case, and the reciprocal still beats the plain division
+on two-word dividends by 15 %.
+
+### 519 — one compare kernel per operator (2027-01-02)
+
+AWS `c7i.4xlarge` host A, C1E/C6 disabled, CPUs 2-3, Temurin 25.0.4.1; head is the working tree, base
+the committed tree before the change (`99f6650b`), same session.
+
+`VectorFlavorColdBenchmark` (2,048 `INT64` rows, 32 words per operation; `operators` is how many of the
+six operators one call site cycles through; `shared` replays the replaced kernel, which takes the
+operator as an argument; `scalar` is the plain loop; JMH run directly, 4 forks, 3 x 1 s warm-up,
+5 x 1 s measurement, GC profiler):
+
+| cell | operators | per operator | shared | scalar |
+|---|---|---|---|---|
+| steady state, ns | 1 | 185.5, 0 B | 186.2, 0 B | 539.7 |
+| steady state, ns | 6 | 187.0, 0 B | 6,982.7, 44,032 B | 1,364.9 |
+| single shot in fresh JVMs (12 forks x 60), µs | 1 | 545 ± 307 | 497 ± 264 | 177 ± 32 |
+| single shot in fresh JVMs (12 forks x 60), µs | 6 | 607 ± 320 | 513 ± 247 | 183 ± 32 |
+
+With six operators at one call site, the shared kernel is not intrinsified and allocates 21 bytes per row;
+the per-operator kernels stay at the one-operator time (37x). With one operator they tie. A single shot
+in a fresh JVM runs the interpreter and the C1 code of the Vector API (about 91-94 KB per operation
+either way) and does not separate the two within its noise.
+
+Not inlined (the call sites of the audit where C2 gave up): the same benchmark with
+`-XX:CompileCommand=dontinline` on the public kernel entries only (`VectorFlavors::compareInt*` and the
+replayed shared method), so each kernel is compiled on its own with the operators its call site passed
+(AWS c7i host B, same configuration, same day; ns per operation):
+
+| operators | per operator | shared | scalar |
+|---|---|---|---|
+| 1 | 174.3, 0 B | 196.0, 0 B | 492.7 |
+| 6 | 173.3, 0 B | 6,531.5, 44,032 B | 1,254.6 |
+
+A per-operator kernel compiled on its own keeps its constant comparison: it stays intrinsified, at the
+inlined time and without allocation, where the shared kernel falls back to Java with six operators
+(37.7x). A first run of this cell on host A also kept the kernels' private load helpers out of
+inlining, which is not a state C2 reaches (the helpers are 16 bytes, below the 35-byte size C2 always
+inlines), and made every form allocate; it
+is not used.
+
+First executions in fresh JVMs (types-small, eager, 1 worker, `MATCH (n:T) WHERE n.i64n < 0 RETURN
+count(*)`, 20 JVMs per cell, median ms of the first, second and third execution, each including
+prepare; the `SCALAR_FLAVORS` fault turns the flavour off):
+
+| tree | flavour | 1st | 2nd | 3rd |
+|---|---|---|---|---|
+| head | on | 1,122.6 | 89.8 | 25.4 |
+| head | off | 1,078.0 | 94.5 | 29.4 |
+| base | on | 1,120.6 | 79.0 | 36.5 |
+| base | off | 1,054.8 | 102.0 | 58.6 |
+
+The interquartile ranges (first execution 1,041-1,184 ms, second 59-183 ms) cover every difference
+between the trees; the first execution with the flavour pays about 45-65 ms for loading the Vector API
+in both trees.
+
+### 518 — string constants from fused stages (2027-01-02)
+
+AWS `c7i.4xlarge` host B, C1E/C6 disabled, Temurin 25.0.4.1, benchmark runner on LDBC SNB SF1 (b2 and
+b2-ctl of the compute workload), eager and adaptive, 1 worker (CPUs 2-3) and 8 workers (CPUs 2-9),
+4 forks, 5 runs after a 10-15 s warm-up (2027-01-02); head is the working tree, pre the same tree with this change's
+six codegen files reverted, twin a second head cell in the same session; interpreted head as reference.
+
+Warm medians in ms over the pooled runs of the 4 forks, pre / head and twin / head; every cell returns the same result checksum:
+
+| query | workers | mode | head | pre | twin | pre / head | twin / head |
+|---|---|---|---|---|---|---|---|
+| b2 | 1 | eager | 4,142.5 | 4,915.9 | 4,161.7 | 1.187 | 1.005 |
+| b2 | 1 | adaptive | 4,218.1 | 4,961.0 | 4,154.8 | 1.176 | 0.985 |
+| b2-ctl | 1 | eager | 3,932.4 | 3,936.8 | 3,947.2 | 1.001 | 1.004 |
+| b2-ctl | 1 | adaptive | 3,955.0 | 3,889.3 | 3,960.7 | 0.983 | 1.001 |
+| b2 | 8 | eager | 589.4 | 706.7 | 591.8 | 1.199 | 1.004 |
+| b2 | 8 | adaptive | 604.6 | 708.5 | 608.7 | 1.172 | 1.007 |
+| b2-ctl | 8 | eager | 551.6 | 554.1 | 556.1 | 1.005 | 1.008 |
+| b2-ctl | 8 | adaptive | 575.4 | 599.6 | 586.9 | 1.042 | 1.020 |
+
+Fork medians do not overlap between head and pre for b2 in any cell (for example 1 worker eager:
+head 4,125-4,162, pre 4,894-4,924). Interpreted head at 1 worker: b2 4,925.8, b2-ctl 4,692.8. b2 now
+runs its filter and its `CASE` in one generated region and is 15-17 % faster at 1 and 8 workers, within
+5-7 % of its integer-key control (from 25-28 % before). The proposal's note that b2 ran slower eager
+than interpreted at 1 worker is not reproduced on this host: eager was equal to interpreted before the
+change (4,916 / 4,926) and is 16 % faster now.

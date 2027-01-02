@@ -193,10 +193,10 @@ A `CASE` with a `BOOL`, `DATE`, `SERIAL`, integer (`INT8` to `UINT64`), `DOUBLE`
 - **THEN** the region is generated, and it reports the row reference evaluator's error whether `f` or `a` fails
 
 ### Requirement: CASE forms that stay scalar
-A `CASE` with another result type SHALL run on the scalar evaluators with a stated reason; an `INTERNAL_ID` result has the reason `CASE result is an internal ID, which generated stages do not write`. A `CASE` with a fallible flat node in a branch after its first WHEN, including a flat right operand of a guarded `AND`/`OR` that may raise, SHALL stay scalar with the reason `CASE branch can fail outside the rows it produces`; flat nodes of the first WHEN MAY fail in a fused stage.
+A `CASE` with another result type SHALL run on the scalar evaluators with a stated reason, except the `STRING` choice of constants (requirement "A CASE of string constants writes strings"); an `INTERNAL_ID` result has the reason `CASE result is an internal ID, which generated stages do not write`, and any other `STRING` `CASE` the reason `CASE result is not fixed-width`. A `CASE` with a fallible flat node in a branch after its first WHEN, including a flat right operand of a guarded `AND`/`OR` that may raise, SHALL stay scalar with the reason `CASE branch can fail outside the rows it produces`; flat nodes of the first WHEN MAY fail in a fused stage.
 
 #### Scenario: String and interval results fall back
-- **WHEN** a `CASE` with a `STRING` result, and one with an `INTERVAL` result, is prepared in eager mode
+- **WHEN** a `CASE` with a `STRING` result that returns a column, and one with an `INTERVAL` result, is prepared in eager mode
 - **THEN** each region runs on the scalar evaluators, and the explain report names the node and the reason
 
 #### Scenario: Internal-ID result falls back
@@ -334,7 +334,7 @@ In interpreted, eager and tiered modes one execution SHALL use one fixed choice 
 - **THEN** the region and the aggregate both run interpreted, and the report shows the region's fallback reason on both lines
 
 ### Requirement: Morsel-boundary switch
-When a region's warm compiled stage is published, or an operator's compiled stage is published and warm, during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement and decayed on both paths at every morsel a worker ends, whichever path it ran and whether or not its last flush carried samples (never per flush inside a morsel), becomes the preferred path only by a relative margin of 3 % over the preferred path, which every worker of the prepared statement shares and which an exploring morsel does not change; every 32nd morsel of the region or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. The profile SHALL count exploring morsels apart from changes of the preferred path. Every batch of a morsel SHALL run on one path; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
+When a region's warm compiled stage is published, or an operator's compiled stage is published and warm, during an adaptive execution, each worker SHALL choose the path of its next morsel at the morsel boundary, into the same worker state, in either direction: the path with the lower decaying average time (per input row for a region, per batch for an operator stage), measured on both paths by every worker of the prepared statement and decayed on both paths at every morsel a worker ends, whichever path it ran and whether or not its last flush carried samples (never per flush inside a morsel), becomes the preferred path only by a relative margin of 3 % over the preferred path, which every worker of the prepared statement shares and which an exploring morsel does not change; every 32nd morsel of the region or of the operator's binding, counted over every worker and execution, runs on the other path so both averages stay current. The profile SHALL count exploring morsels apart from changes of the preferred path. Every batch of a morsel SHALL run on one path, and a batch handed from one path to the other at a morsel boundary SHALL keep the multiplicity its source published with it; a single-morsel pipeline stays on the path it started on; results SHALL equal a run without a switch. A test option SHALL force the generated path wherever one is published.
 
 #### Scenario: Switch in multi-worker execution
 - **WHEN** a long adaptive query with an eligible filter and projection region, or an aggregate sink, runs with 4 workers with the generated path forced, and the compiled stage is published while the scan has morsels left
@@ -383,6 +383,10 @@ When a region's warm compiled stage is published, or an operator's compiled stag
 #### Scenario: A morsel of many flushes does not outweigh earlier morsels
 - **WHEN** the averages hold ten morsels of a hundred flushes each, interpreted at 90 and generated at 100 per unit, and one more generated morsel adds a hundred flushes at 50 per unit
 - **THEN** the interpreted path stays preferred through every flush of that morsel
+
+#### Scenario: A handed-off batch keeps its multiplicity
+- **WHEN** an adaptive filter and projection region over three one-batch morsels with multiplicities 3, 5 and 7 runs generated, then interpreted, then generated
+- **THEN** every batch the region produces carries its source's multiplicity
 
 ### Requirement: Background compile service
 Each database SHALL own one compile service with a bounded worker pool separate from query workers, a bounded request queue and a finite per-compile timeout. Requests for one cache key SHALL share one compilation. A queued request SHALL be cancelled when every execution waiting for it was cancelled, and every request when the database closes. A full queue, timeout or failure MUST leave the region interpreted and MUST NOT fail the query.
@@ -702,3 +706,14 @@ A stage class with a method over the split size (5,000 bytes, or the budget when
 #### Scenario: Region within the split size
 - **WHEN** every method of a region's class fits the split size
 - **THEN** the region binds the partition made at analysis
+
+### Requirement: A CASE of string constants writes strings
+A projected `CASE` whose every THEN and ELSE is a `STRING` literal, a `STRING` parameter or a null literal SHALL be fused: its stage SHALL choose an `INT32` code per selected row (the constant's slot, or null), and the region SHALL write each selected row's constant into the projection's `STRING` output (Arrow offsets and data) with no per-row object. A null parameter value SHALL write null. Such a write MUST NOT be fused into an aggregate update as its argument, and verification mode SHALL compare its strings byte for byte.
+
+#### Scenario: String constants are chosen in a fused stage
+- **WHEN** a projected `CASE` whose results are `STRING` literals, a `STRING` parameter (with a value and with null) and a null literal runs in eager mode, with verification, and in adaptive mode across the hand-off, over every selection form, a flat target and nulls
+- **THEN** its region runs generated, and its strings, nulls and selection equal the scalar evaluators'
+
+#### Scenario: A string CASE feeding an aggregate is not fused into the update
+- **WHEN** `count` of such a `CASE` is grouped in eager mode, and the statement prepared with a string parameter runs with null
+- **THEN** the counts equal the scalar evaluators': the null parameter is not counted

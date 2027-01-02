@@ -22,14 +22,14 @@ import org.openjdk.jmh.annotations.TearDown;
 
 /**
  * Cold cost of the compare-to-bitmask flavor: one 2048-row {@code INT64} batch compared with a
- * constant into 32 result words, by a plain scalar word loop ({@code scalar}), by the shipped
- * shared method that takes the operator as an {@code int} ({@code shared}, {@link
- * VectorFlavors#compareInt64Word}), and by one Vector API method per operator ({@code
- * perOperator}). {@code operators} is how many of the six operators the calls cycle through, so the
- * shared method sees one operator or all six. Run in single-shot mode with no warm-up and many
- * forks to see the time and allocation of the first calls in a fresh process, and in average-time
- * mode for the steady state; a bound for the decision on running vector kernels only once warm, not
- * a benchmark conclusion.
+ * constant into 32 result words, by a plain scalar word loop ({@code scalar}), by one method that
+ * takes the operator as an {@code int} ({@code shared}, the form before the shipped one, kept here
+ * as the baseline), and by the shipped methods, one per operator ({@code perOperator}, {@link
+ * VectorFlavors#compareInt64WordLt} and its siblings). {@code operators} is how many of the six
+ * operators the calls cycle through, so the shared method sees one operator or all six. Run in
+ * single-shot mode with no warm-up and many forks to see the time and allocation of the first calls
+ * in a fresh process, and in average-time mode for the steady state; a bound for the decision on
+ * running vector kernels only once warm, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.SingleShotTime)
@@ -102,7 +102,7 @@ public class VectorFlavorColdBenchmark {
     final int op = nextOperator();
     long bits = 0;
     for (int w = 0; w < WORDS; w++) {
-      bits += Long.bitCount(VectorFlavors.compareInt64Word(data, (long) w << 6, c, op));
+      bits += Long.bitCount(sharedWord(data, (long) w << 6, c, op));
     }
     return bits;
   }
@@ -115,82 +115,53 @@ public class VectorFlavorColdBenchmark {
     switch (nextOperator()) {
       case VectorFlavors.EQ -> {
         for (int w = 0; w < WORDS; w++) {
-          bits += Long.bitCount(eq(data, (long) w << 6, c));
+          bits += Long.bitCount(VectorFlavors.compareInt64WordEq(data, (long) w << 6, c));
         }
       }
       case VectorFlavors.NE -> {
         for (int w = 0; w < WORDS; w++) {
-          bits += Long.bitCount(ne(data, (long) w << 6, c));
+          bits += Long.bitCount(VectorFlavors.compareInt64WordNe(data, (long) w << 6, c));
         }
       }
       case VectorFlavors.LT -> {
         for (int w = 0; w < WORDS; w++) {
-          bits += Long.bitCount(lt(data, (long) w << 6, c));
+          bits += Long.bitCount(VectorFlavors.compareInt64WordLt(data, (long) w << 6, c));
         }
       }
       case VectorFlavors.LE -> {
         for (int w = 0; w < WORDS; w++) {
-          bits += Long.bitCount(le(data, (long) w << 6, c));
+          bits += Long.bitCount(VectorFlavors.compareInt64WordLe(data, (long) w << 6, c));
         }
       }
       case VectorFlavors.GT -> {
         for (int w = 0; w < WORDS; w++) {
-          bits += Long.bitCount(gt(data, (long) w << 6, c));
+          bits += Long.bitCount(VectorFlavors.compareInt64WordGt(data, (long) w << 6, c));
         }
       }
       default -> {
         for (int w = 0; w < WORDS; w++) {
-          bits += Long.bitCount(ge(data, (long) w << 6, c));
+          bits += Long.bitCount(VectorFlavors.compareInt64WordGe(data, (long) w << 6, c));
         }
       }
     }
     return bits;
   }
 
-  private static long eq(MemorySegment data, long firstRow, long c) {
+  /** The shared kernel with a run-time operator, as shipped before one method per operator. */
+  private static long sharedWord(MemorySegment data, long firstRow, long c, int op) {
+    VectorOperators.Comparison comparison =
+        switch (op) {
+          case VectorFlavors.EQ -> VectorOperators.EQ;
+          case VectorFlavors.NE -> VectorOperators.NE;
+          case VectorFlavors.LT -> VectorOperators.LT;
+          case VectorFlavors.LE -> VectorOperators.LE;
+          case VectorFlavors.GT -> VectorOperators.GT;
+          default -> VectorOperators.GE;
+        };
+    LongVector right = LongVector.broadcast(LONGS, c);
     long word = 0;
     for (int lane = 0; lane < 64; lane += LONGS.length()) {
-      word |= load(data, firstRow + lane).compare(VectorOperators.EQ, c).toLong() << lane;
-    }
-    return word;
-  }
-
-  private static long ne(MemorySegment data, long firstRow, long c) {
-    long word = 0;
-    for (int lane = 0; lane < 64; lane += LONGS.length()) {
-      word |= load(data, firstRow + lane).compare(VectorOperators.NE, c).toLong() << lane;
-    }
-    return word;
-  }
-
-  private static long lt(MemorySegment data, long firstRow, long c) {
-    long word = 0;
-    for (int lane = 0; lane < 64; lane += LONGS.length()) {
-      word |= load(data, firstRow + lane).compare(VectorOperators.LT, c).toLong() << lane;
-    }
-    return word;
-  }
-
-  private static long le(MemorySegment data, long firstRow, long c) {
-    long word = 0;
-    for (int lane = 0; lane < 64; lane += LONGS.length()) {
-      word |= load(data, firstRow + lane).compare(VectorOperators.LE, c).toLong() << lane;
-    }
-    return word;
-  }
-
-  private static long gt(MemorySegment data, long firstRow, long c) {
-    long word = 0;
-    for (int lane = 0; lane < 64; lane += LONGS.length()) {
-      word |= load(data, firstRow + lane).compare(VectorOperators.GT, c).toLong() << lane;
-    }
-    return word;
-  }
-
-  private static long ge(MemorySegment data, long firstRow, long c) {
-    long word = 0;
-    for (int lane = 0; lane < 64; lane += LONGS.length()) {
-      word |= load(data, firstRow + lane).compare(VectorOperators.GE, c).toLong() << lane;
+      word |= load(data, firstRow + lane).compare(comparison, right).toLong() << lane;
     }
     return word;
   }

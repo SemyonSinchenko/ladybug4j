@@ -42,6 +42,8 @@ final class StageIRBuilder {
   private final List<StageIR.Column> columns = new ArrayList<>();
   private final Map<DataPos, Integer> columnNodes = new HashMap<>();
   private final Map<DataPos, Integer> written = new HashMap<>();
+  // Targets of string choices: their node is a code, so a later step reads the CASE itself.
+  private final Map<DataPos, ExpressionDescription.Case> stringChoices = new HashMap<>();
   private final List<StageIR.Node> nodes = new ArrayList<>();
   private final List<StageIR.Action> actions = new ArrayList<>();
   private final List<Integer> actionPositions = new ArrayList<>();
@@ -93,8 +95,16 @@ final class StageIRBuilder {
       }
       case ExpressionStageRegion.ProjectionStep projection -> {
         List<Integer> roots = new ArrayList<>();
+        List<Boolean> strings = new ArrayList<>();
         for (ExpressionStageRegion.Computed computed : projection.computed()) {
-          roots.add(lower(computed.description()));
+          boolean choice =
+              computed.description() instanceof ExpressionDescription.Case alternatives
+                  && isStringChoice(alternatives);
+          roots.add(
+              choice
+                  ? stringChoice((ExpressionDescription.Case) computed.description())
+                  : lower(computed.description()));
+          strings.add(choice);
         }
         for (int i = 0; i < roots.size(); i++) {
           ExpressionStageRegion.Computed computed = projection.computed().get(i);
@@ -105,8 +115,16 @@ final class StageIRBuilder {
                   computed.flat(),
                   step,
                   projection.operatorId(),
-                  outputs++));
-          written.put(computed.target(), roots.get(i));
+                  outputs++,
+                  strings.get(i)));
+          if (strings.get(i)) {
+            written.remove(computed.target());
+            stringChoices.put(
+                computed.target(), (ExpressionDescription.Case) computed.description());
+          } else {
+            stringChoices.remove(computed.target());
+            written.put(computed.target(), roots.get(i));
+          }
         }
       }
     }
@@ -214,6 +232,11 @@ final class StageIRBuilder {
 
   private int reference(ExpressionDescription.Reference reference) {
     DataPos position = reference.position();
+    ExpressionDescription.Case choice = stringChoices.get(position);
+    if (choice != null) {
+      // A STRING CASE, which stays scalar with its reason.
+      return caseNode(choice);
+    }
     Integer projected = written.get(position);
     if (projected != null) {
       return projected;
@@ -374,6 +397,66 @@ final class StageIRBuilder {
     }
     stepCalls = outer;
     return caseOf(inputs, description.logicalType(), description.source());
+  }
+
+  /**
+   * Whether a projected {@code CASE} has a {@code STRING} result chosen from constants: every THEN
+   * and the ELSE is a {@code STRING} literal or parameter, or a null literal. Such a CASE is only
+   * written, so the stage may compute the choice and leave the bytes to the region.
+   */
+  private static boolean isStringChoice(ExpressionDescription.Case alternatives) {
+    if (alternatives.logicalType().physicalType() != PhysicalTypeId.STRING) {
+      return false;
+    }
+    List<ExpressionDescription> results = new ArrayList<>(alternatives.thens());
+    results.add(alternatives.elseExpression());
+    for (ExpressionDescription result : results) {
+      boolean constant =
+          result instanceof ExpressionDescription.Literal literal
+                  && (literal.value() == null
+                      || literal.logicalType().physicalType() == PhysicalTypeId.STRING)
+              || result instanceof ExpressionDescription.Parameter parameter
+                  && parameter.logicalType().physicalType() == PhysicalTypeId.STRING;
+      if (!constant) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * A projected {@code CASE} with a {@code STRING} result chosen from constants, lowered as the
+   * {@code INT32} CASE of the chosen result's {@code UTF8} slot (null for a null literal): the
+   * conditions lower as in {@link #caseNode}, each result adds its slot without a node, and the
+   * region writes the slot's string for each row's code.
+   */
+  private int stringChoice(ExpressionDescription.Case alternatives) {
+    Map<List<Object>, Integer> outer = stepCalls;
+    List<Integer> inputs = new ArrayList<>();
+    List<ExpressionDescription> children = alternatives.children();
+    for (int i = 0; i < children.size(); i++) {
+      stepCalls = new HashMap<>();
+      ExpressionDescription child = children.get(i);
+      boolean condition = i % 2 == 0 && i < children.size() - 1;
+      if (condition) {
+        inputs.add(lower(child));
+        continue;
+      }
+      Integer code = null;
+      if (child instanceof ExpressionDescription.Literal literal && literal.value() != null) {
+        slots.add(new StageIR.Slot(StageIR.SlotType.UTF8, literal.value()));
+        code = slots.size() - 1;
+      } else if (child instanceof ExpressionDescription.Parameter parameter) {
+        slots.add(new StageIR.Slot(StageIR.SlotType.UTF8, null, parameter.index()));
+        code = slots.size() - 1;
+      } else if (!(child instanceof ExpressionDescription.Literal)) {
+        throw new IllegalStateException("not a string choice: " + child);
+      }
+      inputs.add(
+          lower(new ExpressionDescription.Literal(LogicalTypeId.INT32, code, child.source())));
+    }
+    stepCalls = outer;
+    return caseOf(inputs, LogicalType.of(LogicalTypeId.INT32), alternatives.source());
   }
 
   /**

@@ -131,20 +131,19 @@ class ConstantDivisorStageTest {
             TestRegions.computed(TestRegions.call("%", INT128, big, constant), 0, 2, false)));
   }
 
-  /** An {@code INT128} constant divisor calls the two-word reciprocal overloads. */
+  /** An {@code INT128} constant divisor calls the carrying reciprocal overloads. */
   @Test
   void anInt128ConstantDivisorCallsTheReciprocalOverloads() {
     List<String> calls = invoked(int128QuotientAndRemainder(new Int128(1_000_003L, 0L)));
     for (String overload :
         List.of(
-            "Int128Definitions.divideInt128ByMagicLow",
-            "Int128Definitions.divideInt128ByMagicHigh",
-            "Int128Definitions.moduloInt128ByMagicLow",
-            "Int128Definitions.moduloInt128ByMagicHigh",
+            "Int128Definitions.divideInt128ByMagicWide",
+            "Int128Definitions.moduloInt128ByMagicWide",
+            "ErrorSink.carriedLow",
             "StageConstants.divisorMagicAt")) {
       assertTrue(calls.contains(overload), overload + " in " + calls);
     }
-    assertFalse(calls.contains("Int128Definitions.divideInt128Low"), calls.toString());
+    assertFalse(calls.contains("Int128Definitions.divideInt128Wide"), calls.toString());
   }
 
   /**

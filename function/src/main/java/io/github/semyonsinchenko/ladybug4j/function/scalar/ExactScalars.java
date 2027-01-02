@@ -546,32 +546,22 @@ public final class ExactScalars {
           signed
               ? Int128Definitions.multiplyInt128HighFailure(ll, lh, rl, rh)
               : Int128Definitions.multiplyUInt128HighFailure(ll, lh, rl, rh);
+    } else if (operator == ScalarImplementation.DIVIDE && signed) {
+      high = Int128Definitions.divideInt128Wide(ll, lh, rl, rh, errors);
+      low = errors.carriedLow();
+      failure = Int128Definitions.divideInt128WideFailure(ll, lh, rl, rh);
     } else if (operator == ScalarImplementation.DIVIDE) {
-      low =
-          signed
-              ? Int128Definitions.divideInt128Low(ll, lh, rl, rh)
-              : Int128Definitions.divideUInt128Low(ll, lh, rl, rh);
-      high =
-          signed
-              ? Int128Definitions.divideInt128High(ll, lh, rl, rh, errors)
-              : Int128Definitions.divideUInt128High(ll, lh, rl, rh, errors);
-      failure =
-          signed
-              ? Int128Definitions.divideInt128HighFailure(ll, lh, rl, rh)
-              : Int128Definitions.divideUInt128HighFailure(ll, lh, rl, rh);
+      low = Int128Definitions.divideUInt128Low(ll, lh, rl, rh);
+      high = Int128Definitions.divideUInt128High(ll, lh, rl, rh, errors);
+      failure = Int128Definitions.divideUInt128HighFailure(ll, lh, rl, rh);
+    } else if (operator == ScalarImplementation.MODULO && signed) {
+      high = Int128Definitions.moduloInt128Wide(ll, lh, rl, rh, errors);
+      low = errors.carriedLow();
+      failure = Int128Definitions.moduloInt128WideFailure(ll, lh, rl, rh);
     } else if (operator == ScalarImplementation.MODULO) {
-      low =
-          signed
-              ? Int128Definitions.moduloInt128Low(ll, lh, rl, rh)
-              : Int128Definitions.moduloUInt128Low(ll, lh, rl, rh);
-      high =
-          signed
-              ? Int128Definitions.moduloInt128High(ll, lh, rl, rh, errors)
-              : Int128Definitions.moduloUInt128High(ll, lh, rl, rh, errors);
-      failure =
-          signed
-              ? Int128Definitions.moduloInt128HighFailure(ll, lh, rl, rh)
-              : Int128Definitions.moduloUInt128HighFailure(ll, lh, rl, rh);
+      low = Int128Definitions.moduloUInt128Low(ll, lh, rl, rh);
+      high = Int128Definitions.moduloUInt128High(ll, lh, rl, rh, errors);
+      failure = Int128Definitions.moduloUInt128HighFailure(ll, lh, rl, rh);
     } else {
       throw new IllegalArgumentException(operator + " is not arithmetic");
     }
@@ -597,51 +587,46 @@ public final class ExactScalars {
       int shift = Math.abs(scale - sourceScale);
       long factorLow = Int128Math.pow10Low(shift);
       long factorHigh = Int128Math.pow10High(shift);
-      long resultLow =
-          up
-              ? DecimalDefinitions.upscaleDecimal128ToDecimal128Low(
-                  low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale)
-              : DecimalDefinitions.downscaleDecimal128ToDecimal128Low(
-                  low,
-                  high,
-                  factorLow,
-                  factorHigh,
-                  boundLow,
-                  boundHigh,
-                  sourceScale,
-                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
-                  DivisorMagic.int128Shift(factorLow, factorHigh));
-      long resultHigh =
-          up
-              ? DecimalDefinitions.upscaleDecimal128ToDecimal128High(
-                  low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale, errors)
-              : DecimalDefinitions.downscaleDecimal128ToDecimal128High(
-                  low,
-                  high,
-                  factorLow,
-                  factorHigh,
-                  boundLow,
-                  boundHigh,
-                  sourceScale,
-                  DivisorMagic.int128Reciprocal(factorLow, factorHigh),
-                  DivisorMagic.int128Shift(factorLow, factorHigh),
-                  errors);
-      if (errors.takeFailure()) {
-        throw up
-            ? DecimalDefinitions.upscaleDecimal128ToDecimal128HighFailure(
-                low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale)
-            : DecimalDefinitions.downscaleDecimal128ToDecimal128HighFailure(
-                low,
-                high,
-                factorLow,
-                factorHigh,
-                boundLow,
-                boundHigh,
-                sourceScale,
-                DivisorMagic.int128Reciprocal(factorLow, factorHigh),
-                DivisorMagic.int128Shift(factorLow, factorHigh));
+      if (up) {
+        long resultLow =
+            DecimalDefinitions.upscaleDecimal128ToDecimal128Low(
+                low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale);
+        long resultHigh =
+            DecimalDefinitions.upscaleDecimal128ToDecimal128High(
+                low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale, errors);
+        if (errors.takeFailure()) {
+          throw DecimalDefinitions.upscaleDecimal128ToDecimal128HighFailure(
+              low, high, factorLow, factorHigh, boundLow, boundHigh, sourceScale);
+        }
+        return new Value(target, resultLow, resultHigh);
       }
-      return new Value(target, resultLow, resultHigh);
+      long reciprocal = DivisorMagic.int128Reciprocal(factorLow, factorHigh);
+      long reciprocalShift = DivisorMagic.int128Shift(factorLow, factorHigh);
+      long resultHigh =
+          DecimalDefinitions.downscaleDecimal128ToDecimal128Wide(
+              low,
+              high,
+              factorLow,
+              factorHigh,
+              boundLow,
+              boundHigh,
+              sourceScale,
+              reciprocal,
+              reciprocalShift,
+              errors);
+      if (errors.takeFailure()) {
+        throw DecimalDefinitions.downscaleDecimal128ToDecimal128WideFailure(
+            low,
+            high,
+            factorLow,
+            factorHigh,
+            boundLow,
+            boundHigh,
+            sourceScale,
+            reciprocal,
+            reciprocalShift);
+      }
+      return new Value(target, errors.carriedLow(), resultHigh);
     }
     long factorLow = Int128Math.pow10Low(scale);
     long factorHigh = Int128Math.pow10High(scale);

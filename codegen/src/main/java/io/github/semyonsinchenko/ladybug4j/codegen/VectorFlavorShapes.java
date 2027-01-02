@@ -44,4 +44,24 @@ final class VectorFlavorShapes {
       default -> op;
     };
   }
+
+  /**
+   * The {@link VectorFlavors} method comparing one word of {@code INT64} ({@code wide}) or {@code
+   * INT32} rows with a constant under {@code op}: {@code (MemorySegment data, long firstRow,
+   * constant)}, the constant a {@code long} or an {@code int}. Built from the codes, which are
+   * compile-time constants, so the emitter never loads the Vector API classes.
+   */
+  static String methodName(int op, boolean wide) {
+    String suffix =
+        switch (op) {
+          case VectorFlavors.EQ -> "Eq";
+          case VectorFlavors.NE -> "Ne";
+          case VectorFlavors.LT -> "Lt";
+          case VectorFlavors.LE -> "Le";
+          case VectorFlavors.GT -> "Gt";
+          case VectorFlavors.GE -> "Ge";
+          default -> throw new IllegalArgumentException("comparison code " + op);
+        };
+    return (wide ? "compareInt64Word" : "compareInt32Word") + suffix;
+  }
 }

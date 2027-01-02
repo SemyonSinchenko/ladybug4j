@@ -312,6 +312,69 @@ public final class Int128Math {
     return dividendHigh < 0 ? negateHigh(low, high) : high;
   }
 
+  /**
+   * The signed quotient, computed once: returns its high word and hands its low word to {@code
+   * low}. Equal to {@link #divideLow} and {@link #divideHigh}; {@code INT128_MIN / -1} wraps.
+   */
+  public static long divide(
+      long dividendLow, long dividendHigh, long divisorLow, long divisorHigh, LowWordSink low) {
+    long absDividendLow = absLow(dividendLow, dividendHigh);
+    long absDividendHigh = absHigh(dividendLow, dividendHigh);
+    long absDivisorLow = absLow(divisorLow, divisorHigh);
+    long absDivisorHigh = absHigh(divisorLow, divisorHigh);
+    long quotientLow;
+    long quotientHigh;
+    if (absDivisorHigh != 0) {
+      quotientLow = divideWide(absDividendLow, absDividendHigh, absDivisorLow, absDivisorHigh);
+      quotientHigh = 0;
+    } else if (absDividendHigh == 0) {
+      quotientLow = Long.divideUnsigned(absDividendLow, absDivisorLow);
+      quotientHigh = 0;
+    } else {
+      // One hardware division of the high word gives both its quotient and the remainder the
+      // low word's division starts from.
+      quotientHigh = Long.divideUnsigned(absDividendHigh, absDivisorLow);
+      long rest = absDividendHigh - quotientHigh * absDivisorLow;
+      quotientLow = divideWord(rest, absDividendLow, absDivisorLow);
+    }
+    boolean negate = (dividendHigh < 0) != (divisorHigh < 0);
+    low.carryLow(negate ? negateLow(quotientLow) : quotientLow);
+    return negate ? negateHigh(quotientLow, quotientHigh) : quotientHigh;
+  }
+
+  /**
+   * The signed remainder, computed once: returns its high word and hands its low word to {@code
+   * low}. Equal to {@link #remainderLow} and {@link #remainderHigh}; it takes the dividend's sign.
+   */
+  public static long remainder(
+      long dividendLow, long dividendHigh, long divisorLow, long divisorHigh, LowWordSink low) {
+    long absDividendLow = absLow(dividendLow, dividendHigh);
+    long absDividendHigh = absHigh(dividendLow, dividendHigh);
+    long absDivisorLow = absLow(divisorLow, divisorHigh);
+    long absDivisorHigh = absHigh(divisorLow, divisorHigh);
+    long remainderLow;
+    long remainderHigh;
+    if (absDivisorHigh != 0) {
+      long quotient = divideWide(absDividendLow, absDividendHigh, absDivisorLow, absDivisorHigh);
+      long productLow = multiplyLow(quotient, absDivisorLow);
+      long productHigh = multiplyHigh(quotient, 0, absDivisorLow, absDivisorHigh);
+      remainderLow = subtractLow(absDividendLow, productLow);
+      remainderHigh = subtractHigh(absDividendLow, absDividendHigh, productLow, productHigh);
+    } else if (absDividendHigh == 0) {
+      remainderLow = Long.remainderUnsigned(absDividendLow, absDivisorLow);
+      remainderHigh = 0;
+    } else {
+      // The remainder is below a one-word divisor, so its high word is zero.
+      long rest = Long.remainderUnsigned(absDividendHigh, absDivisorLow);
+      long quotientLow = divideWord(rest, absDividendLow, absDivisorLow);
+      remainderLow = absDividendLow - quotientLow * absDivisorLow;
+      remainderHigh = 0;
+    }
+    boolean negate = dividendHigh < 0;
+    low.carryLow(negate ? negateLow(remainderLow) : remainderLow);
+    return negate ? negateHigh(remainderLow, remainderHigh) : remainderHigh;
+  }
+
   /** Whether the signed division of the dividend by the divisor leaves a remainder. */
   public static boolean hasRemainder(
       long dividendLow, long dividendHigh, long divisorLow, long divisorHigh) {

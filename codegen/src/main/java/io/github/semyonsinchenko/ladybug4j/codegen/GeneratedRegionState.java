@@ -12,9 +12,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
 import io.github.semyonsinchenko.ladybug4j.function.model.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
@@ -91,6 +93,21 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final VectorView[] outputViews;
   private final int[] outputDomain;
   private final DataChunk[] ownedChunks;
+
+  /**
+   * Per output: whether it is a {@code STRING} result chosen from constant slots, whose codes the
+   * stage writes into {@code codeValues} and {@code codeValidity} and whose strings the state's
+   * writer copies after the stage.
+   */
+  private final boolean[] stringOutput;
+
+  private final MemorySegment[] codeValues;
+  private final MemorySegment[] codeValidity;
+  private final ValueWriter[] stringWriters;
+
+  /** Per slot, the offset of its UTF-8 constant in the scratch segment, or -1 without one. */
+  private final long[] utf8Offsets;
+
   private final MemoryOwner scratchOwner;
   private final BufferLease scratchLease;
 
@@ -210,6 +227,15 @@ final class GeneratedRegionState implements OperatorLocalState {
     outputViews = new VectorView[writes.size()];
     outputDomain = new int[writes.size()];
     ownedChunks = new DataChunk[writes.size()];
+    stringOutput = new boolean[writes.size()];
+    for (int o = 0; o < stringOutput.length; o++) {
+      stringOutput[o] = writes.get(o).strings();
+    }
+    codeValues = new MemorySegment[writes.size()];
+    codeValidity = new MemorySegment[writes.size()];
+    stringWriters = new ValueWriter[writes.size()];
+    utf8Offsets = new long[slotValues.size()];
+    java.util.Arrays.fill(utf8Offsets, -1L);
     frame =
         new StageFrame(
             columns,
@@ -227,6 +253,11 @@ final class GeneratedRegionState implements OperatorLocalState {
       long scratchBytes = 0;
       for (int node : plan.partition.scratch()) {
         scratchBytes = MemorySizes.checkedAdd(scratchBytes, scratchBytes(ir.nodes().get(node)));
+      }
+      for (int o = 0; o < writes.size(); o++) {
+        if (stringOutput[o]) {
+          scratchBytes = MemorySizes.checkedAdd(scratchBytes, codeBytes(writes.get(o)));
+        }
       }
       long columnBytes = scratchBytes;
       boolean anyText = false;
@@ -252,18 +283,33 @@ final class GeneratedRegionState implements OperatorLocalState {
           frame.scratchValidity[s] = lease.segment().asSlice(offset, words);
           offset += words;
         }
+        for (int o = 0; o < writes.size(); o++) {
+          if (stringOutput[o]) {
+            int rows = codeRows(writes.get(o));
+            long words = (long) ((rows + 63) >>> 6) << 3;
+            codeValues[o] = lease.segment().asSlice(offset, (long) rows * Integer.BYTES);
+            offset += (long) rows * Integer.BYTES;
+            codeValidity[o] = lease.segment().asSlice(offset, words);
+            offset += words;
+          }
+        }
         offset = columnBytes;
         for (int slot = 0; slot < slotValues.size(); slot++) {
           if (slotValues.get(slot) instanceof Utf8Constant text) {
             MemorySegment copy = lease.segment().asSlice(offset, text.length());
             copy.copyFrom(text.bytes());
             frame.utf8[slot] = copy;
+            utf8Offsets[slot] = offset;
             offset += text.length();
           }
         }
       }
       for (StageIR.WriteColumn write : writes) {
         allocateOutput(write);
+        if (write.strings()) {
+          stringWriters[write.output()] =
+              new ValueWriter(VectorLayout.utf8(true), codeRows(write), worker.governor());
+        }
       }
     } catch (RuntimeException | Error failure) {
       closeOutputs(null);
@@ -295,6 +341,17 @@ final class GeneratedRegionState implements OperatorLocalState {
    */
   private static long valueBytes(PhysicalTypeId type, int rows, long words) {
     return GeneratedRegionStage.isFixedWidthValue(type) ? (long) rows * type.width() : words;
+  }
+
+  /** The rows of a string output's codes: its domain's capacity, or one for a flat output. */
+  private int codeRows(StageIR.WriteColumn write) {
+    return write.flat() ? 1 : worker.chunk(write.target().chunkPosition()).capacity();
+  }
+
+  /** The {@code INT32} code and validity bytes of a string output, validity in whole words. */
+  private long codeBytes(StageIR.WriteColumn write) {
+    int rows = codeRows(write);
+    return (long) rows * Integer.BYTES + ((long) ((rows + 63) >>> 6) << 3);
   }
 
   /**
@@ -344,7 +401,10 @@ final class GeneratedRegionState implements OperatorLocalState {
 
   private void allocateOutput(StageIR.WriteColumn write) {
     StageIR.Node node = ir.nodes().get(write.node());
-    var layout = GeneratedRegionStage.outputLayout(node.physicalType());
+    var layout =
+        write.strings()
+            ? VectorLayout.utf8(true)
+            : GeneratedRegionStage.outputLayout(node.physicalType());
     int o = write.output();
     DataPos target = write.target();
     if (adopt) {
@@ -553,7 +613,14 @@ final class GeneratedRegionState implements OperatorLocalState {
     return ir;
   }
 
+  /**
+   * The vector of output {@code output} after {@link #evaluateBatch}; a string output is first
+   * written from the codes the stage left, which only {@code publish} does on the installed path.
+   */
   ValueVector output(int output) {
+    if (stringOutput[output]) {
+      writeStrings(output);
+    }
     return outputs[output];
   }
 
@@ -603,6 +670,11 @@ final class GeneratedRegionState implements OperatorLocalState {
       }
       ValueVector output = outputs[o];
       output.resetForReuse();
+      if (stringOutput[o]) {
+        frame.outValues[o] = codeValues[o];
+        frame.outValidity[o] = codeValidity[o];
+        continue;
+      }
       int rows = outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]];
       VectorView view = output.openWriteView(0, rows);
       outputViews[o] = view;
@@ -687,11 +759,50 @@ final class GeneratedRegionState implements OperatorLocalState {
       if (fusedOutput[o]) {
         continue;
       }
+      if (stringOutput[o]) {
+        writeStrings(o);
+        continue;
+      }
       outputs[o].setBaseAndCount(0, outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]]);
       if (frame.outNulls[o]) {
         outputViews[o].declareMayHaveNulls();
       }
     }
+  }
+
+  /**
+   * Writes a string output from the codes the stage wrote: at each selected row the chosen slot's
+   * constant, or null for a null code or a slot without a string (a null parameter). Unselected
+   * rows stay empty. The constants are slices of the scratch segment, so one batch copies from one
+   * segment, at each constant's offset.
+   */
+  private void writeStrings(int o) {
+    ValueVector output = outputs[o];
+    int domain = outputDomain[o];
+    int rows = domain < 0 ? 1 : frame.end[domain];
+    output.setBaseAndCount(0, rows);
+    ValueWriter writer = stringWriters[o];
+    writer.bind(output);
+    MemorySegment codes = codeValues[o];
+    MemorySegment valid = codeValidity[o];
+    MemorySegment text = scratchLease.segment();
+    long[] mask = domain < 0 ? null : frame.mask[domain];
+    for (int position = 0; position < rows; position++) {
+      if (mask != null && (mask[position >>> 6] & (1L << position)) == 0) {
+        continue;
+      }
+      long word = valid.get(NativeLayouts.LE_LONG, (long) (position >>> 6) << 3);
+      int slot =
+          (word & (1L << position)) == 0
+              ? -1
+              : codes.get(NativeLayouts.LE_INT, (long) position << 2);
+      if (slot < 0 || utf8Offsets[slot] < 0) {
+        writer.setNull(position);
+      } else {
+        writer.copyUtf8(text, utf8Offsets[slot], (int) frame.utf8[slot].byteSize(), position);
+      }
+    }
+    writer.finish();
   }
 
   /** Records the covered operators' row counts and the region's counters for one batch. */
@@ -784,6 +895,13 @@ final class GeneratedRegionState implements OperatorLocalState {
 
   private RuntimeException closeOutputs(RuntimeException failure) {
     for (int o = outputs.length - 1; o >= 0; o--) {
+      if (stringWriters[o] != null) {
+        try {
+          stringWriters[o].close();
+        } catch (RuntimeException e) {
+          failure = failure == null ? e : failure;
+        }
+      }
       if (adoptedOutput[o]) {
         // The scalar operators own the adopted vectors and close them.
         continue;
