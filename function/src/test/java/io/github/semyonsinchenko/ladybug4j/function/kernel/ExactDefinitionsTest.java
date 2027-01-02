@@ -534,6 +534,17 @@ class ExactDefinitionsTest {
    */
   private static Outcome wide(
       String name, String resultType, List<Object> arguments, boolean anySink) {
+    if (METHODS.containsKey(name + "Wide")) {
+      // A carrying definition: one call returns the high word and carries the low word.
+      ErrorSink sink = new ErrorSink();
+      List<Object> all = new ArrayList<>(arguments);
+      all.add(sink);
+      long high = (long) invoke(method(name + "Wide"), all);
+      if (sink.takeFailure()) {
+        return failure(name + "Wide", arguments);
+      }
+      return words(resultType, sink.carriedLow(), high);
+    }
     Method lowMethod = method(name + "Low");
     assertEquals(arguments.size(), lowMethod.getParameterCount(), name + "Low takes no sink");
     long low = (long) invoke(lowMethod, arguments);
@@ -547,6 +558,10 @@ class ExactDefinitionsTest {
     if (sink.takeFailure()) {
       return failure(name + "High", arguments);
     }
+    return words(resultType, low, high);
+  }
+
+  private static Outcome words(String resultType, long low, long high) {
     BigInteger words =
         BigInteger.valueOf(high).shiftLeft(64).add(new BigInteger(Long.toUnsignedString(low)));
     if (resultType.equals("UINT128")) {

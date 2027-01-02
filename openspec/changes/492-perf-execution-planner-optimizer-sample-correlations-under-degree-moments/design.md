@@ -39,14 +39,14 @@ q27 0.79. Shapes (mcd): ic03 0.38, ic04 0.56, ic05 0.47, ic06 0.62, ic09 0.83, i
 0.66, bi4 0.83, ic4 1.06, ic6 0.97, is3 0.45. bi17 failed in every cell, the old default included,
 with the query memory limit (draft `537-bug-runtime-processor-benchmark-bi17-memory-at-sf1`); ic12
 failed in every cell in the runner's checksum of a list column (draft
-`534-chore-benchmark-benchmark-checksum-list-columns`). Checksums agreed across cells for every
+`540-chore-benchmark-benchmark-checksum-list-columns`). Checksums agreed across cells for every
 other query.
 
 Losses kept with the default: lsqb-q4 1.85x (EMPTY_LIST_DECISION) and bi16 7-8x, 9 ms to about
 65 ms. A single-process timing on the same host (15 runs, plan cache off) attributes bi16 to
 moments alone (old default 69 ms, moments 134 ms, closure samples 71 ms, both 132 ms): moments
 build the first `MATCH`'s `message1` hash table from an unmasked scan of every `HAS_CREATOR` edge
-instead of the tag-masked one; draft `535-perf-execution-planner-optimizer-mask-builds-under-degree-moments`.
+instead of the tag-masked one; draft `541-perf-execution-planner-optimizer-mask-builds-under-degree-moments`.
 
 Cold cost (same host, one process per run, open, first and second execution): bi16 on the SNB
 database 2.1-2.3 s first execution with the old default and 2.55 s with moments and closure

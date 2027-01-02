@@ -88,7 +88,9 @@ That schedule change is part of this change's design.
   build sides included, but a benchmark re-running one prepared statement would time the corrected
   plan after its first run. Draft 411-33 hands this change a trigger of that form: a probe-to-build
   mask that measured fully dense is planned without it in the statement's next execution
-  (`custom/scan/sc4`, where the mask costs 411 ms of CPU and removes no row). Option A does not
+  (`custom/scan/sc4`, where the mask costs 411 ms of CPU and removes no row; 411-33's AWS audit of
+  2027-01-02, 8 workers, 2 forks: planning without masks and marking ran the 99 % mask cell 0.88 and
+  `sc4` 0.94, but a selective mask's cell 1.15, so the trigger must read the measured density). Option A does not
   cover it; the maintainer decides its form when this change is taken up.
 - Thresholds (ratio, floor, re-plan count, remaining-cost floor) are set by measurement.
 

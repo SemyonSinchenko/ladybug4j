@@ -1168,7 +1168,7 @@ class KernelDescriptorsTest {
         .append("DECIMAL_TO_TEXT[INT128] -> v1 decimal128ToText\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=eb411eac2322bea77ef99f3f9014042d8fcfb8e35eb88e82d3a6a0c228b9df49\n");
+    expected.append("bodies=4b096f9d5291f1c30e571e56e7268bfe2e7dc0e3b9ef9bd4bc00978387ee0c2f\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

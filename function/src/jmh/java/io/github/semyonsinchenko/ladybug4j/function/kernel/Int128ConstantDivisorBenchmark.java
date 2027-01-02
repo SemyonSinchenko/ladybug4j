@@ -19,11 +19,12 @@ import org.openjdk.jmh.annotations.TearDown;
 /**
  * The constant-divisor flavor of the {@code INT128} division and remainder definitions (change
  * 083): 2048 two-word dividends divided by a divisor the JIT sees as a variable, as a fused stage
- * reads it from a constant slot. {@code plain*} calls the low and high word definitions per row;
- * {@code byMagic*} calls their {@code ByMagic} overloads with the reciprocal computed once per
- * trial. {@code dividendBits} is the dividends' width: 64 keeps the high word a sign extension (the
- * plain path's cheaper one-word case), 100 matches scenario {@code a.big} (uniform in {@code
- * ±10^30}).
+ * reads it from a constant slot. {@code plain*} calls the carrying definitions per row; {@code
+ * byMagic*} calls their {@code ByMagic} overloads with the reciprocal computed once per trial, and
+ * {@code byMagic*Pair} computes the reciprocal result once per word, as the definitions did before
+ * they carried the low word. {@code dividendBits} is the dividends' width: 64 keeps the high word a
+ * sign extension (the plain path's cheaper one-word case), 100 matches scenario {@code a.big}
+ * (uniform in {@code ±10^30}).
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -77,8 +78,8 @@ public class Int128ConstantDivisorBenchmark {
     for (int i = 0; i < ROWS; i++) {
       long l = dividends.getAtIndex(LONG, 2L * i);
       long h = dividends.getAtIndex(LONG, 2L * i + 1);
-      out.setAtIndex(LONG, 2L * i, Int128Definitions.moduloInt128Low(l, h, dl, dh));
-      out.setAtIndex(LONG, 2L * i + 1, Int128Definitions.moduloInt128High(l, h, dl, dh, errors));
+      out.setAtIndex(LONG, 2L * i + 1, Int128Definitions.moduloInt128Wide(l, h, dl, dh, errors));
+      out.setAtIndex(LONG, 2L * i, errors.carriedLow());
     }
     return out;
   }
@@ -92,9 +93,24 @@ public class Int128ConstantDivisorBenchmark {
     for (int i = 0; i < ROWS; i++) {
       long l = dividends.getAtIndex(LONG, 2L * i);
       long h = dividends.getAtIndex(LONG, 2L * i + 1);
-      out.setAtIndex(LONG, 2L * i, Int128Definitions.moduloInt128ByMagicLow(l, h, dl, dh, m, s));
       out.setAtIndex(
-          LONG, 2L * i + 1, Int128Definitions.moduloInt128ByMagicHigh(l, h, dl, dh, m, s, errors));
+          LONG, 2L * i + 1, Int128Definitions.moduloInt128ByMagicWide(l, h, dl, dh, m, s, errors));
+      out.setAtIndex(LONG, 2L * i, errors.carriedLow());
+    }
+    return out;
+  }
+
+  /** The reciprocal remainder as a word pair, each word computing the remainder. */
+  @Benchmark
+  public MemorySegment byMagicModuloPair() {
+    final long dl = divisor;
+    final long m = magic;
+    final int s = shift;
+    for (int i = 0; i < ROWS; i++) {
+      long l = dividends.getAtIndex(LONG, 2L * i);
+      long h = dividends.getAtIndex(LONG, 2L * i + 1);
+      out.setAtIndex(LONG, 2L * i, DivisorMagic.int128RemainderLow(l, h, dl, m, s));
+      out.setAtIndex(LONG, 2L * i + 1, DivisorMagic.int128RemainderLow(l, h, dl, m, s) >> 63);
     }
     return out;
   }
@@ -106,8 +122,8 @@ public class Int128ConstantDivisorBenchmark {
     for (int i = 0; i < ROWS; i++) {
       long l = dividends.getAtIndex(LONG, 2L * i);
       long h = dividends.getAtIndex(LONG, 2L * i + 1);
-      out.setAtIndex(LONG, 2L * i, Int128Definitions.divideInt128Low(l, h, dl, dh));
-      out.setAtIndex(LONG, 2L * i + 1, Int128Definitions.divideInt128High(l, h, dl, dh, errors));
+      out.setAtIndex(LONG, 2L * i + 1, Int128Definitions.divideInt128Wide(l, h, dl, dh, errors));
+      out.setAtIndex(LONG, 2L * i, errors.carriedLow());
     }
     return out;
   }
@@ -121,9 +137,24 @@ public class Int128ConstantDivisorBenchmark {
     for (int i = 0; i < ROWS; i++) {
       long l = dividends.getAtIndex(LONG, 2L * i);
       long h = dividends.getAtIndex(LONG, 2L * i + 1);
-      out.setAtIndex(LONG, 2L * i, Int128Definitions.divideInt128ByMagicLow(l, h, dl, dh, m, s));
       out.setAtIndex(
-          LONG, 2L * i + 1, Int128Definitions.divideInt128ByMagicHigh(l, h, dl, dh, m, s, errors));
+          LONG, 2L * i + 1, Int128Definitions.divideInt128ByMagicWide(l, h, dl, dh, m, s, errors));
+      out.setAtIndex(LONG, 2L * i, errors.carriedLow());
+    }
+    return out;
+  }
+
+  /** The reciprocal quotient as a word pair, each word computing the quotient. */
+  @Benchmark
+  public MemorySegment byMagicDividePair() {
+    final long dl = divisor;
+    final long m = magic;
+    final int s = shift;
+    for (int i = 0; i < ROWS; i++) {
+      long l = dividends.getAtIndex(LONG, 2L * i);
+      long h = dividends.getAtIndex(LONG, 2L * i + 1);
+      out.setAtIndex(LONG, 2L * i, DivisorMagic.int128QuotientLow(l, h, dl, m, s));
+      out.setAtIndex(LONG, 2L * i + 1, DivisorMagic.int128QuotientHigh(l, h, dl, m, s));
     }
     return out;
   }

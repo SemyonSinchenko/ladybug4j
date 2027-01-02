@@ -358,6 +358,83 @@ class AdaptiveRegionStateTest {
   }
 
   /**
+   * A batch handed to the other path keeps the multiplicity its source published with it: each
+   * path's projection resets the multiplicity to its own last input's before it pulls, and the
+   * replayed batch was pulled by the other path. An accumulated-table scan publishes a walk count
+   * per batch, so a stale multiplicity changed counts over walk results.
+   */
+  @Test
+  void aHandedOffBatchKeepsItsSourcesMultiplicityInBothDirections() {
+    ExpressionStageRegion region =
+        region(
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, 5L)),
+                0),
+            projection(
+                2,
+                computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.DATE, 0, 2),
+                        literal(LogicalTypeId.DATE, 100)),
+                    0,
+                    6,
+                    false)));
+    CodegenOptions options = adaptive();
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    long[] multiplicities = {3, 5, 7};
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      adaptive.finished(outcome(compiled), 0, StageCache.Status.HIT);
+      adaptive.demand().markWarm();
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state =
+          stage.createLocalState(
+              bench.worker(),
+              passingMorsels(
+                  bench,
+                  3,
+                  pull -> {
+                    // Measurements of other workers move the preferred path before each morsel.
+                    if (pull == 1) {
+                      adaptive.choice().add(AdaptiveRegion.GENERATED, 1_000_000_000_000L, 1);
+                    } else if (pull == 2) {
+                      adaptive.choice().add(AdaptiveRegion.INTERPRETED, 1_000_000_000_000_000L, 1);
+                    }
+                    bench.worker().resultSet().setMultiplicity(multiplicities[pull]);
+                  }));
+      try {
+        int produced = 0;
+        while (state.getNextTuple()) {
+          assertEquals(
+              multiplicities[produced],
+              bench.worker().resultSet().multiplicity(),
+              "batch " + produced + " keeps its source's multiplicity");
+          produced++;
+        }
+        var profile = bench.worker().profile();
+        assertEquals(3, produced);
+        assertEquals(2, profile.get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+        assertEquals(1, profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, 1));
+        assertEquals(1, profile.get(QueryProfile.Metric.SWITCHED_WORKERS, 1));
+      } finally {
+        state.close();
+      }
+    }
+  }
+
+  /**
    * The sink's update of a batch the region timed for its path choice counts for that batch's path,
    * since with fused aggregate arguments the two paths split their work between the region and the
    * sink differently.

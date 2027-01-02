@@ -92,13 +92,19 @@ final class GeneratedRegionStage implements RegionStage {
     return hasParameters ? instances.apply(new StageConstants(values)) : stage;
   }
 
+  /**
+   * The source of the parameter node that reads {@code slot}. A string parameter that a CASE of
+   * string constants chooses has no node (the stage writes only its code), so its diagnostics name
+   * the parameter by index.
+   */
   private SourceRef sourceOf(StageIR.Slot slot) {
     for (StageIR.Node node : ir.nodes()) {
       if (node.op() == StageIR.Op.PARAMETER && ir.slots().get(node.slot()) == slot) {
         return node.source();
       }
     }
-    throw new IllegalStateException("no node reads parameter slot " + slot);
+    String name = "$" + slot.parameter();
+    return new SourceRef(0, name.length(), 1, 1, name);
   }
 
   /**

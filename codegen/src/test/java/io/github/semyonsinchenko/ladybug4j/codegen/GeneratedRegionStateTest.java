@@ -44,7 +44,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class GeneratedRegionStateTest {
 
-  /** Chunk 0: INT64, STRING, DATE, BOOL, ID, ID, then two output slots. Chunk 1: flat. */
+  /**
+   * Chunk 0: INT64, STRING, DATE, BOOL, ID, ID, then the output slots BOOL, BOOL and STRING. Chunk
+   * 1: flat.
+   */
   static final List<RegionHarness.ChunkSpec> CHUNKS =
       List.of(
           new RegionHarness.ChunkSpec(
@@ -57,8 +60,9 @@ class GeneratedRegionStateTest {
                   LogicalTypeId.INTERNAL_ID,
                   LogicalTypeId.INTERNAL_ID,
                   LogicalTypeId.BOOL,
-                  LogicalTypeId.BOOL),
-              List.of(6, 7),
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.STRING),
+              List.of(6, 7, 8),
               false),
           new RegionHarness.ChunkSpec(
               true, List.of(LogicalTypeId.STRING, LogicalTypeId.INT64), List.of(), false));

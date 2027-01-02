@@ -396,12 +396,10 @@ public final class Int128Definitions {
             : "INT128 is out of range: cannot multiply.");
   }
 
-  public static long divideInt128Low(long leftLow, long leftHigh, long rightLow, long rightHigh) {
-    boolean zero = (rightLow | rightHigh) == 0;
-    return zero ? 0L : Int128Math.divideLow(leftLow, leftHigh, rightLow, rightHigh);
-  }
+  // The quotient and remainder are computed once per row: the definitions return the high word and
+  // carry the low word in the sink.
 
-  public static long divideInt128High(
+  public static long divideInt128Wide(
       long leftLow, long leftHigh, long rightLow, long rightHigh, ErrorSink errors) {
     boolean zero = (rightLow | rightHigh) == 0;
     // INT128_MIN / -1 is the only quotient outside the range; it wraps to INT128_MIN.
@@ -409,32 +407,31 @@ public final class Int128Definitions {
     if (zero || overflow) {
       errors.fail();
     }
-    return zero ? 0L : Int128Math.divideHigh(leftLow, leftHigh, rightLow, rightHigh);
+    // A zero divisor divides 0 by 1, so its discarded result is 0.
+    return Int128Math.divide(
+        zero ? 0L : leftLow, zero ? 0L : leftHigh, zero ? 1L : rightLow, rightHigh, errors);
   }
 
-  public static FunctionValueException divideInt128HighFailure(
+  public static FunctionValueException divideInt128WideFailure(
       long leftLow, long leftHigh, long rightLow, long rightHigh) {
     return (rightLow | rightHigh) == 0
         ? FunctionValueException.runtime("Divide by zero.")
         : FunctionValueException.overflow("INT128 is out of range: cannot negate INT128_MIN");
   }
 
-  public static long moduloInt128Low(long leftLow, long leftHigh, long rightLow, long rightHigh) {
-    boolean zero = (rightLow | rightHigh) == 0;
-    return zero ? 0L : Int128Math.remainderLow(leftLow, leftHigh, rightLow, rightHigh);
-  }
-
-  public static long moduloInt128High(
+  public static long moduloInt128Wide(
       long leftLow, long leftHigh, long rightLow, long rightHigh, ErrorSink errors) {
     boolean zero = (rightLow | rightHigh) == 0;
     if (zero) {
       errors.fail();
     }
-    return zero ? 0L : Int128Math.remainderHigh(leftLow, leftHigh, rightLow, rightHigh);
+    // A zero divisor divides 0 by 1, so its discarded result is 0.
+    return Int128Math.remainder(
+        zero ? 0L : leftLow, zero ? 0L : leftHigh, zero ? 1L : rightLow, rightHigh, errors);
   }
 
   /** Every remainder is in range, so only a zero divisor fails. */
-  public static FunctionValueException moduloInt128HighFailure(
+  public static FunctionValueException moduloInt128WideFailure(
       long leftLow, long leftHigh, long rightLow, long rightHigh) {
     return FunctionValueException.runtime("Modulo by zero.");
   }
@@ -443,14 +440,7 @@ public final class Int128Definitions {
   // the operands; a zero reciprocal runs the plain overload, whose failures stay where they were.
   // Every other divisor has a magnitude in [2, 2^63), so neither zero nor overflow can occur.
 
-  public static long divideInt128ByMagicLow(
-      long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
-    return magic == 0
-        ? Int128Definitions.divideInt128Low(leftLow, leftHigh, rightLow, rightHigh)
-        : DivisorMagic.int128QuotientLow(leftLow, leftHigh, rightLow, magic, shift);
-  }
-
-  public static long divideInt128ByMagicHigh(
+  public static long divideInt128ByMagicWide(
       long leftLow,
       long leftHigh,
       long rightLow,
@@ -459,23 +449,16 @@ public final class Int128Definitions {
       int shift,
       ErrorSink errors) {
     return magic == 0
-        ? Int128Definitions.divideInt128High(leftLow, leftHigh, rightLow, rightHigh, errors)
-        : DivisorMagic.int128QuotientHigh(leftLow, leftHigh, rightLow, magic, shift);
+        ? Int128Definitions.divideInt128Wide(leftLow, leftHigh, rightLow, rightHigh, errors)
+        : DivisorMagic.int128Quotient(leftLow, leftHigh, rightLow, magic, shift, errors);
   }
 
-  public static FunctionValueException divideInt128ByMagicHighFailure(
+  public static FunctionValueException divideInt128ByMagicWideFailure(
       long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
-    return Int128Definitions.divideInt128HighFailure(leftLow, leftHigh, rightLow, rightHigh);
+    return Int128Definitions.divideInt128WideFailure(leftLow, leftHigh, rightLow, rightHigh);
   }
 
-  public static long moduloInt128ByMagicLow(
-      long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
-    return magic == 0
-        ? Int128Definitions.moduloInt128Low(leftLow, leftHigh, rightLow, rightHigh)
-        : DivisorMagic.int128RemainderLow(leftLow, leftHigh, rightLow, magic, shift);
-  }
-
-  public static long moduloInt128ByMagicHigh(
+  public static long moduloInt128ByMagicWide(
       long leftLow,
       long leftHigh,
       long rightLow,
@@ -483,15 +466,14 @@ public final class Int128Definitions {
       long magic,
       int shift,
       ErrorSink errors) {
-    // The remainder's magnitude is below 2^63, so its high word extends its low word's sign.
     return magic == 0
-        ? Int128Definitions.moduloInt128High(leftLow, leftHigh, rightLow, rightHigh, errors)
-        : DivisorMagic.int128RemainderLow(leftLow, leftHigh, rightLow, magic, shift) >> 63;
+        ? Int128Definitions.moduloInt128Wide(leftLow, leftHigh, rightLow, rightHigh, errors)
+        : DivisorMagic.int128Remainder(leftLow, leftHigh, rightLow, magic, shift, errors);
   }
 
-  public static FunctionValueException moduloInt128ByMagicHighFailure(
+  public static FunctionValueException moduloInt128ByMagicWideFailure(
       long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
-    return Int128Definitions.moduloInt128HighFailure(leftLow, leftHigh, rightLow, rightHigh);
+    return Int128Definitions.moduloInt128WideFailure(leftLow, leftHigh, rightLow, rightHigh);
   }
 
   public static long negateInt128Low(long operandLow, long operandHigh) {

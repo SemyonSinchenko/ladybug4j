@@ -375,6 +375,11 @@
       "reason": "Connection parameters under database code generation options"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.CodegenStringCaseTest",
+      "storage": "api-over-file",
+      "reason": "String CASE results of generated regions through Connection and PreparedStatement: verification and adaptive database options, and a statement prepared with a string parameter and executed with null"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.ConnectionCloseTest",
       "storage": "api-over-file",
       "reason": "connection close and worker join over an open database file"

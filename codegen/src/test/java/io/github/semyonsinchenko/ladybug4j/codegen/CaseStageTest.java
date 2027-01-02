@@ -209,8 +209,9 @@ class CaseStageTest {
     }
   }
 
+  /** A STRING CASE over constants only is a choice of constants, with no CASE of strings. */
   @Test
-  void aStringResultRunsScalarWithItsReason() {
+  void aStringConstantResultIsAChoiceOfConstants() {
     ExpressionStageRegion region =
         projecting(
             new ExpressionDescription.Case(
@@ -222,7 +223,49 @@ class CaseStageTest {
     StageIR ir = StageIRBuilder.build(region);
     StageIR.Node node = ir.nodes().getLast();
     assertEquals(StageIR.Op.CASE, node.op());
-    Capabilities.Classification classification = Capabilities.classify(ir, node);
+    assertEquals(LogicalTypeId.INT32, node.logicalType().id());
+    assertTrue(ir.writes().getFirst().strings(), ir.canonical());
+    assertEquals(NodeClass.SCALAR_LANE, Capabilities.classify(ir, node).nodeClass());
+  }
+
+  /** A STRING CASE that returns a column still needs a CASE of strings, which stays scalar. */
+  @Test
+  void aStringColumnResultRunsScalarWithItsReason() {
+    ExpressionStageRegion region =
+        projecting(
+            new ExpressionDescription.Case(
+                List.of(call("GREATER_THAN", x(), int64(0))),
+                List.of(ref(LogicalTypeId.STRING, 0, 2)),
+                TestRegions.string("neg"),
+                LogicalType.STRING,
+                source("s")));
+    assertEquals("CASE result is not fixed-width", caseReason(region));
+  }
+
+  /** A later step that reads a string choice's target reads the STRING CASE, which stays scalar. */
+  @Test
+  void aStepReadingAStringChoiceRunsScalarWithItsReason() {
+    ExpressionDescription.Case choice =
+        new ExpressionDescription.Case(
+            List.of(call("GREATER_THAN", x(), int64(0))),
+            List.of(TestRegions.string("pos")),
+            TestRegions.string("neg"),
+            LogicalType.STRING,
+            source("s"));
+    ExpressionStageRegion region =
+        region(
+            projection(1, computed(choice, 0, 1, false)),
+            TestRegions.filter(
+                2, call("EQUALS", ref(LogicalTypeId.STRING, 0, 1), TestRegions.string("pos")), 0));
+    StageIR ir = StageIRBuilder.build(region);
+    StageIR.Node caseOfStrings = null;
+    for (StageIR.Node node : ir.nodes()) {
+      if (node.op() == StageIR.Op.CASE && node.logicalType().id() == LogicalTypeId.STRING) {
+        caseOfStrings = node;
+      }
+    }
+    assertNotNull(caseOfStrings, ir.canonical());
+    Capabilities.Classification classification = Capabilities.classify(ir, caseOfStrings);
     assertEquals(NodeClass.UNSUPPORTED, classification.nodeClass());
     assertEquals("CASE result is not fixed-width", classification.reason());
   }
