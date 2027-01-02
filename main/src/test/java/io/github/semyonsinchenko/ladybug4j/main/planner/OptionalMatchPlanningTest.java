@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
+import io.github.semyonsinchenko.ladybug4j.planner.FlattenRules;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
@@ -449,6 +450,41 @@ class OptionalMatchPlanningTest {
             () ->
                 PlanValidator.validate(
                     regular, PlannerFixtures.bind(query), PlanValidator.Checkpoint.PLANNER_OUTPUT));
+    assertTrue(
+        failure.getMessage().contains("ACCUMULATE: rewrite-only shape in planner output"),
+        failure.getMessage());
+  }
+
+  /**
+   * Planner scenario "Seeded-chain accumulate is planner output", its rejected half: a REGULAR
+   * accumulate under an inner join whose build side has no expressions scan is rewrite shape.
+   */
+  @Test
+  void anInnerJoinsAccumulateWithoutAnExpressionsScanIsRewriteShape() {
+    String query = "MATCH (a:Person) WITH a MATCH (a)-[:knows]->(b:Person) RETURN b.ID";
+    LogicalPlan plain = PlannerFixtures.plan(query);
+    LogicalPlan accumulated =
+        new LogicalPlan(
+            PlanRewrites.transformUp(
+                plain.root(),
+                operator ->
+                    operator instanceof HashJoin join && join.joinType() == JoinType.INNER
+                        ? FlattenRules.flattenChildren(
+                            join.withChildren(
+                                List.of(
+                                    new Accumulate(AccumulateType.REGULAR, join.probe()),
+                                    join.build())))
+                        : operator),
+            plain.result());
+    assertFalse(all(accumulated, Accumulate.class).isEmpty());
+    PlannerInvariantException failure =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                PlanValidator.validate(
+                    accumulated,
+                    PlannerFixtures.bind(query),
+                    PlanValidator.Checkpoint.PLANNER_OUTPUT));
     assertTrue(
         failure.getMessage().contains("ACCUMULATE: rewrite-only shape in planner output"),
         failure.getMessage());

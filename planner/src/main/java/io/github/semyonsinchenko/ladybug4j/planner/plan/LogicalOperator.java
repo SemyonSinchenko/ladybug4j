@@ -2502,21 +2502,32 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalQueryPrimaryKeyLookup} as the {@code v0.22.1} join-order planner emits it:
-   * a lookup join that resolves each outer row's internal ID of the single-table {@code node}
-   * directly to its offset and fetches the node's {@code properties} the outer side lacks. The key
-   * and the output node ID are both the node's internal ID, so the lookup binds no new node. The
-   * internal ID and the properties live in the key's group of the child.
+   * Native {@code LogicalQueryPrimaryKeyLookup}: per flat row of the child, the single-table {@code
+   * node} whose key equals {@code key}, with the node's {@code properties}. Two forms:
    *
-   * <p>The planner flattens every group of the outer side below the lookup (one probe per flat
-   * row), while factorization reconstruction flattens only the key's group, as native {@code
-   * FactorizationRewriter::visitQueryPrimaryKeyLookup} does; {@code reconstruct(strip(p))}
-   * therefore differs from a planner-produced lookup plan exactly as the native plans differ.
+   * <ul>
+   *   <li>the lookup join the {@code v0.22.1} join-order planner emits: the key is the node's
+   *       internal ID, already bound by the child, resolved directly to its offset to fetch the
+   *       properties the outer side lacks; the lookup binds no new node;
+   *   <li>a value lookup: the key is a value of the node table's primary-key type evaluated over
+   *       the child, resolved through the primary-key index; the lookup binds the node, writing its
+   *       internal ID with the properties. A row whose key is null or names no visible node is
+   *       dropped, as the equality the lookup replaces would drop it.
+   * </ul>
+   *
+   * <p>The outputs live in the key's group of the child: the internal ID's group, or for a value
+   * key the group of the first expression of the child the key reads. The groups the key reads are
+   * flat below the lookup. The planner flattens every group of the outer side below a lookup join
+   * (one probe per flat row), while factorization reconstruction flattens only the key's groups, as
+   * native {@code FactorizationRewriter::visitQueryPrimaryKeyLookup} does; {@code
+   * reconstruct(strip(p))} therefore differs from a planner-produced lookup-join plan exactly as
+   * the native plans differ.
    */
   record QueryPrimaryKeyLookup(
       NodeExpression node,
       long tableId,
       List<PropertyExpression> properties,
+      BoundExpression key,
       LogicalOperator child,
       Schema schema)
       implements LogicalOperator {
@@ -2524,6 +2535,7 @@ public sealed interface LogicalOperator {
     public QueryPrimaryKeyLookup {
       Objects.requireNonNull(node, "node");
       properties = List.copyOf(properties);
+      Objects.requireNonNull(key, "key");
       Objects.requireNonNull(child, "child");
       if (node.entries().size() != 1 || node.entries().getFirst().oid().value() != tableId) {
         throw new PlannerInvariantException(
@@ -2532,27 +2544,45 @@ public sealed interface LogicalOperator {
       OperatorSchemas.requireOwnProperties(
           node.uniqueName(), properties, "QUERY_PRIMARY_KEY_LOOKUP");
       OperatorSchemas.requireNotInternalId(properties, "QUERY_PRIMARY_KEY_LOOKUP");
-      if (properties.isEmpty()) {
+      boolean bindsNode = !key.uniqueName().equals(node.internalId().uniqueName());
+      if (!bindsNode && properties.isEmpty()) {
         throw new PlannerInvariantException("QUERY_PRIMARY_KEY_LOOKUP fetches no property");
       }
       schema =
           checked(
               schema,
-              OperatorSchemas.queryPrimaryKeyLookup(child.schema(), node.internalId(), properties),
+              bindsNode
+                  ? OperatorSchemas.queryPrimaryKeyValueLookup(
+                      child.schema(), key, node.internalId(), properties)
+                  : OperatorSchemas.queryPrimaryKeyLookup(
+                      child.schema(), node.internalId(), properties),
               LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP);
     }
 
+    /** The lookup join: the key is the node's internal ID, which {@code child} binds. */
     public QueryPrimaryKeyLookup(
         NodeExpression node,
         long tableId,
         List<PropertyExpression> properties,
         LogicalOperator child) {
-      this(node, tableId, properties, child, null);
+      this(node, tableId, properties, node.internalId(), child, null);
     }
 
-    /** The lookup key, the node's internal ID. */
-    public PropertyExpression key() {
-      return node.internalId();
+    /** The value lookup of {@code node} by its primary key's value {@code key}. */
+    public QueryPrimaryKeyLookup(
+        NodeExpression node,
+        long tableId,
+        List<PropertyExpression> properties,
+        BoundExpression key,
+        LogicalOperator child) {
+      this(node, tableId, properties, key, child, null);
+    }
+
+    /**
+     * Whether the lookup binds its node from a key value rather than joining on its internal ID.
+     */
+    public boolean bindsNode() {
+      return !key.uniqueName().equals(node.internalId().uniqueName());
     }
 
     @Override
@@ -2570,7 +2600,7 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new QueryPrimaryKeyLookup(node, tableId, properties, children.getFirst());
+      return new QueryPrimaryKeyLookup(node, tableId, properties, key, children.getFirst());
     }
 
     /** Native {@code key->toString()}. */

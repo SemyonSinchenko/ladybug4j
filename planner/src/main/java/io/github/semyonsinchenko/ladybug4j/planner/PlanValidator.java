@@ -477,15 +477,7 @@ public final class PlanValidator {
     }
     switch (operator) {
       // Every native join type is supported.
-      case HashJoin join -> {
-        if (!join.valueConditions().isEmpty()
-            && join.joinType() == JoinType.INNER
-            && !join.joinNodeIds().isEmpty()) {
-          throw new PlannerInvariantException(
-              "an INNER HASH_JOIN joins either on node IDs or on value conditions");
-        }
-        requireSupportedSip(join.sipInfo());
-      }
+      case HashJoin join -> requireSupportedSip(join.sipInfo());
       case Intersect intersect -> requireSupportedSip(intersect.sipInfo());
       // A logical accumulate carries no mark, so the marked accumulates native MERGE plans are
       // unrepresentable; REGULAR and OPTIONAL_ are both supported.
@@ -538,7 +530,8 @@ public final class PlanValidator {
   /**
    * The accumulates the planner itself emits for optional matches and subqueries: every {@code
    * OPTIONAL_} accumulate, and the {@code REGULAR} accumulate on the probe side of a correlated
-   * leg's left, mark or count join.
+   * leg's left, mark or count join, or of an inner join whose build side reads it through an
+   * expressions scan (a seeded chain).
    */
   private static Set<LogicalOperator> plannerAccumulates(List<LogicalOperator> operators) {
     Set<LogicalOperator> result = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -548,12 +541,24 @@ public final class PlanValidator {
         result.add(accumulate);
       }
       if (operator instanceof HashJoin join
-          && join.joinType() != JoinType.INNER
+          && (join.joinType() != JoinType.INNER || readsExpressionsScan(join.build()))
           && CorrelatedScans.outerAccumulate(join) != null) {
         result.add(CorrelatedScans.outerAccumulate(join));
       }
     }
     return result;
+  }
+
+  private static boolean readsExpressionsScan(LogicalOperator operator) {
+    if (operator instanceof ExpressionsScan) {
+      return true;
+    }
+    for (LogicalOperator child : operator.children()) {
+      if (readsExpressionsScan(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static void checkOperator(
@@ -992,11 +997,14 @@ public final class PlanValidator {
 
   /**
    * Native {@code tryPlanLookupJoin}: the key is the node's internal ID bound by the outer side,
-   * and the lookup fetches only properties of the node's table that the outer side lacks.
+   * and the lookup fetches only properties of the node's table that the outer side lacks. A value
+   * lookup's key is evaluable over the outer side (its schema checks that).
    */
   private static void checkQueryPrimaryKeyLookup(QueryPrimaryKeyLookup lookup) {
     Schema child = lookup.child().schema();
-    requireInScope(child, lookup.key());
+    if (!lookup.bindsNode()) {
+      requireInScope(child, lookup.key());
+    }
     for (PropertyExpression property : lookup.properties()) {
       if (child.inScope(property)) {
         throw new PlannerInvariantException(
@@ -1196,9 +1204,15 @@ public final class PlanValidator {
         yield result;
       }
       case QueryPrimaryKeyLookup lookup -> {
-        // The key node is the outer side's binding; the lookup only fetches its properties.
         Set<String> result = boundNodes(lookup.child());
-        requireKeyBound(result, lookup.key(), "QUERY_PRIMARY_KEY_LOOKUP outer side");
+        if (lookup.bindsNode()) {
+          // A value lookup binds its node.
+          addOnce(result, List.of(lookup.node().uniqueName()));
+        } else {
+          // The key node is the outer side's binding; the lookup only fetches its properties.
+          requireKeyBound(
+              result, lookup.node().internalId(), "QUERY_PRIMARY_KEY_LOOKUP outer side");
+        }
         yield result;
       }
       case LogicalOperator.Unwind unwind -> {
@@ -1249,8 +1263,9 @@ public final class PlanValidator {
   }
 
   /**
-   * Filters and chosen primary-key scans apply every expected conjunct exactly once. A primary-key
-   * scan applies {@code key = value} in either operand order; pushed predicates apply nothing.
+   * Filters, chosen primary-key scans and value lookups apply every expected conjunct exactly once.
+   * A primary-key scan applies {@code key = value} in either operand order, a value lookup its
+   * node's {@code pk = key}; pushed predicates apply nothing.
    */
   private static void requireSameConjuncts(LogicalOperator root, List<BoundExpression> expected) {
     List<BoundExpression> filters = new ArrayList<>();
@@ -1262,6 +1277,7 @@ public final class PlanValidator {
       appliedNames.add(primaryKeyConjunct(primaryKey, expected));
     }
     collectJoinConditionConjuncts(root, expected, appliedNames);
+    collectValueLookupConjuncts(root, expected, appliedNames);
     List<String> expectedNames = uniqueNames(expected);
     appliedNames.sort(null);
     expectedNames.sort(null);
@@ -1298,6 +1314,7 @@ public final class PlanValidator {
       applied.add(primaryKeyConjunct(primaryKey, all));
     }
     collectJoinConditionConjuncts(root, all, applied);
+    collectValueLookupConjuncts(root, all, applied);
     List<String> remaining = uniqueNames(all);
     for (String name : applied) {
       if (!remaining.remove(name)) {
@@ -1369,6 +1386,31 @@ public final class PlanValidator {
     }
     for (LogicalOperator child : Subqueries.statementChildren(operator)) {
       collectJoinConditionConjuncts(child, expected, applied);
+    }
+  }
+
+  /** The conjunct {@code node.pk = key} of every value lookup, by unique name. */
+  private static void collectValueLookupConjuncts(
+      LogicalOperator operator, List<BoundExpression> expected, List<String> applied) {
+    if (operator instanceof QueryPrimaryKeyLookup lookup && lookup.bindsNode()) {
+      String name = "lookup " + lookup.node().uniqueName() + "=" + lookup.key().render();
+      for (BoundExpression conjunct : expected) {
+        List<BoundExpression> children = conjunct.children();
+        if (conjunct.expressionType() != ExpressionType.EQUALS || children.size() != 2) {
+          continue;
+        }
+        for (int side = 0; side < 2; side++) {
+          if (children.get(side) instanceof PropertyExpression property
+              && property.variableUniqueName().equals(lookup.node().uniqueName())
+              && children.get(1 - side).equals(lookup.key())) {
+            name = conjunct.uniqueName();
+          }
+        }
+      }
+      applied.add(name);
+    }
+    for (LogicalOperator child : Subqueries.statementChildren(operator)) {
+      collectValueLookupConjuncts(child, expected, applied);
     }
   }
 

@@ -8,6 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
@@ -24,6 +27,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.StreamingState;
 import io.github.semyonsinchenko.ladybug4j.processor.VectorLayouts;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.storage.GovernedMemory;
+import io.github.semyonsinchenko.ladybug4j.storage.model.IndexMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.IndexProbeContext;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.List;
@@ -39,6 +44,12 @@ import java.util.Map;
  * deleted row produce no output, and the operator pulls the next outer row. A resolved row's
  * properties are written at the outer row's position into vectors this operator owns in the key's
  * chunk.
+ *
+ * <p>The value form resolves a primary-key value instead: per flat input row it evaluates the key
+ * expression and looks the value up through the table's primary-key index, as {@link
+ * PrimaryKeyScanNodeTable} does for a constant key, then writes the node's internal ID into its
+ * output vector beside the properties. A null key or a key naming no visible node produces no
+ * output. The index mode the lookups used is reported once, when the worker closes.
  *
  * <p>Properties are read through a worker-local node scan's {@link NodeTableScan#lookup one-row
  * lookup}, as native {@code NodeTable::lookupMultiple} reads each resolved row, so no other row of
@@ -56,12 +67,17 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
   private final String alias;
   private final NodeTableSource table;
   private final DataPos key;
+  // The value form's key expression and its node internal-ID output; both null for the join form.
+  private final ExpressionDescription valueKey;
+  private final DataPos idOutput;
   private final List<Integer> columnIds;
   private final List<DataPos> outputs;
   private final int[] outputScope;
   private final int hash;
 
   /**
+   * The lookup join.
+   *
    * @param key the outer row's node internal ID, in a flat group
    * @param columnIds the internal-ID column followed by one stored column per fetched property
    * @param outputs the output position of each fetched property, in the key's chunk
@@ -75,12 +91,33 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
       List<Integer> columnIds,
       List<DataPos> outputs,
       int[] outputScope) {
+    this(id, child, alias, table, key, null, columnIds, outputs, outputScope);
+  }
+
+  /**
+   * The value lookup.
+   *
+   * @param idOutput the looked-up node's internal-ID output, in a flat group
+   * @param valueKey the primary-key value, evaluated over flat groups of the input
+   * @param columnIds the internal-ID column followed by one stored column per fetched property
+   * @param outputs the output position of each fetched property, in {@code idOutput}'s chunk
+   */
+  public QueryPrimaryKeyLookup(
+      int id,
+      PhysicalOperator child,
+      String alias,
+      NodeTableSource table,
+      DataPos idOutput,
+      ExpressionDescription valueKey,
+      List<Integer> columnIds,
+      List<DataPos> outputs,
+      int[] outputScope) {
     if (columnIds.size() != outputs.size() + 1
         || columnIds.getFirst() != NodeTableSource.INTERNAL_ID_COLUMN_ID) {
       throw new IllegalArgumentException("the internal-ID column, then one column per output");
     }
     for (DataPos output : outputs) {
-      if (output.chunkPosition() != key.chunkPosition()) {
+      if (output.chunkPosition() != idOutput.chunkPosition()) {
         throw new IllegalArgumentException("lookup outputs live in the key's chunk");
       }
     }
@@ -88,7 +125,9 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
     this.child = child;
     this.alias = alias;
     this.table = table;
-    this.key = key;
+    this.key = idOutput;
+    this.valueKey = valueKey;
+    this.idOutput = valueKey == null ? null : idOutput;
     this.columnIds = List.copyOf(columnIds);
     this.outputs = List.copyOf(outputs);
     this.outputScope = outputScope.clone();
@@ -121,10 +160,14 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
         + table.tableName()
         + " alias="
         + alias
-        + " key="
-        + key.chunkPosition()
-        + ":"
-        + key.vectorPosition()
+        + (valueKey == null
+            ? " key=" + key.chunkPosition() + ":" + key.vectorPosition()
+            : " key="
+                + valueKey.source().renderedText()
+                + " id->"
+                + key.chunkPosition()
+                + ":"
+                + key.vectorPosition())
         + " columns="
         + columnIds.subList(1, columnIds.size())
         + " out->"
@@ -146,7 +189,9 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
     private final OperatorLocalState input;
     private final DataChunk[] chunks;
     private final DataChunk keyChunk;
-    private final ValueVector keyVector;
+    private ValueVector keyVector;
+    private ExpressionEvaluator keyEvaluator;
+    private IndexProbeContext readContext;
     private final MemoryMetrics metrics;
     private final long tableId;
     private final long committedRows;
@@ -163,7 +208,6 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
       this.input = input;
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
       this.keyChunk = worker.chunk(key.chunkPosition());
-      this.keyVector = keyChunk.vector(key.vectorPosition());
       this.metrics = worker.governor().metrics();
       this.tableId = table.tableId();
       this.committedRows = table.cardinality();
@@ -181,14 +225,35 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
         window = worker.ownedChunk(id, 0, worker.vectorCapacity());
         windowVectors = VectorLayouts.install(window, layouts, worker);
         // One allocation call, so the output vectors' validity bitmaps can share one owner. The
-        // key chunk, and so the worker's result set, closes the accepted vectors.
-        int[] slots = new int[outputs.size()];
-        for (int c = 0; c < slots.length; c++) {
-          slots[c] = outputs.get(c).vectorPosition();
+        // key chunk, and so the worker's result set, closes the accepted vectors. The value form
+        // also installs the node's internal-ID output, first.
+        int first = valueKey == null ? 1 : 0;
+        int[] slots = new int[outputs.size() + 1 - first];
+        if (valueKey != null) {
+          slots[0] = idOutput.vectorPosition();
         }
-        outputVectors =
+        for (int c = 0; c < outputs.size(); c++) {
+          slots[c + 1 - first] = outputs.get(c).vectorPosition();
+        }
+        ValueVector[] installed =
             VectorLayouts.installAt(
-                keyChunk, slots, layouts.subList(1, 1 + outputs.size()), worker);
+                keyChunk, slots, layouts.subList(first, 1 + outputs.size()), worker);
+        if (valueKey == null) {
+          outputVectors = installed;
+          keyVector = keyChunk.vector(key.vectorPosition());
+        } else {
+          keyVector = installed[0];
+          outputVectors = java.util.Arrays.copyOfRange(installed, 1, installed.length);
+          keyEvaluator =
+              ExpressionEvaluators.create(
+                  valueKey,
+                  worker.chunks(),
+                  worker.parameters(),
+                  worker.governor(),
+                  worker.scope());
+          readContext =
+              table.newIndexReadContext(new GovernedMemory(worker.governor(), worker.scope()));
+        }
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
@@ -205,12 +270,13 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
         profile.add(QueryProfile.Metric.LOOKUPS, operatorId, 1);
         SelectionVector selection = keyChunk.state().selection();
         int position = selection.lastPosition();
-        int row = resolve(keyVector.view(), position);
+        int domain = selection.domainCount();
+        int row =
+            valueKey == null ? resolve(keyVector.view(), position) : resolveValue(position, domain);
         if (row < 0) {
           continue;
         }
         long copied = 0;
-        int domain = selection.domainCount();
         for (int c = 0; c < outputVectors.length; c++) {
           copied += copy(windowViews[c + 1], row, outputVectors[c], position, domain);
         }
@@ -242,22 +308,76 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
       if (offset < 0 || offset >= committedRows || !table.isVisible(offset)) {
         return -1;
       }
+      return decode(offset) ? 0 : -1;
+    }
+
+    /**
+     * The value form's {@link #resolve}: looks the row's key up in the primary-key index and writes
+     * the node's internal ID at output row {@code position} of the key's chunk, whose row domain is
+     * {@code domain}; -1 for a null key or a key naming no visible node.
+     */
+    private int resolveValue(int position, int domain) {
+      keyEvaluator.evaluate();
+      ValueVector keys = keyEvaluator.resultVector();
+      int keyPosition = keys.state().selection().lastPosition();
+      if (keys.isNull(keyPosition)) {
+        return -1;
+      }
+      long offset;
+      try {
+        offset = table.lookupPrimaryKey(keys, keyPosition, readContext);
+      } finally {
+        readContext.endWindow();
+      }
+      if (offset < 0) {
+        return -1;
+      }
+      keyVector.setBaseAndCount(0, domain);
+      keyVector.openWriteView(position, position + 1).setId(0, tableId, offset);
+      if (outputVectors.length == 0) {
+        return 0;
+      }
+      return decode(offset) ? 0 : -1;
+    }
+
+    /** Decodes row {@code offset} into the window unless the window already holds it. */
+    private boolean decode(long offset) {
       if (offset != decodedOffset) {
         decodedOffset = -1;
         if (!rows.lookup(offset, window)) {
-          return -1;
+          return false;
         }
         for (int slot = 0; slot < windowVectors.length; slot++) {
           windowViews[slot] = windowVectors[slot].view();
         }
         decodedOffset = offset;
       }
-      return 0;
+      return true;
     }
 
     @Override
     public void close() {
       RuntimeException failure = null;
+      if (keyEvaluator != null) {
+        keyEvaluator.close();
+        keyEvaluator = null;
+      }
+      if (readContext != null) {
+        IndexMetrics.Snapshot metrics = readContext.metrics().snapshot();
+        if (metrics.mode() != null) {
+          profile.recordIndexMode(operatorId, metrics.mode().name());
+        }
+        profile.add(QueryProfile.Metric.PAGES_READ, operatorId, metrics.pagesRead());
+        profile.add(
+            QueryProfile.Metric.INDEX_REBUILD_DENIALS, operatorId, metrics.rebuildDenials());
+        profile.add(QueryProfile.Metric.INDEX_SCAN_LOOKUPS, operatorId, metrics.scanLookups());
+        try {
+          readContext.close();
+        } catch (RuntimeException closeFailure) {
+          failure = closeFailure;
+        }
+        readContext = null;
+      }
       if (rows != null) {
         ScanNodeTable.recordStorage(profile, operatorId, rows.metrics());
         failure = Cleanup.close(rows, failure);

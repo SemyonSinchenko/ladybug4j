@@ -653,8 +653,39 @@ public final class OperatorSchemas {
     return schema.build();
   }
 
+  /**
+   * The value form of {@link #queryPrimaryKeyLookup}: the looked-up node's internal ID and its
+   * properties join the group of the first expression of {@code child} that {@code key} reads.
+   */
+  public static Schema queryPrimaryKeyValueLookup(
+      Schema child,
+      BoundExpression key,
+      PropertyExpression nodeId,
+      List<PropertyExpression> properties) {
+    if (child.inScope(nodeId)) {
+      throw new PlannerInvariantException(
+          "QUERY_PRIMARY_KEY_LOOKUP binds " + nodeId.uniqueName() + " twice");
+    }
+    if (!child.evaluable(key)) {
+      throw new PlannerInvariantException(
+          "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " is not evaluable over its child");
+    }
+    List<BoundExpression> reads = GroupDependencyAnalyzer.dependentExpressions(child, key);
+    if (reads.isEmpty()) {
+      throw new PlannerInvariantException(
+          "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " reads nothing of its child");
+    }
+    int pos = child.groupPos(reads.getFirst());
+    SchemaBuilder schema = new SchemaBuilder(child);
+    schema.insertToGroupAndScope(nodeId, pos);
+    for (PropertyExpression property : properties) {
+      schema.insertToGroupAndScopeMayRepeat(property, pos);
+    }
+    return schema.build();
+  }
+
   /** Native {@code FactorizationRewriter}: {@code FlattenAll} over the lookup key. */
-  static SortedSet<Integer> queryPrimaryKeyLookupFlattens(Schema child, PropertyExpression key) {
+  static SortedSet<Integer> queryPrimaryKeyLookupFlattens(Schema child, BoundExpression key) {
     return GroupDependencyAnalyzer.flattenAll(child, List.of(key));
   }
 

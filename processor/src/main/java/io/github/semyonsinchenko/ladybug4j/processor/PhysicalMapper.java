@@ -32,6 +32,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.GroupDependencyAnalyzer;
 import io.github.semyonsinchenko.ladybug4j.planner.OperatorSchemas;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
@@ -1423,16 +1424,26 @@ public final class PhysicalMapper {
    * flat group of its input, and properties stored in the node's table.
    */
   private void requireLookup(LogicalOperator.QueryPrimaryKeyLookup lookup) {
-    PropertyExpression key = lookup.key();
-    if (key.type().id() != LogicalTypeId.INTERNAL_ID) {
-      throw new PlannerInvariantException(
-          "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " is not a node internal ID");
-    }
+    BoundExpression key = lookup.key();
     Schema input = lookup.child().schema();
-    int group = input.groupPos(key);
-    if (group < 0 || !(input.group(group).flat() || input.group(group).singleState())) {
-      throw new PlannerInvariantException(
-          "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " must be flat in its input");
+    if (lookup.bindsNode()) {
+      for (BoundExpression read : GroupDependencyAnalyzer.dependentExpressions(input, key)) {
+        int group = input.groupPos(read);
+        if (!(input.group(group).flat() || input.group(group).singleState())) {
+          throw new PlannerInvariantException(
+              "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " must be flat in its input");
+        }
+      }
+    } else {
+      if (key.type().id() != LogicalTypeId.INTERNAL_ID) {
+        throw new PlannerInvariantException(
+            "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " is not a node internal ID");
+      }
+      int group = input.groupPos(key);
+      if (group < 0 || !(input.group(group).flat() || input.group(group).singleState())) {
+        throw new PlannerInvariantException(
+            "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " must be flat in its input");
+      }
     }
     NodeTableSource table = storage.nodeTable(lookup.tableId());
     for (PropertyExpression property : lookup.properties()) {
@@ -1763,7 +1774,7 @@ public final class PhysicalMapper {
       LogicalOperator.QueryPrimaryKeyLookup lookup, PipelineLayout layout) {
     PhysicalOperator child = build(lookup.child(), layout);
     NodeTableSource table = storage.nodeTable(lookup.tableId());
-    DataPos key = layout.position(lookup.key());
+    DataPos key = layout.position(lookup.bindsNode() ? lookup.node().internalId() : lookup.key());
     List<Integer> columns = new ArrayList<>();
     columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
     List<DataPos> outputs = new ArrayList<>();
@@ -1775,6 +1786,21 @@ public final class PhysicalMapper {
             property.render() + " is not in the group of its lookup key " + key);
       }
       outputs.add(output);
+    }
+    if (lookup.bindsNode()) {
+      ExpressionDescription valueKey =
+          ExpressionMapper.map(lookup.key(), layout.inputs(lookup.child().schema()));
+      return register(
+          new QueryPrimaryKeyLookup(
+              nextId(),
+              child,
+              lookup.node().variableName(),
+              table,
+              key,
+              valueKey,
+              columns,
+              outputs,
+              PipelineLayout.groupsInScope(lookup.schema())));
     }
     return register(
         new QueryPrimaryKeyLookup(

@@ -42,6 +42,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.Dire
 import io.github.semyonsinchenko.ladybug4j.planner.plan.PhysicalAlternative.ExistenceCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.plan.Schema;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -344,11 +345,22 @@ public final class Planner {
       int partIndex,
       Set<String> carried,
       OptionalLegs.OptionalLeg leg,
-      List<BoundExpression> pulledUp) {
+      List<BoundExpression> pulledUp,
+      List<KeySeed> seeds,
+      SeededChains.Chain chain) {
     MatchPlanning {
       pulledUp = List.copyOf(pulledUp);
+      seeds = List.copyOf(seeds);
     }
   }
+
+  /**
+   * A node of a plain {@code MATCH} bound before the clause's join by a primary-key lookup of its
+   * conjunct {@code n.pk = key}, whose {@code key} the plan before the clause evaluates and depends
+   * on. The conjunct is consumed by the lookup.
+   */
+  record KeySeed(
+      NodeExpression node, long tableId, BoundExpression key, BoundExpression conjunct) {}
 
   /**
    * The match clauses of every part of {@code single} with their planning inputs. A clause's inputs
@@ -383,7 +395,26 @@ public final class Planner {
                 prefix == null || leg != null
                     ? List.of()
                     : pulledUpConjuncts(match, prefix.schema());
-            MatchPlanning planning = new MatchPlanning(match, i, carried, leg, pulledUp);
+            SeededChains.Chain chain =
+                prefix == null || leg != null
+                    ? null
+                    : SeededChains.analyze(match, conjuncts(match), prefix.schema(), collected);
+            List<KeySeed> seeds =
+                prefix == null || leg != null || chain != null
+                    ? List.of()
+                    : singleNodeSeeds(match, keySeeds(match, prefix.schema(), collected));
+            if (!seeds.isEmpty()) {
+              Set<String> withSeeds = new HashSet<>(carried);
+              List<BoundExpression> remaining = new ArrayList<>(pulledUp);
+              for (KeySeed seed : seeds) {
+                withSeeds.add(seed.node().internalId().uniqueName());
+                remaining.remove(seed.conjunct());
+              }
+              carried = withSeeds;
+              pulledUp = remaining;
+            }
+            MatchPlanning planning =
+                new MatchPlanning(match, i, carried, leg, pulledUp, seeds, chain);
             result.add(planning);
             for (PlanBuilder builder : graphBuilders(planning, collected, values)) {
               referencePlans.add(QueryGraphPlanner.plan(builder));
@@ -793,17 +824,41 @@ public final class Planner {
    * planned in a new context and joined to {@code previous} by an inner hash join on the node IDs
    * {@code previous} already projects, or by a cross product when there are none.
    *
-   * <p>Not ported: native's primary-key lookup and seeded-chain shortcuts on a non-empty left plan.
+   * <p>Before the split, a clause with a {@link SeededChains.Chain} is planned as native {@code
+   * tryPlanScalarSeededChain}, and each seeded single-node graph binds its node by a primary-key
+   * lookup on {@code previous} (native {@code tryPlanQueryPrimaryKeyLookup}). Native's
+   * property-seeded chain is not ported.
    */
   private LogicalOperator planRegularMatch(MatchPlanning planning, LogicalOperator previous) {
     BoundMatchClause clause = planning.clause();
+    if (planning.chain() != null) {
+      return SeededChains.plan(
+          planning.chain(),
+          clause.collection().graphs().getFirst(),
+          conjuncts(clause),
+          previous,
+          properties,
+          valueNodes);
+    }
+    List<BoundExpression> consumed = new ArrayList<>();
+    Set<String> seeded = new HashSet<>();
+    for (KeySeed seed : planning.seeds()) {
+      previous = seedLookup(seed, previous);
+      consumed.add(seed.conjunct());
+      seeded.add(seed.node().uniqueName());
+    }
     List<BoundExpression> pushedDown = new ArrayList<>();
     List<BoundExpression> pulledUp = new ArrayList<>();
     for (BoundExpression conjunct : conjuncts(clause)) {
+      if (consumed.contains(conjunct)) {
+        continue;
+      }
       Set<String> variables = PlanBuilder.variables(conjunct);
+      // A seeded node is bound by the plan before: a conjunct reading it waits for the join.
       if (!variables.isEmpty()
           && belongsTo(clause.collection().graphs(), variables)
-          && !planning.pulledUp().contains(conjunct)) {
+          && !planning.pulledUp().contains(conjunct)
+          && Collections.disjoint(variables, seeded)) {
         pushedDown.add(conjunct);
       } else {
         pulledUp.add(conjunct);
@@ -820,12 +875,176 @@ public final class Planner {
         }
       }
     }
+    if (graphBuilders(planning, properties, valueNodes).isEmpty()) {
+      return PlanBuilder.filters(previous, pushedDownThenPulledUp(pushedDown, pulledUp));
+    }
     LogicalOperator right = planQueryGraphCollectionInNewContext(planning, pushedDown);
     LogicalOperator plan =
         joinNodeIds.isEmpty()
             ? new CrossProduct(previous, right)
             : PlanBuilder.hashJoin(previous, right, joinNodeIds, List.of());
     return PlanBuilder.filters(plan, pulledUp);
+  }
+
+  private static List<BoundExpression> pushedDownThenPulledUp(
+      List<BoundExpression> pushedDown, List<BoundExpression> pulledUp) {
+    List<BoundExpression> result = new ArrayList<>(pushedDown);
+    result.addAll(pulledUp);
+    return result;
+  }
+
+  /**
+   * {@code previous} with {@code seed}'s node bound by a primary-key lookup of its key, the key's
+   * groups flattened below it; the lookup fetches the node's collected properties.
+   */
+  private LogicalOperator seedLookup(KeySeed seed, LogicalOperator previous) {
+    LogicalOperator flat =
+        FlattenRules.flattens(
+            previous, OperatorSchemas.queryPrimaryKeyLookupFlattens(previous.schema(), seed.key()));
+    return new LogicalOperator.QueryPrimaryKeyLookup(
+        seed.node(),
+        seed.tableId(),
+        seedProperties(seed.node(), seed.tableId(), properties),
+        seed.key(),
+        flat);
+  }
+
+  /** The collected properties of {@code node} a lookup of table {@code tableId} fetches. */
+  static List<PropertyExpression> seedProperties(
+      NodeExpression node, long tableId, Map<String, List<PropertyExpression>> collected) {
+    List<PropertyExpression> result = new ArrayList<>();
+    for (PropertyExpression property : collected.getOrDefault(node.uniqueName(), List.of())) {
+      if (!property.isInternalId() && property.existsIn(tableId) && !result.contains(property)) {
+        result.add(property);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The nodes of plain {@code MATCH} {@code clause} that a conjunct {@code n.pk = key} binds by
+   * primary-key lookup before the clause's join, at most one conjunct per node, in conjunct order.
+   * {@code n} has one table and is not bound by {@code previous}; {@code pk} is that table's
+   * primary key; {@code key} has the key's type and is evaluable over {@code previous}, reading at
+   * least one of its expressions (a constant stays with the node scan's primary-key choice); every
+   * collected property of {@code n} is a flat value a lookup can copy.
+   */
+  static List<KeySeed> keySeeds(
+      BoundMatchClause clause, Schema previous, Map<String, List<PropertyExpression>> collected) {
+    Map<String, NodeExpression> nodes = new HashMap<>();
+    for (QueryGraph graph : clause.collection().graphs()) {
+      for (NodeExpression node : graph.nodes()) {
+        nodes.putIfAbsent(node.uniqueName(), node);
+      }
+    }
+    List<KeySeed> result = new ArrayList<>();
+    Set<String> seeded = new HashSet<>();
+    for (BoundExpression conjunct : conjuncts(clause)) {
+      if (conjunct.expressionType() != ExpressionType.EQUALS || conjunct.children().size() != 2) {
+        continue;
+      }
+      for (int side = 0; side < 2; side++) {
+        KeySeed seed =
+            keySeed(
+                conjunct,
+                conjunct.children().get(side),
+                conjunct.children().get(1 - side),
+                nodes,
+                previous,
+                collected);
+        if (seed != null && seeded.add(seed.node().uniqueName())) {
+          result.add(seed);
+          break;
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The seeds whose node is a query graph of its own without relationships: native {@code
+   * tryPlanQueryPrimaryKeyLookup}, for every such graph of the clause rather than only a clause of
+   * one graph. A node of a graph with relationships is seeded only by a whole {@link SeededChains
+   * chain}.
+   */
+  private static List<KeySeed> singleNodeSeeds(BoundMatchClause clause, List<KeySeed> seeds) {
+    List<KeySeed> result = new ArrayList<>();
+    for (KeySeed seed : seeds) {
+      for (QueryGraph graph : clause.collection().graphs()) {
+        if (graph.rels().isEmpty()
+            && graph.nodes().size() == 1
+            && graph.nodes().getFirst().uniqueName().equals(seed.node().uniqueName())) {
+          result.add(seed);
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The number of conjunct sides of {@code clause} that would seed a lookup, counting every node:
+   * native's seeded chain converts exactly one.
+   */
+  static int seedCandidates(
+      BoundMatchClause clause, Schema previous, Map<String, List<PropertyExpression>> collected) {
+    Map<String, NodeExpression> nodes = new HashMap<>();
+    for (QueryGraph graph : clause.collection().graphs()) {
+      for (NodeExpression node : graph.nodes()) {
+        nodes.putIfAbsent(node.uniqueName(), node);
+      }
+    }
+    int count = 0;
+    for (BoundExpression conjunct : conjuncts(clause)) {
+      if (conjunct.expressionType() != ExpressionType.EQUALS || conjunct.children().size() != 2) {
+        continue;
+      }
+      for (int side = 0; side < 2; side++) {
+        if (keySeed(
+                conjunct,
+                conjunct.children().get(side),
+                conjunct.children().get(1 - side),
+                nodes,
+                previous,
+                collected)
+            != null) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  private static KeySeed keySeed(
+      BoundExpression conjunct,
+      BoundExpression keyProperty,
+      BoundExpression key,
+      Map<String, NodeExpression> nodes,
+      Schema previous,
+      Map<String, List<PropertyExpression>> collected) {
+    if (!(keyProperty instanceof PropertyExpression property)) {
+      return null;
+    }
+    NodeExpression node = nodes.get(property.variableUniqueName());
+    if (node == null || node.entries().size() != 1 || previous.inScope(node.internalId())) {
+      return null;
+    }
+    long tableId = node.entries().getFirst().oid().value();
+    boolean primaryKey = false;
+    for (BoundExpression.PropertyInfo info : property.infos()) {
+      primaryKey |= info.tableId() == tableId && info.exists() && info.primaryKey();
+    }
+    if (!primaryKey
+        || !property.type().equals(key.type())
+        || !previous.evaluable(key)
+        || GroupDependencyAnalyzer.dependentExpressions(previous, key).isEmpty()) {
+      return null;
+    }
+    for (PropertyExpression fetched : seedProperties(node, tableId, collected)) {
+      if (fetched.type().extraTypeInfo() != LogicalType.None.NONE) {
+        return null;
+      }
+    }
+    return new KeySeed(node, tableId, key, conjunct);
   }
 
   /**
@@ -1052,6 +1271,9 @@ public final class Planner {
       MatchPlanning match,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueNodes) {
+    if (match.chain() != null) {
+      return List.of();
+    }
     OptionalLegs.OptionalLeg leg = match.leg();
     Map<String, TimeRespectingCondition> timeRespecting = new HashMap<>();
     for (TimeRespectingCondition condition : match.clause().timeRespecting()) {
@@ -1060,14 +1282,17 @@ public final class Planner {
     if (leg == null) {
       List<BoundExpression> pushedDown = new ArrayList<>(conjuncts(match.clause()));
       pushedDown.removeAll(match.pulledUp());
+      // A seeded single-node graph is bound by its lookup and never planned.
+      List<QueryGraph> graphs = new ArrayList<>(match.clause().collection().graphs());
+      for (KeySeed seed : match.seeds()) {
+        pushedDown.remove(seed.conjunct());
+        graphs.removeIf(graph -> graph.nodes().equals(List.of(seed.node())));
+      }
+      if (graphs.isEmpty()) {
+        return List.of();
+      }
       return graphBuilders(
-          match.clause().collection().graphs(),
-          match.carried(),
-          pushedDown,
-          properties,
-          valueNodes,
-          null,
-          timeRespecting);
+          graphs, match.carried(), pushedDown, properties, valueNodes, null, timeRespecting);
     }
     return switch (leg.strategy()) {
       case FIRST_CLAUSE, UNCORRELATED, PRIMARY_KEY_LOOKUP ->
